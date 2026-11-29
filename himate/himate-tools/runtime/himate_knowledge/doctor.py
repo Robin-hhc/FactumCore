@@ -47,10 +47,12 @@ def _doctor_configuration(tool_root, knowledge_root, gaps, verified):
         data["status"] = "blocked"
         return data
     try:
-        path, raw, _ = selector["context"](knowledge_root)
+        path, raw, configuration = selector["context"](knowledge_root)
         data["path"] = str(path)
         if read_regular_bytes(path) != raw:
             raise selector["WorkspaceConfigError"]("WORKSPACE_CONFIG_CHANGED", "Workspace configuration changed during diagnosis", path)
+        code_base, code_directory = selector["code_location"](path.parent, configuration["code_root"])
+        code_root = str((code_base / code_directory).absolute())
     except selector["WorkspaceConfigError"] as error:
         codes = {"WORKSPACE_CONFIG_INVALID": "CONFIG_INVALID", "WORKSPACE_CONFIG_AMBIGUOUS": "CONFIG_AMBIGUOUS",
                  "WORKSPACE_CONFIG_UNAVAILABLE": "CONFIG_UNAVAILABLE",
@@ -66,6 +68,7 @@ def _doctor_configuration(tool_root, knowledge_root, gaps, verified):
         data["status"] = "blocked"
         return data
     data["knowledge_root"] = str(knowledge_root)
+    data["code_root"] = code_root
     data["status"] = "verified"
     return data
 

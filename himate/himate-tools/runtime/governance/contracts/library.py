@@ -342,7 +342,7 @@ def patrol(root, action, request):
             pending = ingest.observe(root, catalog, include_code=True, first=True)
             if pending:
                 selected = pending[0]
-                maintenance = selected["kind"] == "code" or not selected["exists"]
+                maintenance = selected["kind"] == "code"
                 return {"next_file": {"source_id": selected["id"], "kind": selected["kind"], "path": selected["path"],
                                       "change": selected["change"],
                                       "task_type": "card_maintenance" if maintenance else "document_ingest"},

@@ -165,10 +165,10 @@ def test_restored_same_hash_pdf_restarts_once_then_continues_remaining_pages(lib
     with module("catalog").Catalog(root) as catalog:
         catalog.mark_processed(identity, first["source"]["hash"])
     (root / "docs-raw/protocol.pdf").unlink()
-    assert ingest.maintenance_prepare(root, {"source": identity})[1] == "prepared"
+    assert ingest.scan(root, {"source": identity})[1] == "prepared"
     plan(root, None)
-    assert ingest.maintenance_check(root, {})[1] == "passed"
-    assert ingest.maintenance_commit(root, {"reason": "Keep the processed historical source identity."})[1] == "completed"
+    assert ingest.check(root, {})[1] == "passed"
+    assert ingest.commit(root, {"reason": "Register the reviewed document deletion; keep its source identity."})[1] == "completed"
     (root / "docs-raw/protocol.pdf").write_bytes(original)
     task = prepare(root)
     assert task["pdf_review"]["start_page"] == 1

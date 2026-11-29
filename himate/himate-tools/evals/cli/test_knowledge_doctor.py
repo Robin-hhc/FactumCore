@@ -66,6 +66,8 @@ def blocked(root, code):
     assert report["status"] == "blocked"
     assert code in {row["code"] for row in report["diagnostics"]}, report
     assert report["data"]["next_step"] != "Choose a knowledge task"
+    if report["data"]["configuration"]["status"] != "verified":
+        assert "code_root" not in report["data"]["configuration"]
     return report
 
 
@@ -104,7 +106,23 @@ def test_doctor_ready_includes_verified_rule_version_and_exact_workspace(knowled
     assert data["rules"]["files_verified"] == len(rules["files"])
     assert data["config_path"] == str(knowledge / "config.yml")
     assert data["configuration"]["knowledge_root"] == str(knowledge.resolve())
+    assert data["configuration"]["code_root"] == str(knowledge.parent / "main")
     assert data["content_checked"] is False
+    assert not (knowledge.parent / "main").exists()
+
+
+@pytest.mark.parametrize("relative", [".", "..", "../code tree", "../../shared source/wifi"])
+def test_doctor_exposes_configured_code_root_without_a_checkout(knowledge, relative):
+    config = knowledge / "config.yml"
+    value = yaml.safe_load(config.read_bytes())
+    value["code_root"] = relative
+    config.write_text(yaml.safe_dump(value, sort_keys=False), encoding="utf-8")
+
+    status, report = observe(knowledge)
+
+    assert status == 0, report
+    assert report["data"]["configuration"]["code_root"] == str((knowledge / relative).resolve())
+    assert report["data"]["content_checked"] is False
     assert not (knowledge.parent / "main").exists()
 
 
@@ -149,6 +167,7 @@ def test_doctor_uses_local_config_regardless_of_domain_directory(knowledge, doma
     assert status == 0, report
     assert report["data"]["config_path"] == str(renamed / "config.yml")
     assert report["data"]["configuration"]["knowledge_root"] == str(renamed.resolve())
+    assert report["data"]["configuration"]["code_root"] == str(renamed.parent / "main")
 
 
 def test_doctor_rejects_project_mapping_in_the_local_config(knowledge):
@@ -299,6 +318,7 @@ def test_doctor_chooses_nested_knowledge_configuration_over_legacy_mapping(knowl
     status, report = observe(root)
     assert status == 0, report
     assert report["data"]["config_path"] == str(config)
+    assert report["data"]["configuration"]["code_root"] == str(root.parents[1] / "main")
 
 
 def test_doctor_uses_local_config_in_a_non_git_manifest(knowledge):

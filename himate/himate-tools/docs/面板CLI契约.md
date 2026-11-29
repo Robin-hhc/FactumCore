@@ -27,6 +27,14 @@ printf '%s' '{"limit":20}' | python -B /absolute/tool/root/knowledge.py library 
 
 `commands` 中每项记录 `argv`、`stdout`、`stderr`、`returncode`。失败返回既有 JSON 错误结果，保留 `data.completed_phase`、`data.failed_phase`、命令记录和已取得的本地 `commit_sha`；停止后续动作且不自动重试。状态操作共享 30 秒预算，上库操作共享 110 秒预算，各 Git 子命令使用剩余时间；预算耗尽返回 `REPO_COMMAND_TIMEOUT`，该命令的 `returncode` 为 `null`。
 
+## 巡检文档变化
+
+`patrol plan` 将文档新增、修改、删除和恢复返回为 `needs_ingest`，`data.next_file.task_type` 为 `document_ingest`；代码引用维护返回 `needs_maintenance` 和 `card_maintenance`。调用方沿用实际 `change` 值，不把文档删除改派为代码维护。
+
+已登记文档删除后，`ingest scan` 返回 `prepared`，其中 `source.change: deleted`、`source.exists: false`、`source.hash: null`。不存在的原件没有解析稿或阅读覆盖；任务的 `document_deletion` 固定原卡、剩余文档及入链范围。沿用 `ingest check/commit` 检查并发布候选和删除清单，代码维护仍不允许删卡。没有剩余原文档来源的卡必须删除，多源候选只能使用固定的剩余来源；内容取舍由作者及独立 reviewer 核对。
+
+删除清单也是实际变更，纯删除不属于零修改。发布回执的 `deleted` 列出实际删除路径，来源登记保留身份并记为 `processed_exists: false`。已处理且没有残留引用的删除不重复产生待办；文档恢复后重新进入文档入库。已审输入或候选变化时拒绝旧凭据，部分发布按同批恢复，不先登记完成。
+
 ## 环境检查和安装
 
 环境入口可在首次绑定前执行。`knowledge doctor --environment-only --json` 返回一行 JSON，包含 `status`、`tool_root`、`toolkit_version`、`python`、`python_version`、`dependencies`、`diagnostics` 和 `command`。`python` 和 `python_version` 给出实际执行检查和安装的解释器路径及版本。`dependencies` 每项包含 `name`、`expected`、`actual` 和 `status`（`ready`、`missing` 或 `mismatch`）。每条诊断包含 `code` 和 `message`。生成有效检查报告时退出码为 0，就绪情况以 `status` 为准。
@@ -40,6 +48,8 @@ printf '%s' '{"limit":20}' | python -B /absolute/tool/root/knowledge.py library 
 检查只读。需要补装依赖且所选 Python 缺少 pip 时，在 `needs_install` 报告的 `diagnostics` 中返回 `DEPENDENCY_PIP_MISSING`。无法加载工具包或依赖清单时，返回非零退出码和 `status: "unavailable"` 的诊断。`command` 为 `null` 或 `{path,bin_dir,dispatcher,installed,path_registered,on_path,shadowed_by}`。`installed` 表示启动文件与所选工具及 Python 匹配，并符合默认目录的注册要求。`path_registered` 表示 Windows 当前账户的用户 `PATH` 已登记该目录。`on_path` 表示当前进程的 `PATH` 实际优先解析到该命令，`shadowed_by` 记录优先匹配到的其他命令。Linux 上 `ready` 可以与 `on_path: false` 同时出现。
 
 `doctor --environment-only` 和 `doctor --knowledge-root <目录>` 默认检查基础依赖。`--capability documents` 选择完整文档解析锁。`--capability libreoffice` 再验证后备渲染程序，`LIBREOFFICE_MISSING` 表示缺少命令，`LIBREOFFICE_COMMAND_UNAVAILABLE` 表示无法运行选中的命令。指定知识根时，`doctor` 也会校验规则和知识库配置，缺项时返回 `blocked`，退出码为 3。文档业务命令按需报告 `PARSER_DEPENDENCIES_REQUIRED`、`PARSER_MODELS_REQUIRED` 或 `LIBREOFFICE_MISSING`。缺项补齐后可以重试同一个来源。
+
+指定知识根的检查在 `data.configuration.status: "verified"` 时提供 `data.configuration.code_root`，值为按该知识根实际配置解析的执行端绝对源码目录。它使用与业务命令相同的配置路径基准，不要求源码目录已经检出，也不读取源码或知识卡。配置未验证时不返回该字段。宿主发起本机源码分析时可先用该目录设置会话工作区；SSH 执行端返回的路径属于远端，不能据此设置本机工作区。
 
 `knowledge setup --jsonl` 发出 `checking`、按需的 `installing` 和 `registering`，以及 `verifying`，最后发送一条结果。`installing` 阶段按缺项安装锁定的 Python 依赖，并在 Ubuntu、Debian 上通过 apt 安装缺失的 LibreOffice Writer。成功时最终状态为 `ready`，退出码为 0，`python` 指向通过复查的解释器。失败结果带 `phase`、`code`、`message` 和 `diagnostics` 并退出非零，可用的本机日志路径由 `log_path` 给出。只需要最终一条结果时使用 `setup --json`。重复执行会跳过已完成的安装阶段，复用 npm 启动器或按需准备手动安装的启动器。
 

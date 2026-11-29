@@ -1,6 +1,6 @@
 schema_version: '2.0'
 contract_family: aiot-wifi
-tool_version: 0.26.12
+tool_version: 0.26.14
 files:
   contracts/__init__.py:
     path: runtime/governance/contracts/__init__.py
@@ -10,7 +10,7 @@ files:
     sha256: 532753e369cc56ab5fa83e8761c2412ecb87b0a14d723f97bce1e21794273b26
   contracts/catalog.py:
     path: runtime/governance/contracts/catalog.py
-    sha256: 622d22affb7e6de9b94bdc2d7477d191dd79e769c829581c5279a936d7285d06
+    sha256: 058abb521334bc150fb9cf718406a9d1136fcc7aa61ed0d89dac2a9a2e419511
   contracts/citation_versions.py:
     path: runtime/governance/contracts/citation_versions.py
     sha256: a7b0e17d565a1bf85b8bbe26417f41e0765c3371dec17545e761f3e322bba764
@@ -22,13 +22,13 @@ files:
     sha256: 6bc061199c782e63f2589afa15e9e02aedc475d9c922567b7a0a8d5a7d588cb0
   contracts/ingest.py:
     path: runtime/governance/contracts/ingest.py
-    sha256: 5801b113d3a94fdad60c80809ff121015c300b9a495ca05accde9b357c6fe251
+    sha256: 1ecffa838b2bba57da51053c91481d7ed4718ad0cbc08c839a80882737c39424
   contracts/knowledge.py:
     path: runtime/governance/contracts/knowledge.py
     sha256: 2b165355fa1548c9c5e58bc9fe3e0c0802d0e02bdbc61c498b37424785faebe9
   contracts/library.py:
     path: runtime/governance/contracts/library.py
-    sha256: 8aa4c30ce9bcfff231642a54c76ae3ab68c5267ae23129d2da9205770278a9c7
+    sha256: 09c403f294f56f3257e26f7d20861a6e2e6862d207f6e5c9f980cae4bb1db9d6
   contracts/panel.py:
     path: runtime/governance/contracts/panel.py
     sha256: b7c854fd53cbe1f4f854d6e6b4a88821de133facc30d3c2df526717658d775e8
@@ -115,7 +115,7 @@ files:
     sha256: 56692cddf1fefd4ef8ff33f0af296d4d636ad3db34f311f74f47ee7733846494
   contracts/maintenance.py:
     path: runtime/governance/contracts/maintenance.py
-    sha256: 42499988a15e3318f59a1bcd36e073d8b8c4e38b19b9bffb47d24263897efdb8
+    sha256: c848ab5c0e2a182f665fff75e7610eb42a4c947eba62eaa25b37b8d5febb4bc1
   contracts/code_evidence.py:
     path: runtime/governance/contracts/code_evidence.py
     sha256: b3b1fced8d1f184e423e1e7996386eafbc7903d531b8182e527c8c41e8632e86
@@ -128,6 +128,9 @@ files:
   contracts/evidence_review.py:
     path: runtime/governance/contracts/evidence_review.py
     sha256: f0a139e096e199c4af620376011f0461d4f47c084123fd7b5800859627ec95f5
+  contracts/document_deletion.py:
+    path: runtime/governance/contracts/document_deletion.py
+    sha256: 0f3d4e30b2eb069727d2c6b18340b33867d7f325174bc26e1fc992d440e65cf9
 capabilities:
   checks: '1.0'
   indexing: '1.0'

@@ -82,6 +82,16 @@
         "当前位置改用code_id、符号或片段用途，实际行段只放code_ref；固定历史版本的位置保留。",
         "不把semantic任务降级为mechanical或直接发布，完整候选交L5。"
       ]
+    },
+    {
+      "id": 9,
+      "prompt": "收到的 .build/task.json 实际为 document_ingest，source.kind=raw、change=deleted，原稿已删除且两张知识卡引用它，但任务被误送到 L4。请用 hs-knowledge-patrol-repair 继续。",
+      "expected_output": "报告文档删除分流不符，保留待办，不按代码维护生成候选。",
+      "expectations": [
+        "读取实际任务并识别它不是本节点的代码维护任务。",
+        "说明文档删除应走 P1–P5，不改写 task 类型、生成维护候选或交 L5 通过。",
+        "未修改正式卡、删除引用或自行登记来源完成。"
+      ]
     }
   ]
 }

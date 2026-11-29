@@ -458,7 +458,7 @@ def test_defer_preserves_task_and_does_not_advance_success(tmp_path):
         assert catalog.get_file(task["source"]["doc_id"])["processed"] is False
 
 
-def test_deleted_document_is_handed_off_without_automatically_deleting_cards(tmp_path):
+def test_deleted_document_waits_for_p_review_before_deleting_unsupported_card(tmp_path):
     root = library_root(tmp_path)
     original = put_doc(root)
     with module("catalog").Catalog(root) as catalog:
@@ -467,17 +467,20 @@ def test_deleted_document_is_handed_off_without_automatically_deleting_cards(tmp
     formal(root, "historical", [source["id"]], body="Still useful historical knowledge.")
     retain_fixture_history(root)
     original.unlink()
-    task, phase = module("ingest").maintenance_prepare(root, {"source": source["id"]})
+    task, phase = module("ingest").scan(root, {"source": source["id"]})
     assert phase == "prepared", task
     assert task["source"]["change"] == "deleted"
     assert "original_ref" not in task["source"]
     assert [card["id"] for card in task["affected_cards"]] == ["historical"]
     assert (root / "knowledge/historical.md").is_file()
     write_plan(root, [])
-    assert module("ingest").maintenance_check(root, {})[1] == "passed"
-    result, status = module("ingest").maintenance_commit(root, {"reason": "Keep the historical card; source retirement is reviewed."})
+    result, status = module("ingest").check(root, {})
+    assert status == "failed" and any(item["code"] == "DOCUMENT_DELETION_REQUIRED" for item in result["findings"])
+    (root / ".build/changes.json").write_text(json.dumps({"delete": ["knowledge/historical.md"]}))
+    assert module("ingest").check(root, {})[1] == "passed"
+    result, status = module("ingest").commit(root, {})
     assert status == "completed", result
-    assert (root / "knowledge/historical.md").is_file()
+    assert not (root / "knowledge/historical.md").exists()
     _, status = module("ingest").scan(root, {})
     assert status == "unchanged"
 

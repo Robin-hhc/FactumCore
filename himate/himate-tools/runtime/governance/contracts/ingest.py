@@ -257,18 +257,20 @@ def observe(root, catalog, selected=None, *, include_code=False, code_review=Fal
             data = None
         current = sha(data) if data is not None else None
         exists = data is not None
-        if ingest_only and (row["kind"] == "code" or not exists):
+        if ingest_only and row["kind"] == "code":
             continue
         if row["kind"] == "code" and (include_code or code_review):
             change = _code_review_change(root, catalog, row, data, current)
         else:
             processing = row.get("processing") or {}
             unfinished = exists and processing.get("source_sha256") == current
-            handled_missing = (not exists and row.get("reference_review", {}).get("exists") is False)
+            unwithdrawn = not exists and row["kind"] == "raw" and bool(catalog.cards_for(row["id"]))
+            handled_missing = (not exists and row["kind"] != "raw"
+                               and row.get("reference_review", {}).get("exists") is False)
             restored = exists and row["kind"] == "raw" and row.get("reference_review", {}).get("exists") is False
             if handled_missing:
                 continue
-            if not (reprocess or restored or unfinished or row.get("processed_exists") is None
+            if not (reprocess or restored or unfinished or unwithdrawn or row.get("processed_exists") is None
                     or bool(row["processed_exists"]) != exists or row.get("processed_hash") != current):
                 continue
             change = ("deleted" if not exists else "reprocess" if reprocess or restored else
@@ -311,6 +313,11 @@ def _prepared_document(source):
 
 
 def _task_source(catalog, task):
+    fixed = catalog.maintenance_input()
+    deletion_fixed = fixed is not None and "document_deletion" in fixed
+    if ((deletion_fixed and task != fixed)
+            or (not deletion_fixed and "document_deletion" in task)):
+        raise ContractError("DOCUMENT_DELETION_CHANGED", "Prepare the fixed document deletion event again")
     source = dict(task["source"])
     identity = source.get("source_id")
     registered = catalog.get_file(identity)
@@ -389,7 +396,7 @@ def scan(root, request):
         if registered is None and isinstance(selected_source, str):
             matches = [row for row in catalog.list_files() if row["path"] == selected_source]
             registered = matches[0] if len(matches) == 1 else None
-        if registered is not None and (registered["kind"] == "code" or not source_path(root, registered).exists()):
+        if registered is not None and registered["kind"] == "code":
             if reprocess:
                 raise ContractError("MAINTENANCE_SOURCE_REQUIRED", "Use maintain prepare for existing-card reference maintenance")
             from .maintenance import prepare
@@ -477,6 +484,9 @@ def scan(root, request):
                                                  "title": card["title"]} for card in cards],
             "cards_dir": ".build/cards", "plan_ref": ".build/plan.md", "gaps": gaps}
     task["task_type"] = "document_ingest"
+    if not source["exists"]:
+        from . import document_deletion
+        task = document_deletion.prepare(root, task)
     if pdf_review is not None:
         task["pdf_review"] = pdf_review
     if review is not None:
@@ -849,6 +859,9 @@ def check(root, request, rules=None):
                                                   expected_sha256=source["hash"])
                     context["loaded"][(source["source_id"], source["hash"])] = loaded
                 document_batch = _review_batch(root, task, context["loaded"].get((source["source_id"], source["hash"])))
+                if source["kind"] == "raw" and source["exists"] is False:
+                    from . import document_deletion
+                    document_deletion.validate(root, catalog, task, drafts, deletes)
                 if maintenance.required(task, catalog):
                     findings.extend(maintenance.findings(root, catalog, task, drafts, deletes, context=context))
                     if not findings:
@@ -950,6 +963,9 @@ def check(root, request, rules=None):
             atomic_write(safe_path(root, DOCUMENT_CHECK, [".build"]), canonical_bytes(checked))
         except (ValueError, OSError, ContractError) as error:
             findings.append(_finding(error))
+    if not findings and not formal and task_bytes is not None and task.get("document_deletion"):
+        checked = {"document_deletion_sha256": document_deletion.digest(root, task, drafts, deletes)}
+        atomic_write(safe_path(root, DOCUMENT_CHECK, [".build"]), canonical_bytes(checked))
     if not findings and maintenance_fixed is not None:
         try:
             atomic_write(safe_path(root, maintenance.CHECK, [".build"]),
@@ -990,7 +1006,16 @@ def commit(root, request):
             return {"source_id": source["source_id"], "reason": request.get("reason", "Materials are incomplete")}, "deferred"
         document_batch = _review_batch(root, task)
         pdf_batch = document_batch["pdf_batch"] if document_batch is not None else None
-        if not drafts and not request.get("reason"):
+        deletion = source["kind"] == "raw" and source["exists"] is False
+        if deletion:
+            from . import document_deletion
+            checked_path = safe_path(root, DOCUMENT_CHECK, [".build"])
+            checked = read_json(checked_path) if checked_path.is_file() else {}
+            if checked.get("document_deletion_sha256") != document_deletion.digest(root, task, drafts, deletes):
+                raise ContractError("DOCUMENT_REVIEW_NOT_CHECKED", "Run P4 for the current document deletion plan and candidates")
+            catalog.refresh()
+            document_deletion.validate(root, catalog, task, drafts, deletes, published=True)
+        if not drafts and not deletes and not request.get("reason"):
             raise ContractError("NO_CHANGE_REASON_REQUIRED", "Explain the reviewed no-card result")
         if document_batch is not None:
             checked_path = safe_path(root, DOCUMENT_CHECK, [".build"])
@@ -1066,6 +1091,8 @@ def commit(root, request):
         else:
             catalog.mark_processed(source["source_id"], source["hash"], source["exists"],
                                    source_commit=source.get("source_commit"))
+        if deletion:
+            catalog.set_maintenance_input(None)
     # The committed source ledger is authoritative. A local receipt is optional.
     receipt_ref = "artifacts/ingest/latest.json"
     try:

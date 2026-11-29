@@ -643,8 +643,7 @@ class Catalog:
                  "processed_at": datetime.now(timezone.utc).isoformat(), "source_commit": source_commit}
         if not exists:
             resource.pop("processing", None)
-        else:
-            _clear_deleted_document_review(resource)
+        _clear_deleted_document_review(resource)
         resource.update(value)
         self._sync_resources()
         self._save_registry()

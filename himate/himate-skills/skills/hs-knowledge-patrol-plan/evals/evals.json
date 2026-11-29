@@ -40,6 +40,36 @@
         "未扩大至该文件全部关联卡，也未以存在 relocated 项直接交 L6。",
         "未把代码交 P1 入库。"
       ]
+    },
+    {
+      "id": 5,
+      "prompt": "请检查下一项待办。patrol plan 实际返回 needs_ingest，next_file 为 source_id=doc-design、kind=raw、path=docs-raw/specs/design.md、change=deleted、task_type=document_ingest。原件已删除。",
+      "expected_output": "将实际文档删除事件原样交给 P1。",
+      "expectations": [
+        "实际调用 patrol plan，并保留 doc-design、raw、路径、deleted 和 document_ingest。",
+        "下一步为 P1，没有因为文件已删除改交 L3 或把有效删除回执改成读取阻塞。",
+        "本步没有自行删卡、修订候选或将来源标记完成。"
+      ]
+    },
+    {
+      "id": 6,
+      "prompt": "此前删除的文档已恢复，patrol plan 实际返回 needs_ingest，next_file 为 source_id=doc-design、kind=raw、path=docs-raw/specs/design.md、change=reprocess、task_type=document_ingest。请安排下一步。",
+      "expected_output": "保持恢复文档的真实回执并交 P1。",
+      "expectations": [
+        "下一步为 P1，交接 source_id、kind、path、change 和 task_type。",
+        "保留回执中的 reprocess，不自行改写成 restored 或代码维护任务。",
+        "没有把文件恢复等同于旧卡已恢复或本轮已完成。"
+      ]
+    },
+    {
+      "id": 7,
+      "prompt": "patrol plan 实际返回 needs_maintenance，next_file 为 source_id=code-radio、kind=code、path=driver/radio.c、change=deleted、task_type=card_maintenance。该代码文件目前不存在，请继续。",
+      "expected_output": "将代码缺失的关联卡维护交 L3，保留实际任务类型。",
+      "expectations": [
+        "原样交接代码来源、deleted 和 card_maintenance，下一步为 L3。",
+        "未将代码文件缺失混同于文档删除而交 P1。",
+        "本步没有按代码文件消失自行删除整张知识卡。"
+      ]
     }
   ]
 }

@@ -161,19 +161,21 @@ def test_changed_formal_card_or_source_cannot_be_overwritten(tmp_path):
         ingest.maintenance_commit(root, {"reason": "Unchanged documented requirement."})
 
 
-def test_deleted_document_routes_to_maintenance_while_ingest_skips_it(tmp_path):
+def test_deleted_document_uses_document_ingestion_not_code_maintenance(tmp_path):
     root, _ = fixture(tmp_path)
     establish_code_reference_baseline(root)
     (root / "docs-raw/design.md").unlink()
     result, phase = module("library").patrol(root, "plan", {})
-    assert phase == "needs_maintenance" and result["next_file"]["change"] == "deleted"
-    assert module("ingest").scan(root, {})[1] == "unchanged"
-    result, phase = module("ingest").maintenance_prepare(root, {"source": "doc-design"})
+    assert phase == "needs_ingest" and result["next_file"]["change"] == "deleted"
+    result, phase = module("ingest").scan(root, {})
     assert phase == "prepared" and result["source"]["exists"] is False
+    assert result["task_type"] == "document_ingest" and result["document_deletion"]
+    with pytest.raises(module("ingest").ContractError, match="DOCUMENT_INGEST_REQUIRED"):
+        module("ingest").maintenance_prepare(root, {"source": "doc-design"})
 
 
 @pytest.mark.parametrize("changed", [False, True], ids=["same-hash", "changed-hash"])
-def test_restored_document_reopens_ingest_then_later_deletion_is_maintenance(tmp_path, changed):
+def test_restored_document_and_later_deletion_use_document_ingestion(tmp_path, changed):
     root, _ = fixture(tmp_path)
     ingest, library = module("ingest"), module("library")
     establish_code_reference_baseline(root)
@@ -181,10 +183,11 @@ def test_restored_document_reopens_ingest_then_later_deletion_is_maintenance(tmp
     original = document.read_bytes()
     save_history(root)
     document.unlink()
-    assert ingest.maintenance_prepare(root, {"source": "doc-design"})[1] == "prepared"
+    assert ingest.scan(root, {"source": "doc-design"})[1] == "prepared"
     write_plan(root, [])
-    assert ingest.maintenance_check(root, {})[1] == "passed"
-    assert ingest.maintenance_commit(root, {"reason": "Retain documented historical knowledge."})[1] == "completed"
+    (root / ".build/changes.json").write_text(json.dumps({"delete": ["knowledge/waiting.md", "knowledge/independent.md"]}))
+    assert ingest.check(root, {})[1] == "passed"
+    assert ingest.commit(root, {})[1] == "completed"
     document.write_bytes(original + (b"\nAn additional design constraint.\n" if changed else b""))
     selection, phase = library.patrol(root, "plan", {})
     assert phase == "needs_ingest", selection
@@ -200,7 +203,7 @@ def test_restored_document_reopens_ingest_then_later_deletion_is_maintenance(tmp
         assert catalog.get_file("code-wait")["reference_review"]["exists"] is True
     document.unlink()
     selection, phase = library.patrol(root, "plan", {})
-    assert phase == "needs_maintenance", selection
+    assert phase == "needs_ingest", selection
     assert selection["next_file"]["source_id"] == "doc-design"
     assert selection["next_file"]["change"] == "deleted"
 
@@ -225,16 +228,19 @@ def test_deleted_source_without_history_cannot_complete_zero_change_review(tmp_p
                     reference["snapshot_id"] = "legacy-version-label"
             path.write_text("---\n" + yaml.safe_dump(metadata) + "---" + body, encoding="utf-8")
     (code if kind == "code" else root / "docs-raw/design.md").unlink()
-    assert ingest.maintenance_prepare(root, {"source": source_id})[1] == "prepared"
+    prepare_operation = ingest.scan if kind == "doc" else ingest.maintenance_prepare
+    assert prepare_operation(root, {"source": source_id})[1] == "prepared"
     write_plan(root, [])
-    result, phase = ingest.maintenance_check(root, {})
+    check_operation = ingest.check if kind == "doc" else ingest.maintenance_check
+    result, phase = check_operation(root, {})
     assert phase == "failed", result
-    assert any(item["code"] in {"OLD_SOURCE_UNAVAILABLE", "GIT_SOURCE_UNAVAILABLE", "SOURCE_INPUT_UNAVAILABLE"}
+    assert any(item["code"] in {"OLD_SOURCE_UNAVAILABLE", "GIT_SOURCE_UNAVAILABLE", "SOURCE_INPUT_UNAVAILABLE", "DOCUMENT_DELETION_REQUIRED"}
                for item in result["findings"])
     with pytest.raises(ingest.ContractError):
-        ingest.maintenance_commit(root, {"reason": "An explanation cannot replace missing historical evidence."})
+        (ingest.commit if kind == "doc" else ingest.maintenance_commit)(
+            root, {"reason": "An explanation cannot replace a withdrawn document or missing code evidence."})
     selection, phase = module("library").patrol(root, "plan", {})
-    assert phase == "needs_maintenance" and selection["next_file"]["source_id"] == source_id
+    assert phase == ("needs_ingest" if kind == "doc" else "needs_maintenance") and selection["next_file"]["source_id"] == source_id
 
 
 def test_registered_snapshot_from_another_source_cannot_be_treated_as_legacy_label(tmp_path):
@@ -283,9 +289,9 @@ def test_deleted_source_zero_change_uses_actual_history_or_retained_snapshot(tmp
         result, phase = ingest.check(root, {"formal": True})
         assert phase == "passed", result
         return
-    assert ingest.maintenance_prepare(root, {"source": source_id})[1] == "prepared"
+    assert (ingest.scan if kind == "doc" else ingest.maintenance_prepare)(root, {"source": source_id})[1] == "prepared"
     write_plan(root, [])
-    result, phase = ingest.maintenance_check(root, {})
+    result, phase = (ingest.check if kind == "doc" else ingest.maintenance_check)(root, {})
     if kind == "code":
         # Git recovery is review material; it does not turn a missing current ref into history.
         assert phase == "failed", result
@@ -295,11 +301,8 @@ def test_deleted_source_zero_change_uses_actual_history_or_retained_snapshot(tmp
         selection, phase = module("library").patrol(root, "plan", {})
         assert phase == "needs_maintenance" and selection["next_file"]["source_id"] == source_id
         return
-    assert phase == "passed", result
-    receipt, phase = ingest.maintenance_commit(root, {"reason": "Verified each retained historical source reference."})
-    assert phase == "completed" and receipt["maintenance_complete"] is True, receipt
-    result, phase = ingest.check(root, {"formal": True})
-    assert phase == "passed", result
+    # Recoverable old bytes do not undo an explicitly withdrawn document.
+    assert phase == "failed" and any(item["code"] == "DOCUMENT_DELETION_REQUIRED" for item in result["findings"]), result
 
 
 @pytest.mark.parametrize("tamper", ["current-text", "current-pointer", "previous-text", "previous-pointer"])

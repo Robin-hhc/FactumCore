@@ -7,7 +7,7 @@ description: 复核并修订维护任务关联的已有卡及引用，保留原�
 
 在本轮已确认的知识根和执行端读取材料并写本轮暂存文件。首次单独使用时，先读取知识根的 `AGENTS.md` 和 `config.yml`，用当前会话提供的 `knowledge_doctor` 或已确认 CLI 的 `doctor --knowledge-root <知识根绝对路径> --json` 核对目标。命令找不到、启动入口有明确缺项或诊断仅表明缺运行依赖时，加载 `hs-knowledge-setup`，在同一执行端补齐并复查。得到与知识根匹配的就绪回执后继续原任务。
 
-读取 `.build/task.json`、其中的 `affected_cards` 原卡、实际材料和可用的 `evidence_states`。本节点处理 prepared 语义任务；程序已准备的 mechanical 任务交回 L3 核对分流，不自行改模式。代码任务围绕 changed、unresolved、unversioned 引用核对结论、适用条件及必要上下文，同一卡相关来源一起核对；文档删除任务核对当前缺失和实际历史依据。按[维护候选格式](references/maintenance-candidates.md)记录简短决定和完整候选。
+读取 `.build/task.json`、其中的 `affected_cards` 原卡、实际材料和可用的 `evidence_states`。本节点处理代码引用的 prepared 语义任务；程序已准备的 mechanical 任务交回 L3 核对分流，不自行改模式。文档删除由 P1–P5 处理，误送到本步时报告分流不符并保留待办，不生成维护候选。围绕 changed、unresolved、unversioned 引用核对结论、适用条件及必要上下文，同一卡相关来源一起核对。按[维护候选格式](references/maintenance-candidates.md)记录简短决定和完整候选。
 
 - 语义任务中的定位候选仍须核对引用对象及必要上下文。存在 `location_candidates_ref` 时读取实际候选，其 `requires_context_review` 表示尚需内容核对；不能自行当作机械通过。确认只修位置时保留原结论；若正文重复了当前源码的行号，核对后改用 `code_id`、符号或片段用途关联，行段只保留在 `code_ref`，避免下次插行又过期。固定历史版本的位置保留其版本归属。文件 hash 变化、行号合法或一小段文字相同都不足以单独证明结论仍成立。
 - 相关行为变化时，仅修该卡受影响的结论、条件和引用。保留原 ID、路径、知识边界、有效历史文档依据及无关内容。历史原稿与当前代码结论不同时，在受影响正文就近区分原稿记录的历史结论和当前代码结论，注明已核实的版本范围并分别引用依据，不能只靠不同 hash 暗示差异。不改历史原稿，不编造版本、变更原因或运行验证；没有相关语义差异时不硬加迁移说明。

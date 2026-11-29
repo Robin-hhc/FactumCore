@@ -91,8 +91,9 @@ def _location_candidates(root, source, cards, previous, current):
 
 def required(task, catalog):
     source = catalog.get_file(task.get("source", {}).get("source_id"))
-    return (catalog.maintenance_input() is not None or source is not None
-            and (source["kind"] == "code" or task.get("source", {}).get("exists") is False))
+    fixed = catalog.maintenance_input()
+    return (fixed is not None and fixed.get("task_type") == "card_maintenance"
+            or source is not None and source["kind"] == "code")
 
 
 def prepare(root, request, *, catalog=None):
@@ -106,8 +107,8 @@ def prepare(root, request, *, catalog=None):
             source = matches[0] if len(matches) == 1 else None
         if source is None:
             raise ContractError("MAINTENANCE_SOURCE_REQUIRED", "Select one registered source ID or exact path")
-        if source["kind"] != "code" and ingest.source_path(root, source).exists():
-            raise ContractError("DOCUMENT_INGEST_REQUIRED", "Existing documents use ingest scan")
+        if source["kind"] != "code":
+            raise ContractError("DOCUMENT_INGEST_REQUIRED", "Document changes, including deletion, use ingest scan")
         pending = ingest.observe(root, active, source["id"], code_review=source["kind"] == "code",
                                  include_code=True, first=True, keep_content=True)
         if not pending:
@@ -239,7 +240,8 @@ def prepare(root, request, *, catalog=None):
 
 def state(root, catalog, task, drafts=(), deletes=()):
     fixed = catalog.maintenance_input()
-    if fixed is None or task.get("maintenance_id") != fixed["maintenance_id"]:
+    if (fixed is None or fixed.get("task_type") != "card_maintenance"
+            or not fixed.get("maintenance_id") or task.get("maintenance_id") != fixed["maintenance_id"]):
         raise ContractError("MAINTENANCE_TASK_CHANGED", "Run maintain prepare again for a fixed maintenance task")
     if task.get("affected_cards") != fixed["affected_cards"]:
         raise ContractError("MAINTENANCE_SCOPE", "Keep the prepared card scope and original-card material pointers")
@@ -247,6 +249,8 @@ def state(root, catalog, task, drafts=(), deletes=()):
             "mode", "code_inputs", "evidence_states", "mechanical_check_ref", "body_location_reviews")):
         raise ContractError("MAINTENANCE_TASK_CHANGED", "Keep the fixed reference task and its publication lane")
     source = ingest._task_source(catalog, task)
+    if source["kind"] != "code":
+        raise ContractError("DOCUMENT_INGEST_REQUIRED", "Document changes, including deletion, use ingest scan")
     baseline = fixed["source"]
     if any(source.get(key) != baseline.get(key) for key in ("source_id", "kind", "path", "hash", "exists")):
         raise ContractError("MAINTENANCE_TASK_CHANGED", "Maintenance source differs from the prepared input")

@@ -13,6 +13,11 @@ config.local.yml
 # Machine-owned environment files stay private.
 *.env
 
+# Tool execution state and misplaced legacy test scratch are not source assets.
+/himate/himate-tools/.setup.lock
+/himate/himate-tools/logs/
+/himate/himate-tools/evals/.scratch/
+
 # Legacy local development paths.
 /himate/himate-tools/docs/sdd/
 /himate/himate-tools/docs/task.md

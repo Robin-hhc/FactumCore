@@ -31,21 +31,21 @@ nodes:
     condition: 已报告真实环境或同步错误，保留当前待办。
     target: complete_patrol
 - id: plan_patrol
-  title: L2 分流文档与关联卡维护
+  title: L2 分流文档变化与代码维护
   type: skill
   owner: coder
   skill: hs-knowledge-patrol-plan
   prompt: |-
     使用 hs-knowledge-patrol-plan，按工具回执的 phase 分流。交接 data.next_file 的 source_id、kind、path、change 和 task_type，不自行改选来源或任务类型。
-    needs_ingest 交 P1，needs_maintenance 交 L3。仅索引问题交 L7，无待办交 L8。观察失败交 blocked，不能当作无待办。
+    needs_ingest 的文档新增、修改、删除、恢复或续办均交 P1；needs_maintenance 的代码引用维护交 L3。仅索引问题交 L7，无待办交 L8。观察失败交 blocked，不能当作无待办。
   exits:
   - id: needs_ingest
     label: 入库文档
-    condition: 工具选定新建、修改或尚未完成的文档，任务类型为 document_ingest。
+    condition: 工具选定新增、修改、删除、恢复或尚未完成的文档，任务类型为 document_ingest。
     target: prepare_sources
   - id: needs_maintenance
     label: 维护已有卡
-    condition: 工具选定已引用代码或已删除文档的关联卡维护任务，任务类型为 card_maintenance。
+    condition: 工具选定已引用代码的关联卡维护任务，任务类型为 card_maintenance。
     target: prepare_maintenance
   - id: needs_reindex
     label: 刷新索引

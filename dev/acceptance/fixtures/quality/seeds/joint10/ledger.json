@@ -1,0 +1,38 @@
+{
+  "schema_version": "2.0",
+  "resources": [
+    {
+      "source_id": "doc-40fcb0554e0d20fe7f2c",
+      "kind": "raw",
+      "path": "docs-raw/specs/baseline-handbook.docx",
+      "processed_hash": "346c77c53e203afa47ac1eb1f0f84743f02f52a1759ef25d98067492f8464ead",
+      "processed_exists": true,
+      "processed_at": "2026-11-30T17:45:11.961320+00:00",
+      "source_commit": "a794cdb5320d00d72df08e3505fb89000f9562aa"
+    },
+    {
+      "source_id": "code-6751eb20877a59487482",
+      "kind": "code",
+      "path": "code/tx_runtime.c"
+    },
+    {
+      "source_id": "doc-1cc2362f9e162cc414b5",
+      "kind": "raw",
+      "path": "docs-raw/specs/profile2-change.pdf",
+      "processed_hash": "26935fa010eb97423cb4501065282a9319997e747bce2112de60735c7d8cf367",
+      "processed_exists": true,
+      "processed_at": "2026-11-30T17:56:43.383879+00:00",
+      "source_commit": "cb5447ca6c94dab77306b064748dc97a1586dfdf"
+    },
+    {
+      "source_id": "doc-49ff4873a0f41562da99",
+      "kind": "raw",
+      "path": "docs-raw/specs/profile2-parameters.xlsx",
+      "processed_hash": "aa389f3b52181d571e8fb8a0812be46498d0afa5073eb7dfeacb0c9f10d52293",
+      "processed_exists": true,
+      "processed_at": "2026-11-30T17:58:50.929920+00:00",
+      "source_commit": "cb5447ca6c94dab77306b064748dc97a1586dfdf"
+    }
+  ],
+  "snapshots": []
+}

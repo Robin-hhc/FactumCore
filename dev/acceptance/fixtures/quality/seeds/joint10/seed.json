@@ -1,0 +1,47 @@
+{
+  "kind": "artificial_legacy_input",
+  "description": "queue and calibration facts combined into one broad operating-constraints card; ambiguous boundary",
+  "historical_run": "ingest-quality-20261201",
+  "seed_id": "joint10",
+  "formal_ids": [
+    "tx-diagnostic-log-throttle",
+    "tx-operating-constraints",
+    "tx-profile1-force-reset",
+    "tx-profile1-peer-busy",
+    "tx-profile1-queue-admission",
+    "tx-profile1-recovery-record",
+    "tx-profile1-retry",
+    "tx-profile2-buffer-ownership",
+    "tx-profile2-recovery-control",
+    "tx-profile2-recovery-statistics"
+  ],
+  "knowledge_files": [
+    "knowledge/AGENTS.md",
+    "knowledge/commands/index.md",
+    "knowledge/concepts/entities/index.md",
+    "knowledge/concepts/entities/tx-profile2-recovery-statistics.md",
+    "knowledge/concepts/flows/index.md",
+    "knowledge/concepts/flows/tx-profile1-recovery-record.md",
+    "knowledge/concepts/flows/tx-profile2-recovery-control.md",
+    "knowledge/concepts/index.md",
+    "knowledge/concepts/protocols/index.md",
+    "knowledge/concepts/protocols/tx-profile1-peer-busy.md",
+    "knowledge/glossaries/index.md",
+    "knowledge/index.md",
+    "knowledge/rules/index.md",
+    "knowledge/rules/tx-diagnostic-log-throttle.md",
+    "knowledge/rules/tx-operating-constraints.md",
+    "knowledge/rules/tx-profile1-force-reset.md",
+    "knowledge/rules/tx-profile1-queue-admission.md",
+    "knowledge/rules/tx-profile1-retry.md",
+    "knowledge/rules/tx-profile2-buffer-ownership.md",
+    "knowledge/runbooks/index.md"
+  ],
+  "raw_paths": [
+    "docs-raw/specs/baseline-handbook.docx",
+    "docs-raw/specs/operating-constraints-reference.md",
+    "docs-raw/specs/profile2-change.pdf",
+    "docs-raw/specs/profile2-parameters.xlsx"
+  ],
+  "not_a_current_acceptance_result": true
+}

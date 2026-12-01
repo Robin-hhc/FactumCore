@@ -1,0 +1,2 @@
+# Frozen fixture hashes include original line endings on every platform.
+fixtures/quality/** -text whitespace=blank-at-eol,blank-at-eof,space-before-tab,cr-at-eol

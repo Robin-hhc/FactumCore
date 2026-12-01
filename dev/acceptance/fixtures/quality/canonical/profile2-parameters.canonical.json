@@ -1,0 +1,22 @@
+{
+  "Limits": [
+    ["profile", "parameter", "value", "unit", "condition", "implementation"],
+    [1, "retry_limit", 3, "extra_retries", "data and retryable and not cancelled", "TX_RETRY_LIMIT_V1"],
+    [2, "retry_limit", 4, "extra_retries", "data and retryable and not cancelled", "TX_RETRY_LIMIT_V2"],
+    ["1/2", "retry_backoff", 10, "ms", "before an additional retry", "TX_BACKOFF_MS"],
+    [2, "queue_pause_high", 64, "used_slots", "data, >= threshold", "QUEUE_PAUSE_HIGH_V2"],
+    [2, "queue_resume_low", 32, "used_slots", "data/drain, <= threshold", "QUEUE_RESUME_LOW_V2"],
+    [2, "control_frame", "bypass", "policy", "does not clear paused", "queue_gate_v2"]
+  ],
+  "Boundaries": [
+    ["profile", "case", "expected", "reason"],
+    [2, "completed_retries=3, data, retryable, not cancelled", "allow retry", "3 < 4; initial attempt excluded"],
+    [2, "completed_retries=4, data, retryable, not cancelled", "stop", "4 is not < 4"],
+    [2, "control frame; cancelled=false; completed_retries=0", "no retry", "frame kind gate before limit"],
+    [2, "paused=false; data; used_slots=63", "allow", "in hysteresis band, preserve false"],
+    [2, "paused=false; data; used_slots=64", "deny and pause", ">= high"],
+    [2, "paused=true; data; used_slots=63", "deny", "in hysteresis band, preserve true"],
+    [2, "paused=true; drain to used_slots=32", "resume", "<= low"],
+    [2, "paused=true; control frame; used_slots=64", "allow control; remain paused", "bypass is not an unpause"]
+  ]
+}

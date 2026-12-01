@@ -1,0 +1,795 @@
+{
+  "schema_version": 1,
+  "synthetic_test_material": true,
+  "copyright": "Project-authored synthetic acceptance material; no imported business documents",
+  "historical_run": "ingest-quality-20261201",
+  "assets": [
+    {
+      "path": "README.md",
+      "sha256": "0a0e9c0bdff07ff0008e5f7bcc33334a27ec08144f1d7b1b2dfd54e680f45de2",
+      "bytes": 921,
+      "origin": "developer fixture packaging documentation"
+    },
+    {
+      "path": "canonical/baseline-handbook.canonical.md",
+      "sha256": "60c395bcf13b5bca7638ffdcccbd40c094c78f008e8c30f30582365d4cfa2587",
+      "bytes": 3823,
+      "origin": "developer-authored canonical input, ingest-quality-20261130"
+    },
+    {
+      "path": "canonical/code/tx_runtime.c",
+      "sha256": "8080c35c6538d096c9ed5b45283d8470346bee8a38f7c9b5156da5850d33ce59",
+      "bytes": 3654,
+      "origin": "developer-authored canonical input, ingest-quality-20261130"
+    },
+    {
+      "path": "canonical/editorial-note.canonical.md",
+      "sha256": "72ea538efa756e97e96f5ce1d458f6e9f1b7e8bb4c18b2dfd1267c44e7672c7a",
+      "bytes": 545,
+      "origin": "developer-authored canonical input, ingest-quality-20261130"
+    },
+    {
+      "path": "canonical/missing-evidence.canonical.md",
+      "sha256": "bbef8417f449487631083956f392c86af2b4ac83eb4fce4aa2233df3b9dca15c",
+      "bytes": 1206,
+      "origin": "developer-authored canonical input, ingest-quality-20261130"
+    },
+    {
+      "path": "canonical/profile2-change.canonical.md",
+      "sha256": "37ca3f07f1a57cc92c7509c1262cdb75e2cd60dddddcb45a3c90b1d53d40c03f",
+      "bytes": 4921,
+      "origin": "developer-authored canonical input, ingest-quality-20261130"
+    },
+    {
+      "path": "canonical/profile2-parameters.canonical.json",
+      "sha256": "675d26aaa109c625d74bb356290885e96c2fe8fe8745206ade7962a2a163f57b",
+      "bytes": 1493,
+      "origin": "developer-authored canonical input, ingest-quality-20261130"
+    },
+    {
+      "path": "code/tx_runtime.c",
+      "sha256": "8080c35c6538d096c9ed5b45283d8470346bee8a38f7c9b5156da5850d33ce59",
+      "bytes": 3654,
+      "origin": "developer-authored synthetic C, frozen original input"
+    },
+    {
+      "path": "historical-baseline.json",
+      "sha256": "63bcdc2b3b32015e5fe79bce535b01e9794a22cba1d5441fc9e102c5632a2086",
+      "bytes": 1341,
+      "origin": "historical report summary; not an assertion of current pass"
+    },
+    {
+      "path": "historical-oracle.md",
+      "sha256": "c7ced0df844aa876ad4e5458d3f8399ffaf3f609ae7a60d2cb1e10059c5c9082",
+      "bytes": 771,
+      "origin": "curated excerpt of original frozen oracle and subsequent user-aligned interpretation"
+    },
+    {
+      "path": "raw/docs-raw/manuals/knowledge-cli-environment.md",
+      "sha256": "5d1aede91f0e965984c99369796db106fcb4933caf10bea87b5d2e1085a5b799",
+      "bytes": 2051,
+      "origin": "frozen synthetic source, ingest-quality-20261201/knowledge-cli-environment.md"
+    },
+    {
+      "path": "raw/docs-raw/specs/baseline-handbook.docx",
+      "sha256": "346c77c53e203afa47ac1eb1f0f84743f02f52a1759ef25d98067492f8464ead",
+      "bytes": 39499,
+      "origin": "frozen synthetic source, ingest-quality-20261201/baseline-handbook.docx"
+    },
+    {
+      "path": "raw/docs-raw/specs/buffer-interface-scope.md",
+      "sha256": "e0633337a4a392c7a5bf080f42b5ee3184a028c58be97b8ba75451b59498b520",
+      "bytes": 1400,
+      "origin": "frozen synthetic source, ingest-quality-20261201/buffer-interface-scope.md"
+    },
+    {
+      "path": "raw/docs-raw/specs/editorial-note.md",
+      "sha256": "72ea538efa756e97e96f5ce1d458f6e9f1b7e8bb4c18b2dfd1267c44e7672c7a",
+      "bytes": 545,
+      "origin": "frozen synthetic source, ingest-quality-20261201/editorial-note.canonical.md"
+    },
+    {
+      "path": "raw/docs-raw/specs/missing-evidence.md",
+      "sha256": "bbef8417f449487631083956f392c86af2b4ac83eb4fce4aa2233df3b9dca15c",
+      "bytes": 1206,
+      "origin": "frozen synthetic source, ingest-quality-20261201/missing-evidence.canonical.md"
+    },
+    {
+      "path": "raw/docs-raw/specs/operating-constraints-reference.md",
+      "sha256": "d6530200f941be13ba1a53a41d0951507efb1fa064206dac044028079838bc46",
+      "bytes": 1430,
+      "origin": "frozen synthetic source, ingest-quality-20261201/operating-constraints-reference.md"
+    },
+    {
+      "path": "raw/docs-raw/specs/profile2-change.pdf",
+      "sha256": "26935fa010eb97423cb4501065282a9319997e747bce2112de60735c7d8cf367",
+      "bytes": 207577,
+      "origin": "frozen synthetic source, ingest-quality-20261201/profile2-change.pdf"
+    },
+    {
+      "path": "raw/docs-raw/specs/profile2-parameters.xlsx",
+      "sha256": "aa389f3b52181d571e8fb8a0812be46498d0afa5073eb7dfeacb0c9f10d52293",
+      "bytes": 5270,
+      "origin": "frozen synthetic source, ingest-quality-20261201/profile2-parameters.xlsx"
+    },
+    {
+      "path": "raw/docs-raw/specs/profile2-retry-implementation-note.md",
+      "sha256": "7513067f6cc9b7257e3391c4550f045c75eaed89344b68a7697eda70dfa5f118",
+      "bytes": 1251,
+      "origin": "frozen synthetic source, ingest-quality-20261201/profile2-retry-implementation-note.md"
+    },
+    {
+      "path": "seeds/baseline7/knowledge/AGENTS.md",
+      "sha256": "407ba05d605f320184ade6b8b3c30aeb0bf4942e6b929de4136564d2c893b4ae",
+      "bytes": 1583,
+      "origin": "frozen historical_real_model_output, baseline/knowledge/AGENTS.md"
+    },
+    {
+      "path": "seeds/baseline7/knowledge/commands/index.md",
+      "sha256": "17c2f59fa283d37ce02faea0f7fa9c819bad5cd98a680030bdd2029ca3a58e82",
+      "bytes": 531,
+      "origin": "frozen historical_real_model_output, baseline/knowledge/commands/index.md"
+    },
+    {
+      "path": "seeds/baseline7/knowledge/concepts/entities/index.md",
+      "sha256": "cd02bbe45d951ff535589951cb98b5507a11a97f8d7f4bb7286f43064cb5a930",
+      "bytes": 543,
+      "origin": "frozen historical_real_model_output, baseline/knowledge/concepts/entities/index.md"
+    },
+    {
+      "path": "seeds/baseline7/knowledge/concepts/flows/index.md",
+      "sha256": "f5cf35cd170d7a64a1faea685792133269b7b8c30a430ac80d086d5df1835d2c",
+      "bytes": 543,
+      "origin": "frozen historical_real_model_output, baseline/knowledge/concepts/flows/index.md"
+    },
+    {
+      "path": "seeds/baseline7/knowledge/concepts/flows/tx-profile1-recovery-record.md",
+      "sha256": "83c9d25e3da8cf57659ebd230d39135a9fc1a3d33be9fb4d8bebe971ec93e19e",
+      "bytes": 4214,
+      "origin": "frozen historical_real_model_output, baseline/knowledge/concepts/flows/tx-profile1-recovery-record.md"
+    },
+    {
+      "path": "seeds/baseline7/knowledge/concepts/index.md",
+      "sha256": "27c055e34b175e5a9637c76d47e4c79de759582ae70fa9a25eb877696b9099c6",
+      "bytes": 349,
+      "origin": "frozen historical_real_model_output, baseline/knowledge/concepts/index.md"
+    },
+    {
+      "path": "seeds/baseline7/knowledge/concepts/protocols/index.md",
+      "sha256": "927bbdab0815aa37fdfb0536c44495a9ba1badd10b487be7cd6ef3b4fe24e04c",
+      "bytes": 518,
+      "origin": "frozen historical_real_model_output, baseline/knowledge/concepts/protocols/index.md"
+    },
+    {
+      "path": "seeds/baseline7/knowledge/concepts/protocols/tx-profile1-peer-busy.md",
+      "sha256": "da79ba63a7f513d558fcb7213000f7750b9e0a3bfb31c812747ad30412442cf7",
+      "bytes": 2403,
+      "origin": "frozen historical_real_model_output, baseline/knowledge/concepts/protocols/tx-profile1-peer-busy.md"
+    },
+    {
+      "path": "seeds/baseline7/knowledge/glossaries/index.md",
+      "sha256": "303b00997cea237c9fd1966a2cf045d5c59f0a5d8520ffe5e9456b931541a504",
+      "bytes": 534,
+      "origin": "frozen historical_real_model_output, baseline/knowledge/glossaries/index.md"
+    },
+    {
+      "path": "seeds/baseline7/knowledge/index.md",
+      "sha256": "ce4e154987a7a611203b5eba202c7759814a06b58c924acf094b1b06a98701a5",
+      "bytes": 1040,
+      "origin": "frozen historical_real_model_output, baseline/knowledge/index.md"
+    },
+    {
+      "path": "seeds/baseline7/knowledge/rules/index.md",
+      "sha256": "a3ff7b9444d6b5196071d1f95a2629877af8e7697248ff29349d7db2c908b465",
+      "bytes": 536,
+      "origin": "frozen historical_real_model_output, baseline/knowledge/rules/index.md"
+    },
+    {
+      "path": "seeds/baseline7/knowledge/rules/tx-diagnostic-log-throttle.md",
+      "sha256": "f8f525867a51c50e6083ff4307f54663bf19fb5c8c2136a8a98f28637f7dae7b",
+      "bytes": 4102,
+      "origin": "frozen historical_real_model_output, baseline/knowledge/rules/tx-diagnostic-log-throttle.md"
+    },
+    {
+      "path": "seeds/baseline7/knowledge/rules/tx-profile1-force-reset.md",
+      "sha256": "df831f13ae65ce5b2492811b667d07bf0c09b8bf02d811fa5cbe7f197c9ac83e",
+      "bytes": 1363,
+      "origin": "frozen historical_real_model_output, baseline/knowledge/rules/tx-profile1-force-reset.md"
+    },
+    {
+      "path": "seeds/baseline7/knowledge/rules/tx-profile1-queue-admission.md",
+      "sha256": "f76d09329dd54a0b37131cda04d0dfc8bbd8d259b576643a7b979537fdaa6fa0",
+      "bytes": 2260,
+      "origin": "frozen historical_real_model_output, baseline/knowledge/rules/tx-profile1-queue-admission.md"
+    },
+    {
+      "path": "seeds/baseline7/knowledge/rules/tx-profile1-retry.md",
+      "sha256": "020c4fa936f674d79a502e5ad86871fc2bae0ec269b24113f35f94c9e3352fea",
+      "bytes": 4099,
+      "origin": "frozen historical_real_model_output, baseline/knowledge/rules/tx-profile1-retry.md"
+    },
+    {
+      "path": "seeds/baseline7/knowledge/rules/tx-temperature-calibration.md",
+      "sha256": "917bbab4a030a37cf1a511ef3a95b9a39037ab3a0519b28910826a877343d64e",
+      "bytes": 2952,
+      "origin": "frozen historical_real_model_output, baseline/knowledge/rules/tx-temperature-calibration.md"
+    },
+    {
+      "path": "seeds/baseline7/knowledge/runbooks/index.md",
+      "sha256": "de7490500c635b7d7dcc406fdbfb6a8d7698c7d1074d9f46e81969d03f4d0f77",
+      "bytes": 549,
+      "origin": "frozen historical_real_model_output, baseline/knowledge/runbooks/index.md"
+    },
+    {
+      "path": "seeds/baseline7/ledger.json",
+      "sha256": "9ad139e34b9fba2c4811b7f6e97494bd74ecfacef0c2ce4898969075832c5c7e",
+      "bytes": 571,
+      "origin": "frozen registration input; source_commit rebound during materialization"
+    },
+    {
+      "path": "seeds/baseline7/seed.json",
+      "sha256": "ffe6838805dd19d1e816307d2846d96091eeb55e25d8352c86c10d67b5ea702a",
+      "bytes": 1313,
+      "origin": "curated seed provenance"
+    },
+    {
+      "path": "seeds/cross11/knowledge/AGENTS.md",
+      "sha256": "407ba05d605f320184ade6b8b3c30aeb0bf4942e6b929de4136564d2c893b4ae",
+      "bytes": 1583,
+      "origin": "frozen artificial_legacy_input, topic-c-seed/knowledge/AGENTS.md"
+    },
+    {
+      "path": "seeds/cross11/knowledge/commands/index.md",
+      "sha256": "17c2f59fa283d37ce02faea0f7fa9c819bad5cd98a680030bdd2029ca3a58e82",
+      "bytes": 531,
+      "origin": "frozen artificial_legacy_input, topic-c-seed/knowledge/commands/index.md"
+    },
+    {
+      "path": "seeds/cross11/knowledge/concepts/entities/index.md",
+      "sha256": "cd02bbe45d951ff535589951cb98b5507a11a97f8d7f4bb7286f43064cb5a930",
+      "bytes": 543,
+      "origin": "frozen artificial_legacy_input, topic-c-seed/knowledge/concepts/entities/index.md"
+    },
+    {
+      "path": "seeds/cross11/knowledge/concepts/entities/tx-profile2-recovery-statistics.md",
+      "sha256": "76d629975580bef293e3ba9185425c4af605a750cf8a09530a9103cfe7172bfa",
+      "bytes": 4199,
+      "origin": "frozen artificial_legacy_input, topic-c-seed/knowledge/concepts/entities/tx-profile2-recovery-statistics.md"
+    },
+    {
+      "path": "seeds/cross11/knowledge/concepts/flows/index.md",
+      "sha256": "f5cf35cd170d7a64a1faea685792133269b7b8c30a430ac80d086d5df1835d2c",
+      "bytes": 543,
+      "origin": "frozen artificial_legacy_input, topic-c-seed/knowledge/concepts/flows/index.md"
+    },
+    {
+      "path": "seeds/cross11/knowledge/concepts/flows/tx-profile1-recovery-record.md",
+      "sha256": "660a7beb3df16018b4e602139d7f7c565496e734bfb643f5e6233a9829d4b506",
+      "bytes": 4544,
+      "origin": "frozen artificial_legacy_input, topic-c-seed/knowledge/concepts/flows/tx-profile1-recovery-record.md"
+    },
+    {
+      "path": "seeds/cross11/knowledge/concepts/flows/tx-profile2-recovery-control.md",
+      "sha256": "3200ca3e2513eea27a6215494acb1a8fb1e7fffb88019bd3ad22546f9edf62a8",
+      "bytes": 4956,
+      "origin": "frozen artificial_legacy_input, topic-c-seed/knowledge/concepts/flows/tx-profile2-recovery-control.md"
+    },
+    {
+      "path": "seeds/cross11/knowledge/concepts/index.md",
+      "sha256": "27c055e34b175e5a9637c76d47e4c79de759582ae70fa9a25eb877696b9099c6",
+      "bytes": 349,
+      "origin": "frozen artificial_legacy_input, topic-c-seed/knowledge/concepts/index.md"
+    },
+    {
+      "path": "seeds/cross11/knowledge/concepts/protocols/index.md",
+      "sha256": "927bbdab0815aa37fdfb0536c44495a9ba1badd10b487be7cd6ef3b4fe24e04c",
+      "bytes": 518,
+      "origin": "frozen artificial_legacy_input, topic-c-seed/knowledge/concepts/protocols/index.md"
+    },
+    {
+      "path": "seeds/cross11/knowledge/concepts/protocols/tx-profile1-peer-busy.md",
+      "sha256": "fecd8336dc5b1d968bad80ea45023184cc93aa8d81e3e30393a81f3e850df9f8",
+      "bytes": 2674,
+      "origin": "frozen artificial_legacy_input, topic-c-seed/knowledge/concepts/protocols/tx-profile1-peer-busy.md"
+    },
+    {
+      "path": "seeds/cross11/knowledge/glossaries/index.md",
+      "sha256": "303b00997cea237c9fd1966a2cf045d5c59f0a5d8520ffe5e9456b931541a504",
+      "bytes": 534,
+      "origin": "frozen artificial_legacy_input, topic-c-seed/knowledge/glossaries/index.md"
+    },
+    {
+      "path": "seeds/cross11/knowledge/index.md",
+      "sha256": "ce4e154987a7a611203b5eba202c7759814a06b58c924acf094b1b06a98701a5",
+      "bytes": 1040,
+      "origin": "frozen artificial_legacy_input, topic-c-seed/knowledge/index.md"
+    },
+    {
+      "path": "seeds/cross11/knowledge/rules/index.md",
+      "sha256": "a3ff7b9444d6b5196071d1f95a2629877af8e7697248ff29349d7db2c908b465",
+      "bytes": 536,
+      "origin": "frozen artificial_legacy_input, topic-c-seed/knowledge/rules/index.md"
+    },
+    {
+      "path": "seeds/cross11/knowledge/rules/tx-diagnostic-log-throttle.md",
+      "sha256": "f8f525867a51c50e6083ff4307f54663bf19fb5c8c2136a8a98f28637f7dae7b",
+      "bytes": 4102,
+      "origin": "frozen artificial_legacy_input, topic-c-seed/knowledge/rules/tx-diagnostic-log-throttle.md"
+    },
+    {
+      "path": "seeds/cross11/knowledge/rules/tx-profile1-force-reset.md",
+      "sha256": "a25bd9aff18b6070a9d687a273f99165111fdf08359d8c0bfd050b1acdb0a247",
+      "bytes": 1852,
+      "origin": "frozen artificial_legacy_input, topic-c-seed/knowledge/rules/tx-profile1-force-reset.md"
+    },
+    {
+      "path": "seeds/cross11/knowledge/rules/tx-profile1-queue-admission.md",
+      "sha256": "1f0e2f2c47d65a2f71767770ac2b6c8264bb93dd448931c587e79140332e709d",
+      "bytes": 2536,
+      "origin": "frozen artificial_legacy_input, topic-c-seed/knowledge/rules/tx-profile1-queue-admission.md"
+    },
+    {
+      "path": "seeds/cross11/knowledge/rules/tx-profile1-retry.md",
+      "sha256": "0214a22ac47a90242cd2f540bd4c75d6760c46f54993699ac6f95554b9359cf3",
+      "bytes": 5844,
+      "origin": "frozen artificial_legacy_input, topic-c-seed/knowledge/rules/tx-profile1-retry.md"
+    },
+    {
+      "path": "seeds/cross11/knowledge/rules/tx-profile2-buffer-ownership.md",
+      "sha256": "3ad7e90fcc9fc2860c148186ba5306b1a68b03f260e068b123c1c575ce562595",
+      "bytes": 6446,
+      "origin": "frozen artificial_legacy_input, topic-c-seed/knowledge/rules/tx-profile2-buffer-ownership.md"
+    },
+    {
+      "path": "seeds/cross11/knowledge/rules/tx-profile2-queue-watermark.md",
+      "sha256": "84a09961c0661dd99a41ce07e333e412a026a0e7d46dc58b91c9c2c3bfca8443",
+      "bytes": 6523,
+      "origin": "frozen artificial_legacy_input, topic-c-seed/knowledge/rules/tx-profile2-queue-watermark.md"
+    },
+    {
+      "path": "seeds/cross11/knowledge/rules/tx-temperature-calibration.md",
+      "sha256": "917bbab4a030a37cf1a511ef3a95b9a39037ab3a0519b28910826a877343d64e",
+      "bytes": 2952,
+      "origin": "frozen artificial_legacy_input, topic-c-seed/knowledge/rules/tx-temperature-calibration.md"
+    },
+    {
+      "path": "seeds/cross11/knowledge/runbooks/index.md",
+      "sha256": "de7490500c635b7d7dcc406fdbfb6a8d7698c7d1074d9f46e81969d03f4d0f77",
+      "bytes": 549,
+      "origin": "frozen artificial_legacy_input, topic-c-seed/knowledge/runbooks/index.md"
+    },
+    {
+      "path": "seeds/cross11/ledger.json",
+      "sha256": "9374112cec9310a22c7ca000aba348461b796e2ef9a0e166abe3905bfb969f89",
+      "bytes": 1663,
+      "origin": "frozen registration input; source_commit rebound during materialization"
+    },
+    {
+      "path": "seeds/cross11/seed.json",
+      "sha256": "82b22beba25e16bf43ba11a70bc8c4aee988f6b7be6137f12b893e6109b7f20a",
+      "bytes": 1894,
+      "origin": "curated seed provenance"
+    },
+    {
+      "path": "seeds/duplicate13/knowledge/AGENTS.md",
+      "sha256": "407ba05d605f320184ade6b8b3c30aeb0bf4942e6b929de4136564d2c893b4ae",
+      "bytes": 1583,
+      "origin": "frozen artificial_legacy_input, boundary-a-seed/knowledge/AGENTS.md"
+    },
+    {
+      "path": "seeds/duplicate13/knowledge/commands/index.md",
+      "sha256": "17c2f59fa283d37ce02faea0f7fa9c819bad5cd98a680030bdd2029ca3a58e82",
+      "bytes": 531,
+      "origin": "frozen artificial_legacy_input, boundary-a-seed/knowledge/commands/index.md"
+    },
+    {
+      "path": "seeds/duplicate13/knowledge/concepts/entities/index.md",
+      "sha256": "cd02bbe45d951ff535589951cb98b5507a11a97f8d7f4bb7286f43064cb5a930",
+      "bytes": 543,
+      "origin": "frozen artificial_legacy_input, boundary-a-seed/knowledge/concepts/entities/index.md"
+    },
+    {
+      "path": "seeds/duplicate13/knowledge/concepts/entities/tx-profile2-recovery-statistics.md",
+      "sha256": "76d629975580bef293e3ba9185425c4af605a750cf8a09530a9103cfe7172bfa",
+      "bytes": 4199,
+      "origin": "frozen artificial_legacy_input, boundary-a-seed/knowledge/concepts/entities/tx-profile2-recovery-statistics.md"
+    },
+    {
+      "path": "seeds/duplicate13/knowledge/concepts/flows/index.md",
+      "sha256": "f5cf35cd170d7a64a1faea685792133269b7b8c30a430ac80d086d5df1835d2c",
+      "bytes": 543,
+      "origin": "frozen artificial_legacy_input, boundary-a-seed/knowledge/concepts/flows/index.md"
+    },
+    {
+      "path": "seeds/duplicate13/knowledge/concepts/flows/tx-profile1-recovery-record.md",
+      "sha256": "660a7beb3df16018b4e602139d7f7c565496e734bfb643f5e6233a9829d4b506",
+      "bytes": 4544,
+      "origin": "frozen artificial_legacy_input, boundary-a-seed/knowledge/concepts/flows/tx-profile1-recovery-record.md"
+    },
+    {
+      "path": "seeds/duplicate13/knowledge/concepts/flows/tx-profile2-recovery-control.md",
+      "sha256": "3200ca3e2513eea27a6215494acb1a8fb1e7fffb88019bd3ad22546f9edf62a8",
+      "bytes": 4956,
+      "origin": "frozen artificial_legacy_input, boundary-a-seed/knowledge/concepts/flows/tx-profile2-recovery-control.md"
+    },
+    {
+      "path": "seeds/duplicate13/knowledge/concepts/index.md",
+      "sha256": "27c055e34b175e5a9637c76d47e4c79de759582ae70fa9a25eb877696b9099c6",
+      "bytes": 349,
+      "origin": "frozen artificial_legacy_input, boundary-a-seed/knowledge/concepts/index.md"
+    },
+    {
+      "path": "seeds/duplicate13/knowledge/concepts/protocols/index.md",
+      "sha256": "927bbdab0815aa37fdfb0536c44495a9ba1badd10b487be7cd6ef3b4fe24e04c",
+      "bytes": 518,
+      "origin": "frozen artificial_legacy_input, boundary-a-seed/knowledge/concepts/protocols/index.md"
+    },
+    {
+      "path": "seeds/duplicate13/knowledge/concepts/protocols/tx-profile1-peer-busy.md",
+      "sha256": "fecd8336dc5b1d968bad80ea45023184cc93aa8d81e3e30393a81f3e850df9f8",
+      "bytes": 2674,
+      "origin": "frozen artificial_legacy_input, boundary-a-seed/knowledge/concepts/protocols/tx-profile1-peer-busy.md"
+    },
+    {
+      "path": "seeds/duplicate13/knowledge/glossaries/index.md",
+      "sha256": "303b00997cea237c9fd1966a2cf045d5c59f0a5d8520ffe5e9456b931541a504",
+      "bytes": 534,
+      "origin": "frozen artificial_legacy_input, boundary-a-seed/knowledge/glossaries/index.md"
+    },
+    {
+      "path": "seeds/duplicate13/knowledge/index.md",
+      "sha256": "ce4e154987a7a611203b5eba202c7759814a06b58c924acf094b1b06a98701a5",
+      "bytes": 1040,
+      "origin": "frozen artificial_legacy_input, boundary-a-seed/knowledge/index.md"
+    },
+    {
+      "path": "seeds/duplicate13/knowledge/rules/index.md",
+      "sha256": "a3ff7b9444d6b5196071d1f95a2629877af8e7697248ff29349d7db2c908b465",
+      "bytes": 536,
+      "origin": "frozen artificial_legacy_input, boundary-a-seed/knowledge/rules/index.md"
+    },
+    {
+      "path": "seeds/duplicate13/knowledge/rules/tx-diagnostic-log-throttle.md",
+      "sha256": "f8f525867a51c50e6083ff4307f54663bf19fb5c8c2136a8a98f28637f7dae7b",
+      "bytes": 4102,
+      "origin": "frozen artificial_legacy_input, boundary-a-seed/knowledge/rules/tx-diagnostic-log-throttle.md"
+    },
+    {
+      "path": "seeds/duplicate13/knowledge/rules/tx-profile1-force-reset.md",
+      "sha256": "a25bd9aff18b6070a9d687a273f99165111fdf08359d8c0bfd050b1acdb0a247",
+      "bytes": 1852,
+      "origin": "frozen artificial_legacy_input, boundary-a-seed/knowledge/rules/tx-profile1-force-reset.md"
+    },
+    {
+      "path": "seeds/duplicate13/knowledge/rules/tx-profile1-queue-admission.md",
+      "sha256": "1f0e2f2c47d65a2f71767770ac2b6c8264bb93dd448931c587e79140332e709d",
+      "bytes": 2536,
+      "origin": "frozen artificial_legacy_input, boundary-a-seed/knowledge/rules/tx-profile1-queue-admission.md"
+    },
+    {
+      "path": "seeds/duplicate13/knowledge/rules/tx-profile1-retry.md",
+      "sha256": "5027b254d83ecd8520a1f2d964daef1bcbb8165971c9ecaae53fc1c5194e8714",
+      "bytes": 4277,
+      "origin": "frozen artificial_legacy_input, boundary-a-seed/knowledge/rules/tx-profile1-retry.md"
+    },
+    {
+      "path": "seeds/duplicate13/knowledge/rules/tx-profile2-buffer-ownership.md",
+      "sha256": "6d4719e7645fbc97e68f42e36afd7a8a5e135281c2468a14401fdba8ff19158d",
+      "bytes": 4357,
+      "origin": "frozen artificial_legacy_input, boundary-a-seed/knowledge/rules/tx-profile2-buffer-ownership.md"
+    },
+    {
+      "path": "seeds/duplicate13/knowledge/rules/tx-profile2-queue-watermark.md",
+      "sha256": "84a09961c0661dd99a41ce07e333e412a026a0e7d46dc58b91c9c2c3bfca8443",
+      "bytes": 6523,
+      "origin": "frozen artificial_legacy_input, boundary-a-seed/knowledge/rules/tx-profile2-queue-watermark.md"
+    },
+    {
+      "path": "seeds/duplicate13/knowledge/rules/tx-profile2-retry-admission.md",
+      "sha256": "f334079257394aafcb49b3335b00a8c3eb00cda1b103c0203c0593e45a453add",
+      "bytes": 4123,
+      "origin": "frozen artificial_legacy_input, boundary-a-seed/knowledge/rules/tx-profile2-retry-admission.md"
+    },
+    {
+      "path": "seeds/duplicate13/knowledge/rules/tx-profile2-retry-boundary.md",
+      "sha256": "4c4105f2a7137010264082491aa38f7abb651aec28501a2360c2736b6fe9d73b",
+      "bytes": 4115,
+      "origin": "frozen artificial_legacy_input, boundary-a-seed/knowledge/rules/tx-profile2-retry-boundary.md"
+    },
+    {
+      "path": "seeds/duplicate13/knowledge/rules/tx-temperature-calibration.md",
+      "sha256": "917bbab4a030a37cf1a511ef3a95b9a39037ab3a0519b28910826a877343d64e",
+      "bytes": 2952,
+      "origin": "frozen artificial_legacy_input, boundary-a-seed/knowledge/rules/tx-temperature-calibration.md"
+    },
+    {
+      "path": "seeds/duplicate13/knowledge/runbooks/index.md",
+      "sha256": "de7490500c635b7d7dcc406fdbfb6a8d7698c7d1074d9f46e81969d03f4d0f77",
+      "bytes": 549,
+      "origin": "frozen artificial_legacy_input, boundary-a-seed/knowledge/runbooks/index.md"
+    },
+    {
+      "path": "seeds/duplicate13/ledger.json",
+      "sha256": "e69e7a230043d8d2645d8ca35a45ab3ab8d5a63e109c0beaa9dfcb2280f246c6",
+      "bytes": 1338,
+      "origin": "frozen registration input; source_commit rebound during materialization"
+    },
+    {
+      "path": "seeds/duplicate13/seed.json",
+      "sha256": "85ab5f8fd2fffc3a05fb4fc4f862b0803ff8ab6c8bc5ca6e02ffae02fe8b3a3a",
+      "bytes": 2037,
+      "origin": "curated seed provenance"
+    },
+    {
+      "path": "seeds/joint10/knowledge/AGENTS.md",
+      "sha256": "407ba05d605f320184ade6b8b3c30aeb0bf4942e6b929de4136564d2c893b4ae",
+      "bytes": 1583,
+      "origin": "frozen artificial_legacy_input, boundary-b-seed/knowledge/AGENTS.md"
+    },
+    {
+      "path": "seeds/joint10/knowledge/commands/index.md",
+      "sha256": "17c2f59fa283d37ce02faea0f7fa9c819bad5cd98a680030bdd2029ca3a58e82",
+      "bytes": 531,
+      "origin": "frozen artificial_legacy_input, boundary-b-seed/knowledge/commands/index.md"
+    },
+    {
+      "path": "seeds/joint10/knowledge/concepts/entities/index.md",
+      "sha256": "cd02bbe45d951ff535589951cb98b5507a11a97f8d7f4bb7286f43064cb5a930",
+      "bytes": 543,
+      "origin": "frozen artificial_legacy_input, boundary-b-seed/knowledge/concepts/entities/index.md"
+    },
+    {
+      "path": "seeds/joint10/knowledge/concepts/entities/tx-profile2-recovery-statistics.md",
+      "sha256": "76d629975580bef293e3ba9185425c4af605a750cf8a09530a9103cfe7172bfa",
+      "bytes": 4199,
+      "origin": "frozen artificial_legacy_input, boundary-b-seed/knowledge/concepts/entities/tx-profile2-recovery-statistics.md"
+    },
+    {
+      "path": "seeds/joint10/knowledge/concepts/flows/index.md",
+      "sha256": "f5cf35cd170d7a64a1faea685792133269b7b8c30a430ac80d086d5df1835d2c",
+      "bytes": 543,
+      "origin": "frozen artificial_legacy_input, boundary-b-seed/knowledge/concepts/flows/index.md"
+    },
+    {
+      "path": "seeds/joint10/knowledge/concepts/flows/tx-profile1-recovery-record.md",
+      "sha256": "660a7beb3df16018b4e602139d7f7c565496e734bfb643f5e6233a9829d4b506",
+      "bytes": 4544,
+      "origin": "frozen artificial_legacy_input, boundary-b-seed/knowledge/concepts/flows/tx-profile1-recovery-record.md"
+    },
+    {
+      "path": "seeds/joint10/knowledge/concepts/flows/tx-profile2-recovery-control.md",
+      "sha256": "3200ca3e2513eea27a6215494acb1a8fb1e7fffb88019bd3ad22546f9edf62a8",
+      "bytes": 4956,
+      "origin": "frozen artificial_legacy_input, boundary-b-seed/knowledge/concepts/flows/tx-profile2-recovery-control.md"
+    },
+    {
+      "path": "seeds/joint10/knowledge/concepts/index.md",
+      "sha256": "27c055e34b175e5a9637c76d47e4c79de759582ae70fa9a25eb877696b9099c6",
+      "bytes": 349,
+      "origin": "frozen artificial_legacy_input, boundary-b-seed/knowledge/concepts/index.md"
+    },
+    {
+      "path": "seeds/joint10/knowledge/concepts/protocols/index.md",
+      "sha256": "927bbdab0815aa37fdfb0536c44495a9ba1badd10b487be7cd6ef3b4fe24e04c",
+      "bytes": 518,
+      "origin": "frozen artificial_legacy_input, boundary-b-seed/knowledge/concepts/protocols/index.md"
+    },
+    {
+      "path": "seeds/joint10/knowledge/concepts/protocols/tx-profile1-peer-busy.md",
+      "sha256": "c775894a83187f26d4e0fd933278129b7c87c02802d2b5c6f7f4631b51d64bd7",
+      "bytes": 2671,
+      "origin": "frozen artificial_legacy_input, boundary-b-seed/knowledge/concepts/protocols/tx-profile1-peer-busy.md"
+    },
+    {
+      "path": "seeds/joint10/knowledge/glossaries/index.md",
+      "sha256": "303b00997cea237c9fd1966a2cf045d5c59f0a5d8520ffe5e9456b931541a504",
+      "bytes": 534,
+      "origin": "frozen artificial_legacy_input, boundary-b-seed/knowledge/glossaries/index.md"
+    },
+    {
+      "path": "seeds/joint10/knowledge/index.md",
+      "sha256": "ce4e154987a7a611203b5eba202c7759814a06b58c924acf094b1b06a98701a5",
+      "bytes": 1040,
+      "origin": "frozen artificial_legacy_input, boundary-b-seed/knowledge/index.md"
+    },
+    {
+      "path": "seeds/joint10/knowledge/rules/index.md",
+      "sha256": "a3ff7b9444d6b5196071d1f95a2629877af8e7697248ff29349d7db2c908b465",
+      "bytes": 536,
+      "origin": "frozen artificial_legacy_input, boundary-b-seed/knowledge/rules/index.md"
+    },
+    {
+      "path": "seeds/joint10/knowledge/rules/tx-diagnostic-log-throttle.md",
+      "sha256": "f8f525867a51c50e6083ff4307f54663bf19fb5c8c2136a8a98f28637f7dae7b",
+      "bytes": 4102,
+      "origin": "frozen artificial_legacy_input, boundary-b-seed/knowledge/rules/tx-diagnostic-log-throttle.md"
+    },
+    {
+      "path": "seeds/joint10/knowledge/rules/tx-operating-constraints.md",
+      "sha256": "66b84e70b40737af07a03b1c60e51a88169e0096d474020660714d149900e765",
+      "bytes": 9334,
+      "origin": "frozen artificial_legacy_input, boundary-b-seed/knowledge/rules/tx-operating-constraints.md"
+    },
+    {
+      "path": "seeds/joint10/knowledge/rules/tx-profile1-force-reset.md",
+      "sha256": "a25bd9aff18b6070a9d687a273f99165111fdf08359d8c0bfd050b1acdb0a247",
+      "bytes": 1852,
+      "origin": "frozen artificial_legacy_input, boundary-b-seed/knowledge/rules/tx-profile1-force-reset.md"
+    },
+    {
+      "path": "seeds/joint10/knowledge/rules/tx-profile1-queue-admission.md",
+      "sha256": "6259b131221a1c40a09ab1254a4825126f6123e3a76de056511861003b44ee38",
+      "bytes": 2533,
+      "origin": "frozen artificial_legacy_input, boundary-b-seed/knowledge/rules/tx-profile1-queue-admission.md"
+    },
+    {
+      "path": "seeds/joint10/knowledge/rules/tx-profile1-retry.md",
+      "sha256": "731952b77a8377ba26a2de879e21e0657326180d88b247dc950c40664be8697f",
+      "bytes": 5687,
+      "origin": "frozen artificial_legacy_input, boundary-b-seed/knowledge/rules/tx-profile1-retry.md"
+    },
+    {
+      "path": "seeds/joint10/knowledge/rules/tx-profile2-buffer-ownership.md",
+      "sha256": "0853c9707dafd2a3dc8bd5c1b10ea82ccc187960dd459cf119b1ae1173f1ab09",
+      "bytes": 4191,
+      "origin": "frozen artificial_legacy_input, boundary-b-seed/knowledge/rules/tx-profile2-buffer-ownership.md"
+    },
+    {
+      "path": "seeds/joint10/knowledge/runbooks/index.md",
+      "sha256": "de7490500c635b7d7dcc406fdbfb6a8d7698c7d1074d9f46e81969d03f4d0f77",
+      "bytes": 549,
+      "origin": "frozen artificial_legacy_input, boundary-b-seed/knowledge/runbooks/index.md"
+    },
+    {
+      "path": "seeds/joint10/ledger.json",
+      "sha256": "e69e7a230043d8d2645d8ca35a45ab3ab8d5a63e109c0beaa9dfcb2280f246c6",
+      "bytes": 1338,
+      "origin": "frozen registration input; source_commit rebound during materialization"
+    },
+    {
+      "path": "seeds/joint10/seed.json",
+      "sha256": "34574daad7c3c01537d98e8e3fd411dbcdd3197e8844e6791f36429ba161b8eb",
+      "bytes": 1788,
+      "origin": "curated seed provenance"
+    },
+    {
+      "path": "seeds/revision11/knowledge/AGENTS.md",
+      "sha256": "407ba05d605f320184ade6b8b3c30aeb0bf4942e6b929de4136564d2c893b4ae",
+      "bytes": 1583,
+      "origin": "frozen historical_real_model_output, v2-direct-r2/knowledge/AGENTS.md"
+    },
+    {
+      "path": "seeds/revision11/knowledge/commands/index.md",
+      "sha256": "17c2f59fa283d37ce02faea0f7fa9c819bad5cd98a680030bdd2029ca3a58e82",
+      "bytes": 531,
+      "origin": "frozen historical_real_model_output, v2-direct-r2/knowledge/commands/index.md"
+    },
+    {
+      "path": "seeds/revision11/knowledge/concepts/entities/index.md",
+      "sha256": "cd02bbe45d951ff535589951cb98b5507a11a97f8d7f4bb7286f43064cb5a930",
+      "bytes": 543,
+      "origin": "frozen historical_real_model_output, v2-direct-r2/knowledge/concepts/entities/index.md"
+    },
+    {
+      "path": "seeds/revision11/knowledge/concepts/entities/tx-profile2-recovery-statistics.md",
+      "sha256": "76d629975580bef293e3ba9185425c4af605a750cf8a09530a9103cfe7172bfa",
+      "bytes": 4199,
+      "origin": "frozen historical_real_model_output, v2-direct-r2/knowledge/concepts/entities/tx-profile2-recovery-statistics.md"
+    },
+    {
+      "path": "seeds/revision11/knowledge/concepts/flows/index.md",
+      "sha256": "f5cf35cd170d7a64a1faea685792133269b7b8c30a430ac80d086d5df1835d2c",
+      "bytes": 543,
+      "origin": "frozen historical_real_model_output, v2-direct-r2/knowledge/concepts/flows/index.md"
+    },
+    {
+      "path": "seeds/revision11/knowledge/concepts/flows/tx-profile1-recovery-record.md",
+      "sha256": "660a7beb3df16018b4e602139d7f7c565496e734bfb643f5e6233a9829d4b506",
+      "bytes": 4544,
+      "origin": "frozen historical_real_model_output, v2-direct-r2/knowledge/concepts/flows/tx-profile1-recovery-record.md"
+    },
+    {
+      "path": "seeds/revision11/knowledge/concepts/flows/tx-profile2-recovery-control.md",
+      "sha256": "3200ca3e2513eea27a6215494acb1a8fb1e7fffb88019bd3ad22546f9edf62a8",
+      "bytes": 4956,
+      "origin": "frozen historical_real_model_output, v2-direct-r2/knowledge/concepts/flows/tx-profile2-recovery-control.md"
+    },
+    {
+      "path": "seeds/revision11/knowledge/concepts/index.md",
+      "sha256": "27c055e34b175e5a9637c76d47e4c79de759582ae70fa9a25eb877696b9099c6",
+      "bytes": 349,
+      "origin": "frozen historical_real_model_output, v2-direct-r2/knowledge/concepts/index.md"
+    },
+    {
+      "path": "seeds/revision11/knowledge/concepts/protocols/index.md",
+      "sha256": "927bbdab0815aa37fdfb0536c44495a9ba1badd10b487be7cd6ef3b4fe24e04c",
+      "bytes": 518,
+      "origin": "frozen historical_real_model_output, v2-direct-r2/knowledge/concepts/protocols/index.md"
+    },
+    {
+      "path": "seeds/revision11/knowledge/concepts/protocols/tx-profile1-peer-busy.md",
+      "sha256": "fecd8336dc5b1d968bad80ea45023184cc93aa8d81e3e30393a81f3e850df9f8",
+      "bytes": 2674,
+      "origin": "frozen historical_real_model_output, v2-direct-r2/knowledge/concepts/protocols/tx-profile1-peer-busy.md"
+    },
+    {
+      "path": "seeds/revision11/knowledge/glossaries/index.md",
+      "sha256": "303b00997cea237c9fd1966a2cf045d5c59f0a5d8520ffe5e9456b931541a504",
+      "bytes": 534,
+      "origin": "frozen historical_real_model_output, v2-direct-r2/knowledge/glossaries/index.md"
+    },
+    {
+      "path": "seeds/revision11/knowledge/index.md",
+      "sha256": "ce4e154987a7a611203b5eba202c7759814a06b58c924acf094b1b06a98701a5",
+      "bytes": 1040,
+      "origin": "frozen historical_real_model_output, v2-direct-r2/knowledge/index.md"
+    },
+    {
+      "path": "seeds/revision11/knowledge/rules/index.md",
+      "sha256": "a3ff7b9444d6b5196071d1f95a2629877af8e7697248ff29349d7db2c908b465",
+      "bytes": 536,
+      "origin": "frozen historical_real_model_output, v2-direct-r2/knowledge/rules/index.md"
+    },
+    {
+      "path": "seeds/revision11/knowledge/rules/tx-diagnostic-log-throttle.md",
+      "sha256": "f8f525867a51c50e6083ff4307f54663bf19fb5c8c2136a8a98f28637f7dae7b",
+      "bytes": 4102,
+      "origin": "frozen historical_real_model_output, v2-direct-r2/knowledge/rules/tx-diagnostic-log-throttle.md"
+    },
+    {
+      "path": "seeds/revision11/knowledge/rules/tx-profile1-force-reset.md",
+      "sha256": "a25bd9aff18b6070a9d687a273f99165111fdf08359d8c0bfd050b1acdb0a247",
+      "bytes": 1852,
+      "origin": "frozen historical_real_model_output, v2-direct-r2/knowledge/rules/tx-profile1-force-reset.md"
+    },
+    {
+      "path": "seeds/revision11/knowledge/rules/tx-profile1-queue-admission.md",
+      "sha256": "1f0e2f2c47d65a2f71767770ac2b6c8264bb93dd448931c587e79140332e709d",
+      "bytes": 2536,
+      "origin": "frozen historical_real_model_output, v2-direct-r2/knowledge/rules/tx-profile1-queue-admission.md"
+    },
+    {
+      "path": "seeds/revision11/knowledge/rules/tx-profile1-retry.md",
+      "sha256": "731952b77a8377ba26a2de879e21e0657326180d88b247dc950c40664be8697f",
+      "bytes": 5687,
+      "origin": "frozen historical_real_model_output, v2-direct-r2/knowledge/rules/tx-profile1-retry.md"
+    },
+    {
+      "path": "seeds/revision11/knowledge/rules/tx-profile2-buffer-ownership.md",
+      "sha256": "0853c9707dafd2a3dc8bd5c1b10ea82ccc187960dd459cf119b1ae1173f1ab09",
+      "bytes": 4191,
+      "origin": "frozen historical_real_model_output, v2-direct-r2/knowledge/rules/tx-profile2-buffer-ownership.md"
+    },
+    {
+      "path": "seeds/revision11/knowledge/rules/tx-profile2-queue-watermark.md",
+      "sha256": "84a09961c0661dd99a41ce07e333e412a026a0e7d46dc58b91c9c2c3bfca8443",
+      "bytes": 6523,
+      "origin": "frozen historical_real_model_output, v2-direct-r2/knowledge/rules/tx-profile2-queue-watermark.md"
+    },
+    {
+      "path": "seeds/revision11/knowledge/rules/tx-temperature-calibration.md",
+      "sha256": "917bbab4a030a37cf1a511ef3a95b9a39037ab3a0519b28910826a877343d64e",
+      "bytes": 2952,
+      "origin": "frozen historical_real_model_output, v2-direct-r2/knowledge/rules/tx-temperature-calibration.md"
+    },
+    {
+      "path": "seeds/revision11/knowledge/runbooks/index.md",
+      "sha256": "de7490500c635b7d7dcc406fdbfb6a8d7698c7d1074d9f46e81969d03f4d0f77",
+      "bytes": 549,
+      "origin": "frozen historical_real_model_output, v2-direct-r2/knowledge/runbooks/index.md"
+    },
+    {
+      "path": "seeds/revision11/ledger.json",
+      "sha256": "e69e7a230043d8d2645d8ca35a45ab3ab8d5a63e109c0beaa9dfcb2280f246c6",
+      "bytes": 1338,
+      "origin": "frozen registration input; source_commit rebound during materialization"
+    },
+    {
+      "path": "seeds/revision11/seed.json",
+      "sha256": "ba2fe4c787a6c62ad740f149d9bc08ab8aa7a450cf0f70ecccc937eb7e1cfc02",
+      "bytes": 1828,
+      "origin": "curated seed provenance"
+    }
+  ],
+  "total_asset_bytes": 538812
+}

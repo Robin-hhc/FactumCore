@@ -1,0 +1,72 @@
+---
+id: tx-profile2-buffer-ownership
+doc_ref:
+- doc_id: doc-1cc2362f9e162cc414b5
+  page_start: 2
+  page_end: 2
+- doc_id: doc-8760aef50163dd2bed7b
+  section: Knowledge CLI 基础环境安装与自检
+code_ref:
+- code_id: code-6751eb20877a59487482
+  line_start: 101
+  line_end: 106
+  symbol: tx_buffer_claim_v2
+  evidence_version: fc-code-lines-v1:sha256:f10a254c25d3ae3837a4fca9139d9c0285270910496be099aaca26cad5fb2cd1:eyJzZWxlY3RlZExpbmVDb3VudCI6NiwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiZWZjMTVmMzQ0MjNhYWViY2ExZTI4ODhjYjBkYTEwYTJiNWEyNTc3NWQ1MzZjNGY1MjBjMjk5ZjAzNzVhODM2YSIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiNDEyY2EzNDVjY2Y3NWJmOWMwODA2YmNlNjk1YmU4ZGU4MDhiNzk5ODQyNTFhN2E1NGQyMDJjZjYxMDFkZDQ1MSIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiY2FjMTJmM2I0N2I2NmU3NWQzMmE2MzFjNzBiNjE5ZTRhZGVkOWZmZmYyZDFlZDVjODU3YmNiYzM1NjQ3ZjdhMyIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiZTJjZTM2MDYwZDU2YjgzMTZiN2QzNTBiZWNjMzZkNWJmYWM0MTliYjBiMDY5NGVmNmI2NmI0YTI2Y2NmYzllMyJ9
+- code_id: code-6751eb20877a59487482
+  line_start: 108
+  line_end: 111
+  symbol: tx_buffer_complete_v2
+  evidence_version: fc-code-lines-v1:sha256:2471af10f2c5fdd92885bc98dbd7be483338c9ab61f74ddd360fab52781035dc:eyJzZWxlY3RlZExpbmVDb3VudCI6NCwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiZGRmNTEyZWNmYzRiZjhjNWQzOWE0Zjc0NzUxZTM1NzY5MDViYzBkMjE1MmM3YTc4OWIwNzNkMjBkOGU3ZGNmNiIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiNDEyY2EzNDVjY2Y3NWJmOWMwODA2YmNlNjk1YmU4ZGU4MDhiNzk5ODQyNTFhN2E1NGQyMDJjZjYxMDFkZDQ1MSIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiMTFiZDA4MDQ0OGUzNTg0YTk4MzY5ZDZjMTkzYmViNTEzZWQ1OGQxYzgxNmRiYTg5Y2RmZWIyZDk2YWNiZGZjNyIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiM2VhNGIyZWQ5ODZkMzcwNGJkMGI0ODlhOWY0NDVkMzlhODQwYjQxNWZlMDc2YWM4ZmExOWQ2YjcwZmYxZGJhMiJ9
+- code_id: code-6751eb20877a59487482
+  line_start: 17
+  line_end: 17
+  selector:
+    kind: enum
+    name: tx_owner
+  evidence_version: fc-code-lines-v1:sha256:f79b738b22f2d6d66fe62390ce2de955dc33b1e3d7593b3354c5cf18337c9546:eyJzZWxlY3RlZExpbmVDb3VudCI6MSwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiZjc5YjczOGIyMmYyZDZkNjZmZTYyMzkwY2UyZGU5NTVkYzMzYjFlM2Q3NTkzYjMzNTRjNWNmMTgzMzdjOTU0NiIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiZjc5YjczOGIyMmYyZDZkNjZmZTYyMzkwY2UyZGU5NTVkYzMzYjFlM2Q3NTkzYjMzNTRjNWNmMTgzMzdjOTU0NiIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiMmRkMGI2MWU5NTk3MjY5MGQzYjgzZWYzYTYwYzk0N2Q2ZjgwOGQ0MGZhZjAxNDBmMDllYjM4ZjU3YjI4N2FmMSIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiMzMzZWNiZWZmN2VmMDE5ZjQxOTk4OTg3Mjk3ZjA3MjQ1MDk4NWFkYjIxNjI1OTdhYzZlZmM4MzMxZGU3ZmNiZCJ9
+- code_id: code-6751eb20877a59487482
+  line_start: 21
+  line_end: 21
+  selector:
+    kind: struct
+    name: tx_buffer
+  evidence_version: fc-code-lines-v1:sha256:13bc1766dbbdf08cf485579eeeaa30e87a7bc1b4dcdf4fa0ea6c533c2f84627d:eyJzZWxlY3RlZExpbmVDb3VudCI6MSwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiMTNiYzE3NjZkYmJkZjA4Y2Y0ODU1NzllZWVhYTMwZTg3YTdiYzFiNGRjZGY0ZmEwZWE2YzUzM2MyZjg0NjI3ZCIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiMTNiYzE3NjZkYmJkZjA4Y2Y0ODU1NzllZWVhYTMwZTg3YTdiYzFiNGRjZGY0ZmEwZWE2YzUzM2MyZjg0NjI3ZCIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiMzMzZWNiZWZmN2VmMDE5ZjQxOTk4OTg3Mjk3ZjA3MjQ1MDk4NWFkYjIxNjI1OTdhYzZlZmM4MzMxZGU3ZmNiZCIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiNDIyZTM2ZGUyNjk1NTVhYWM4MzU1YTY4MDA3MjNlN2Y4NTFjNDA4YzgxOWZlYTMyMDA3NjU4MTAzMzFlOTc5ZiJ9
+tags: []
+lifecycle: stable
+---
+# Profile 2 发送缓冲区所有权
+
+本卡用于解释设备发送缓冲区的借出、归还，以及调用方何时可修改或释放内存。
+
+## buffer-ownership
+
+版本 2.0 对 profile=2 公开借用和归还契约。调用方持有 OWNER_CALLER 缓冲区；tx_buffer_claim_v2 只接受非空且 owner 为 OWNER_CALLER 的对象，成功转为 OWNER_TRANSPORT。空指针或重复 claim 失败，不得重复借用同一对象。
+
+借出期间调用方不得修改或释放缓冲区。tx_buffer_complete_v2 收到 final_completion=true 才归还 OWNER_CALLER；false 和中间重试不归还。归还不等于释放内存，重新获得所有权的调用方负责实际释放。
+
+源码 code-6751eb20877a59487482 的 tx_buffer_claim_v2、tx_buffer_complete_v2、tx_owner 和 tx_buffer 静态支持状态转换；借出期间的调用方义务来自文档，源码片段不证明调用方遵守或运行结果。
+
+
+## knowledge-cli-environment
+
+适用对象是运行 knowledge 命令的宿主账户与执行机器。这份说明不定义设备固件的数据帧发送、缓冲区借用或内存释放行为。
+
+## 基础环境
+
+执行机器需要 Node.js 18 或更新版本，以及带 pip 的 Python 3.10–3.12。被选择的 Python 应有可用 pip，安装目标允许当前执行账户写入。Knowledge CLI 通过 npm 的全局安装注册 knowledge 命令；实际 npm registry 地址由部署环境提供，安装该包时需允许 @himate/knowledge-cli 的安装脚本。
+
+安装后先运行 `knowledge --version` 核对实际入口，再运行 `knowledge setup`。setup 使用选定 Python 安装并复查基础锁定依赖。基础能力支持知识库绑定、原件浏览和上传、查询、索引以及 Markdown/TXT 入库。
+
+## 依赖就绪检查
+
+`knowledge doctor --environment-only --json` 检查执行端基础环境，尚未选择知识根时也可以使用。已明确知识库时，运行 `knowledge doctor --knowledge-root "<知识根绝对路径>" --json`，核对同一根的配置与环境。
+
+有效环境报告中，ready 表示所查范围就绪，needs_install 表示依赖缺失或版本不符，needs_cli 表示命令待注册或修复。应读取本次报告结果，不以进程能启动代替全部能力就绪。
+
+本说明只覆盖基础环境。PDF、Office、OCR等能力按对应需求另外准备，不能根据基础范围的ready推断全部文档转换能力已就绪。
+
+## 执行账户与命令发现
+
+运行端的 PATH 应能发现 knowledge。改变解释器设置或安装 PATH 后，应使用相同账户重新检查；Windows 安装后可用新终端核对，PowerShell 脚本受限时可使用 npm.cmd。选择解释器可用 HIMATE_KNOWLEDGE_PYTHON，OpenFlow 也可用 OPENFLOW_KNOWLEDGE_PYTHON；宿主设置变更后需要重启对应宿主。
+
+本流程的结果是宿主知识工具是否就绪，不表示任何设备接口已被调用、缓冲区已归还或无线数据已发送成功。

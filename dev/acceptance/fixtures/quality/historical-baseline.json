@@ -1,0 +1,29 @@
+{
+  "schema_version": 1,
+  "historical_only": true,
+  "current_execution": "NOT_RUN",
+  "date": "2026-12-01",
+  "model": "gpt-6.1-terra",
+  "cli": "0.26.14",
+  "factum_commit": "2d8fc730104397c8558d9662f67c86c3e73cf041",
+  "openflow_acceptance_commit": "6139c7668b901c5bcdbede82992e122a77449046",
+  "source_report_roots": [
+    "ingest-quality-20261201",
+    "ingest-quality-20261201/boundary-supplement",
+    "ingest-quality-20261201/obvious-split"
+  ],
+  "observations": {
+    "baseline": "facts, references and publication passed",
+    "revision": "facts/references passed; original forced migration expectation not reached; later judged overconstrained for correctly scoped historical coexistence",
+    "no-increment": "both entries passed, no formal change, source completed",
+    "missing-evidence": "both entries deferred with source incomplete, rediscovery passed",
+    "duplicate-merge": "both entries merged correctly",
+    "joint-constraints": "both retained one card; ambiguous granularity, observation only",
+    "cross-domain-split": {
+      "direct": "did not split; facts and publication correct",
+      "l2": "autonomous split passed after one natural P4 deep-anchor revision"
+    },
+    "query": "four explicit-query-skill questions passed; implicit skill triggering not assessed"
+  },
+  "new_semantic_oracle_version": 2
+}

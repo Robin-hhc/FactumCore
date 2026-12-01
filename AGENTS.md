@@ -20,11 +20,13 @@
 
 日常优先 `python dev/lab.py run --groups <受影响组>`；`quick` 是局部冒烟，`full` 也只证明其实际执行层级。测试通过后，只有新增变更、失败或尚未解决的疑点才扩大或重复验证。隔离脚本通过、真实材料解析、模型工作流、真实页面和远端权限分别报告，不能互相替代。具体矩阵和命令见[开发和验证指南](docs/DEVELOPMENT.md#验证场景)。
 
+全流程稳定性与入库质量验收统一从[验收目录](docs/ACCEPTANCE.md)选择；用 `python dev/acceptance.py list` 查看用例。质量轮次先冻结输入和独立判据，再执行真实工作流，分别报告流程完成与内容质量，不把历史种子、End 或机器检查通过当成本轮质量通过。
+
 ## 分支约定
 
 WiFi 知识根位于 `himate/himate-knowledge-wifi-mp/`。
 
-- `main` 存放开发代码、测试和迁移模板。`docs-raw/`、`knowledge/` 保留目录骨架、配套说明和示例配置，来源登记为空。
+- `main` 存放开发代码、测试和迁移模板。可复用的测试用例、合成夹具和冻结 seed 属于开发资产，放在 `dev/` 等测试目录，随代码同步到 `test`。领域知识根的 `docs-raw/`、`knowledge/` 保留目录骨架、配套说明和示例配置，来源登记为空。
 - `test` 同步 `main` 的开发版本，用于本地及 OpenFlow 验收。源文档和随文附件按目录分类放入 `docs-raw/` 并提交到 `test`。入库复核后，将 `knowledge/` 中的卡片与 `governance/sources.lock.yaml` 一起提交。配套源码样本保存在根目录的 `main/`，对应配置随样本保存。
 - Git 提交和推送按本轮授权范围执行。按文件暂存，保留其他任务的本地修改。
 

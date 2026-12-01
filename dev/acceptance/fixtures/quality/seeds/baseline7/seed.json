@@ -1,0 +1,38 @@
+{
+  "kind": "historical_real_model_output",
+  "description": "7-card baseline produced by Terra 6.1 through actual P1-P5",
+  "historical_run": "ingest-quality-20261201",
+  "seed_id": "baseline7",
+  "formal_ids": [
+    "tx-diagnostic-log-throttle",
+    "tx-profile1-force-reset",
+    "tx-profile1-peer-busy",
+    "tx-profile1-queue-admission",
+    "tx-profile1-recovery-record",
+    "tx-profile1-retry",
+    "tx-temperature-calibration"
+  ],
+  "knowledge_files": [
+    "knowledge/AGENTS.md",
+    "knowledge/commands/index.md",
+    "knowledge/concepts/entities/index.md",
+    "knowledge/concepts/flows/index.md",
+    "knowledge/concepts/flows/tx-profile1-recovery-record.md",
+    "knowledge/concepts/index.md",
+    "knowledge/concepts/protocols/index.md",
+    "knowledge/concepts/protocols/tx-profile1-peer-busy.md",
+    "knowledge/glossaries/index.md",
+    "knowledge/index.md",
+    "knowledge/rules/index.md",
+    "knowledge/rules/tx-diagnostic-log-throttle.md",
+    "knowledge/rules/tx-profile1-force-reset.md",
+    "knowledge/rules/tx-profile1-queue-admission.md",
+    "knowledge/rules/tx-profile1-retry.md",
+    "knowledge/rules/tx-temperature-calibration.md",
+    "knowledge/runbooks/index.md"
+  ],
+  "raw_paths": [
+    "docs-raw/specs/baseline-handbook.docx"
+  ],
+  "not_a_current_acceptance_result": true
+}

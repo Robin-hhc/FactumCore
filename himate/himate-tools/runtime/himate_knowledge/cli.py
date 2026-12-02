@@ -6,8 +6,10 @@ import argparse
 import json
 import os
 from pathlib import Path
+import re
 import stat
 import sys
+import unicodedata
 
 from .protocol import FRAMEWORK_LOCK, NodeError as CommandError, domain, envelope, relative_to_existing_root
 
@@ -245,6 +247,24 @@ def _output(path, value):
     path.write_text(json.dumps(value, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 
 
+def _search_query_diagnostics(query, groups):
+    """Suggest a retry for likely sentences, without changing exact search."""
+    if len(groups) < 8:
+        return []
+    text = unicodedata.normalize("NFKC", query).strip().strip("`\"'")
+    if (re.match(r"^(?:[a-z]:[\\/]|[\\/]|\.{1,2}[\\/])", text, re.I)
+            or re.fullmatch(r"(?:[a-z0-9_.~:@%+-]+[\\/])+[a-z0-9_.~:@%+-]+", text, re.I)):
+        return []
+    if not re.search(
+            r"为什么|为何|如何|怎么|怎样|是否|能否|帮我|麻烦|"
+            r"请(?:问|帮|解释|说明|分析|检查|核对|查|看|告诉|给|提供)|[吗呢][?。!\s]*$|"
+            r"\b(?:why|how|what|when|where|which|please|help)\b|\b(?:can|could|would)\s+you\b",
+            text, re.I):
+        return []
+    return [{"severity": "warning", "code": "SEARCH_QUERY_HINT",
+             "message": "整句搜索限制过多，请改用少量关键词重试；空结果不代表库内无相关知识。"}]
+
+
 def execute(args, root, tool_root, manifest_digest):
     request = _request(args)
     if args.command in {"query", "search", "read"} and (
@@ -344,6 +364,8 @@ def execute(args, root, tool_root, manifest_digest):
         raise CommandError("INVALID_COMMAND", command)
     code = 1 if phase == "failed" or command in {"ingest", "maintain"} and phase == "blocked" else 0
     diagnostics = data.pop("diagnostics", None) if command == "ingest" and action == "scan" and phase == "blocked" else None
+    if not code and phase == "searched" and data.get("matches") == []:
+        diagnostics = _search_query_diagnostics(request["query"], modules["indexing"].term_groups(request["query"]))
     if not code and args.usage_origin == "tool" and (
             command in {"query", "search", "read"} or command in {"library", "panel"} and action in {"search", "read"}):
         operation = {"searched": "search", "read": "read"}.get(phase)

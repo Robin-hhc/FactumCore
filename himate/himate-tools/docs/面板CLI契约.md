@@ -112,6 +112,8 @@ OpenFlow 的绑定响应使用 `ETag` 标识所选知识库。浏览器后续以
 
 `library search` 与普通 `query/search` 采用相同的归一化词项和标题、标签、正文权重（8、5、1）。查询经 NFKC 和 casefold，忽略大小写及多余分隔空白，同一卡须命中全部词组；同一词项在同一卡的同一字段只计一次，仅切换大小写不影响分数、排序和截断。`library cards.tag`、`library search.tags` 和普通搜索的 `tags` 都将比较双方经 NFKC、首尾去空白和 casefold 后按完整值比较；多个标签为 AND。展示值保持原样，标签内部空白和标点仍参与比较。
 
+成功搜索为空且查询具有较多词项和明显问句/请求语气时，普通 `search/query`、`library search` 和 `panel search` 在顶层 `diagnostics` 附 `severity: warning`、`code: SEARCH_QUERY_HINT`，提示改用少量关键词重试。它是保守启发式，不能识别所有自然语言问句；长标识符、纯路径或普通关键词列表不因字符较长就提示。回执仍为 `status: ok`、`phase: searched`、退出码 0，命中、筛选、排序及统计不变，不自动改写查询或重试。空结果不代表库内不存在相关知识。
+
 升级至工具 0.26.2 后，普通查询会自动重建旧搜索缓存。旧面板快照按现有契约返回 `PANEL_VIEW_UNAVAILABLE`，宿主执行一次 `maintain reindex` 后使用新的 `view_revision`；后续输入未变的重建仍保持该发布版本。页面读取保持只读。
 
 ## 图谱

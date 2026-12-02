@@ -17,6 +17,8 @@
 
 显式传入旧 `--purpose`，或 JSON 中含 `purpose/context`，在搜索或读卡执行前返回 `QUERY_PARAMETERS_REMOVED`、退出码 2，不生成正常命中报告。删除旧字段，改用关键词、可选标签，再通过正文与来源判断适用性；不把旧参数静默忽略。
 
+长问句未命中时，成功回执可能附 `SEARCH_QUERY_HINT` warning。按提示缩短关键词并保留显式筛选后重试；这不是执行失败，也不证明库内没有相关知识。
+
 ## 发布视图与执行入口
 
 `knowledge_search` / `knowledge_read` 查询宿主绑定的发布视图。搜索返回 `view_revision`，精读时将它和 `card_id` 一起传回；它们不提供 `include_deprecated`，不能把普通 CLI 的退役卡选项附加到 MCP 请求中。参数限制以当前工具 Schema 为准，宿主可比 CLI 更严格。链接和 `citation_markdown` 是宿主提供的引用字段，普通 CLI 没有它们时用卡 ID 和来源标明依据。

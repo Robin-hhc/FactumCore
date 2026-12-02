@@ -249,7 +249,7 @@ def _output(path, value):
 
 def _search_query_diagnostics(query, groups):
     """Suggest a retry for likely sentences, without changing exact search."""
-    if len(groups) < 8:
+    if len(groups) < 5:
         return []
     text = unicodedata.normalize("NFKC", query).strip().strip("`\"'")
     if (re.match(r"^(?:[a-z]:[\\/]|[\\/]|\.{1,2}[\\/])", text, re.I)

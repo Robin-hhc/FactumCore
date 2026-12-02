@@ -1,0 +1,26 @@
+{
+  "tag": "perf-ssh-20261201",
+  "port": 58932,
+  "processId": 30204,
+  "startedAtMs": 16.8722,
+  "startedAtEpochMs": 1796140007787,
+  "maxRecordsPerStream": 20000,
+  "remoteBinOverride": "/srv/factumcore-z/share/acceptance/openflow-perf-ssh-20261201/bin",
+  "boundary": "Diagnostic-only PATH override selects isolated CLI; production SSH MCP/SFTP and mapped-root checks remain unchanged",
+  "secrets": "No complete command, request body, private key, SSH config, stdout or stderr contents recorded",
+  "smbObservation": "fs.promises realpath/lstat/stat/access/readFile only; mapped-drive/UNC paths recorded by kind without names",
+  "endedAtEpochMs": 1796140444009,
+  "counters": {
+    "http": 1681,
+    "ssh": 37,
+    "mcp": 42,
+    "transfer": 5,
+    "pool": 42,
+    "smb-fs": 103,
+    "local-cli": 0,
+    "client": 42
+  },
+  "localCliStarts": 0,
+  "localCliZero": true,
+  "note": "Counters are cumulative for this diagnostic host; distinguish application startup/environment actions from measured bound-library requests"
+}

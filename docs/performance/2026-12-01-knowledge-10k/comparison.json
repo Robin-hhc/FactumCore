@@ -1,0 +1,631 @@
+{
+  "units": {
+    "time": "milliseconds",
+    "defaultRatio": "SSH client end-to-end median / local client end-to-end median"
+  },
+  "sourcePaths": {
+    "localSummary": "E:\\FactumCore-Test\\reports\\openflow-perf-10k-20261201\\summary.json",
+    "sshClientSamples": "E:\\FactumCore-Test\\reports\\openflow-perf-ssh-20261201\\http-baseline.jsonl",
+    "sshServerTrace": "E:\\FactumCore-Test\\reports\\openflow-perf-ssh-20261201\\trace-analysis.json"
+  },
+  "verifiedComparableInputs": {
+    "openflowCommit": "9363f0b283e37d798bae75efbf59df1399b3e31c",
+    "factumcoreCommit": "624563ff36c291135f4df60ad2ec934cd9bcbea1",
+    "cliVersion": "0.26.14",
+    "localCliVersionEvidence": "Local report and runtime manifest: 0.26.14",
+    "fixture": "perf-10k-connected-v2",
+    "fixtureSha256": "782d85f20278233b76d2a7e42b407d769f589d26ece72a6d8048aff59632249e",
+    "counts": {
+      "cards": 10000,
+      "documents": 1000,
+      "code": 10000
+    },
+    "operationParametersSame": true,
+    "probeAdaptationsOnly": [
+      "Resolve mapped-drive root to canonical UNC before measurement",
+      "Describe SSH measurement boundary in environment metadata"
+    ],
+    "probeSha256": {
+      "local": "2f313e8e92156132b87f31e9b88c37367957fe67e1a1d64e30c65b437dc399b4",
+      "ssh": "9c06d3b7741a64f82a8eec4e66dd143c64e4b2a3fc3d4ffdab26c52ecb8bb236"
+    },
+    "groupsEach": 3,
+    "localNode": "v24.14.0",
+    "sshHostNode": "v24.14.0"
+  },
+  "environmentDifferences": {
+    "local": {
+      "execution": "Windows local CLI and local NTFS-backed knowledge root",
+      "python": "3.12.10",
+      "network": "loopback HTTP only"
+    },
+    "ssh": {
+      "execution": "Windows OpenFlow -> Z/UNC SMB metadata + production SSH MCP/SFTP -> Linux native knowledge root",
+      "python": "3.12.15",
+      "network": "existing mapped-share/bridge topology and remote SSH link",
+      "cliSelection": "diagnostic host-only PATH selects isolated 0.26.14; global remote CLI remains 0.24.8"
+    },
+    "notControlled": [
+      "Different CPU/virtualization, OS and storage",
+      "Python patch version and platform-specific binary dependencies",
+      "OS/filesystem/browser caches and antivirus effects",
+      "Network latency/throughput variation and unrelated background load",
+      "Runs occurred sequentially at different times, not randomized interleaved A/B"
+    ],
+    "causalBoundary": "The difference/ratio describes these two end-to-end environments. It is not an isolated estimate of SSH protocol overhead."
+  },
+  "mainOperations": [
+    {
+      "operation": "overview",
+      "local_n": 3,
+      "local_client_median_ms": 806.937,
+      "local_client_max_ms": 817.696,
+      "ssh_n": 3,
+      "ssh_client_median_ms": 3271.93,
+      "ssh_client_max_ms": 3965.502,
+      "client_ratio_ssh_over_local": 4.0548,
+      "ssh_server_n": 3,
+      "ssh_server_median_ms": 3271.006,
+      "ssh_server_max_ms": 3963.814,
+      "server_over_local_ratio_different_boundaries": 4.0536,
+      "note": "API only; sequential experimental samples; no tail-percentile or causal SSH-only attribution"
+    },
+    {
+      "operation": "raw-list",
+      "local_n": 3,
+      "local_client_median_ms": 788,
+      "local_client_max_ms": 834.702,
+      "ssh_n": 3,
+      "ssh_client_median_ms": 2342.621,
+      "ssh_client_max_ms": 3030.449,
+      "client_ratio_ssh_over_local": 2.9729,
+      "ssh_server_n": 3,
+      "ssh_server_median_ms": 2341.868,
+      "ssh_server_max_ms": 3029.432,
+      "server_over_local_ratio_different_boundaries": 2.9719,
+      "note": "API only; sequential experimental samples; no tail-percentile or causal SSH-only attribution"
+    },
+    {
+      "operation": "cards-page1",
+      "local_n": 3,
+      "local_client_median_ms": 803.804,
+      "local_client_max_ms": 810.539,
+      "ssh_n": 3,
+      "ssh_client_median_ms": 3169.404,
+      "ssh_client_max_ms": 3263.09,
+      "client_ratio_ssh_over_local": 3.943,
+      "ssh_server_n": 3,
+      "ssh_server_median_ms": 3168.267,
+      "ssh_server_max_ms": 3262.321,
+      "server_over_local_ratio_different_boundaries": 3.9416,
+      "note": "API only; sequential experimental samples; no tail-percentile or causal SSH-only attribution"
+    },
+    {
+      "operation": "cards-common-query",
+      "local_n": 3,
+      "local_client_median_ms": 793.309,
+      "local_client_max_ms": 813.679,
+      "ssh_n": 3,
+      "ssh_client_median_ms": 3067.054,
+      "ssh_client_max_ms": 3594.949,
+      "client_ratio_ssh_over_local": 3.8662,
+      "ssh_server_n": 3,
+      "ssh_server_median_ms": 3065.381,
+      "ssh_server_max_ms": 3593.935,
+      "server_over_local_ratio_different_boundaries": 3.864,
+      "note": "API only; sequential experimental samples; no tail-percentile or causal SSH-only attribution"
+    },
+    {
+      "operation": "cards-exact-query",
+      "local_n": 3,
+      "local_client_median_ms": 799.696,
+      "local_client_max_ms": 814.665,
+      "ssh_n": 3,
+      "ssh_client_median_ms": 3687.535,
+      "ssh_client_max_ms": 4330.012,
+      "client_ratio_ssh_over_local": 4.6112,
+      "ssh_server_n": 3,
+      "ssh_server_median_ms": 3686.511,
+      "ssh_server_max_ms": 4328.248,
+      "server_over_local_ratio_different_boundaries": 4.6099,
+      "note": "API only; sequential experimental samples; no tail-percentile or causal SSH-only attribution"
+    },
+    {
+      "operation": "cards-empty-query",
+      "local_n": 3,
+      "local_client_median_ms": 807.707,
+      "local_client_max_ms": 815.219,
+      "ssh_n": 3,
+      "ssh_client_median_ms": 2831.984,
+      "ssh_client_max_ms": 2938.448,
+      "client_ratio_ssh_over_local": 3.5062,
+      "ssh_server_n": 3,
+      "ssh_server_median_ms": 2831.082,
+      "ssh_server_max_ms": 2936.874,
+      "server_over_local_ratio_different_boundaries": 3.5051,
+      "note": "API only; sequential experimental samples; no tail-percentile or causal SSH-only attribution"
+    },
+    {
+      "operation": "cards-page2",
+      "local_n": 3,
+      "local_client_median_ms": 797.208,
+      "local_client_max_ms": 818.62,
+      "ssh_n": 3,
+      "ssh_client_median_ms": 3032.459,
+      "ssh_client_max_ms": 3335.944,
+      "client_ratio_ssh_over_local": 3.8038,
+      "ssh_server_n": 3,
+      "ssh_server_median_ms": 3031.243,
+      "ssh_server_max_ms": 3335.208,
+      "server_over_local_ratio_different_boundaries": 3.8023,
+      "note": "API only; sequential experimental samples; no tail-percentile or causal SSH-only attribution"
+    },
+    {
+      "operation": "graph-global",
+      "local_n": 3,
+      "local_client_median_ms": 859.959,
+      "local_client_max_ms": 884.652,
+      "ssh_n": 3,
+      "ssh_client_median_ms": 13818.788,
+      "ssh_client_max_ms": 14274.869,
+      "client_ratio_ssh_over_local": 16.0691,
+      "ssh_server_n": 3,
+      "ssh_server_median_ms": 13810.66,
+      "ssh_server_max_ms": 14268.142,
+      "server_over_local_ratio_different_boundaries": 16.0597,
+      "note": "API only; sequential experimental samples; no tail-percentile or causal SSH-only attribution"
+    },
+    {
+      "operation": "graph-neighbors-card",
+      "local_n": 3,
+      "local_client_median_ms": 793.957,
+      "local_client_max_ms": 868.174,
+      "ssh_n": 3,
+      "ssh_client_median_ms": 2914.336,
+      "ssh_client_max_ms": 3081.186,
+      "client_ratio_ssh_over_local": 3.6706,
+      "ssh_server_n": 3,
+      "ssh_server_median_ms": 2911.963,
+      "ssh_server_max_ms": 3079.635,
+      "server_over_local_ratio_different_boundaries": 3.6677,
+      "note": "API only; sequential experimental samples; no tail-percentile or causal SSH-only attribution"
+    },
+    {
+      "operation": "graph-neighbors-document",
+      "local_n": 3,
+      "local_client_median_ms": 784.783,
+      "local_client_max_ms": 796.065,
+      "ssh_n": 3,
+      "ssh_client_median_ms": 4722.717,
+      "ssh_client_max_ms": 4733.527,
+      "client_ratio_ssh_over_local": 6.0179,
+      "ssh_server_n": 3,
+      "ssh_server_median_ms": 4721.605,
+      "ssh_server_max_ms": 4732.763,
+      "server_over_local_ratio_different_boundaries": 6.0164,
+      "note": "API only; sequential experimental samples; no tail-percentile or causal SSH-only attribution"
+    },
+    {
+      "operation": "graph-neighbors-code",
+      "local_n": 3,
+      "local_client_median_ms": 790.018,
+      "local_client_max_ms": 811.805,
+      "ssh_n": 3,
+      "ssh_client_median_ms": 2321.614,
+      "ssh_client_max_ms": 3015.824,
+      "client_ratio_ssh_over_local": 2.9387,
+      "ssh_server_n": 3,
+      "ssh_server_median_ms": 2320.892,
+      "ssh_server_max_ms": 3014.838,
+      "server_over_local_ratio_different_boundaries": 2.9378,
+      "note": "API only; sequential experimental samples; no tail-percentile or causal SSH-only attribution"
+    },
+    {
+      "operation": "read-repeat-in-group",
+      "local_n": 3,
+      "local_client_median_ms": 1.769,
+      "local_client_max_ms": 2.134,
+      "ssh_n": 3,
+      "ssh_client_median_ms": 730.564,
+      "ssh_client_max_ms": 1476.042,
+      "client_ratio_ssh_over_local": 412.9813,
+      "ssh_server_n": 3,
+      "ssh_server_median_ms": 729.854,
+      "ssh_server_max_ms": 1475.278,
+      "server_over_local_ratio_different_boundaries": 412.58,
+      "note": "Host cache repeat, not frontend cache; SSH still checks SMB root plus remote SQLite revision"
+    },
+    {
+      "operation": "source-resolve-document",
+      "local_n": 3,
+      "local_client_median_ms": 1385.164,
+      "local_client_max_ms": 1428.909,
+      "ssh_n": 3,
+      "ssh_client_median_ms": 5974.348,
+      "ssh_client_max_ms": 7432.644,
+      "client_ratio_ssh_over_local": 4.3131,
+      "ssh_server_n": 3,
+      "ssh_server_median_ms": 5973.621,
+      "ssh_server_max_ms": 7431.475,
+      "server_over_local_ratio_different_boundaries": 4.3126,
+      "note": "API only; sequential experimental samples; no tail-percentile or causal SSH-only attribution"
+    },
+    {
+      "operation": "source-preview-document",
+      "local_n": 3,
+      "local_client_median_ms": 1429.909,
+      "local_client_max_ms": 1475.769,
+      "ssh_n": 3,
+      "ssh_client_median_ms": 5788.769,
+      "ssh_client_max_ms": 6696.597,
+      "client_ratio_ssh_over_local": 4.0483,
+      "ssh_server_n": 3,
+      "ssh_server_median_ms": 5787.939,
+      "ssh_server_max_ms": 6694.975,
+      "server_over_local_ratio_different_boundaries": 4.0478,
+      "note": "API only; sequential experimental samples; no tail-percentile or causal SSH-only attribution"
+    },
+    {
+      "operation": "source-preview-code",
+      "local_n": 3,
+      "local_client_median_ms": 1416.569,
+      "local_client_max_ms": 1426.78,
+      "ssh_n": 3,
+      "ssh_client_median_ms": 4997.263,
+      "ssh_client_max_ms": 6289.88,
+      "client_ratio_ssh_over_local": 3.5277,
+      "ssh_server_n": 3,
+      "ssh_server_median_ms": 4996.34,
+      "ssh_server_max_ms": 6288.983,
+      "server_over_local_ratio_different_boundaries": 3.5271,
+      "note": "API only; sequential experimental samples; no tail-percentile or causal SSH-only attribution"
+    },
+    {
+      "operation": "raw-preview",
+      "local_n": 3,
+      "local_client_median_ms": 810.135,
+      "local_client_max_ms": 830.209,
+      "ssh_n": 3,
+      "ssh_client_median_ms": 3551.284,
+      "ssh_client_max_ms": 4576.739,
+      "client_ratio_ssh_over_local": 4.3836,
+      "ssh_server_n": 3,
+      "ssh_server_median_ms": 3550.529,
+      "ssh_server_max_ms": 4575.949,
+      "server_over_local_ratio_different_boundaries": 4.3826,
+      "note": "API only; sequential experimental samples; no tail-percentile or causal SSH-only attribution"
+    },
+    {
+      "operation": "published-search-exact",
+      "local_n": 3,
+      "local_client_median_ms": 805.856,
+      "local_client_max_ms": 849.035,
+      "ssh_n": 3,
+      "ssh_client_median_ms": 3617.386,
+      "ssh_client_max_ms": 3965.517,
+      "client_ratio_ssh_over_local": 4.4889,
+      "ssh_server_n": 3,
+      "ssh_server_median_ms": 3616.275,
+      "ssh_server_max_ms": 3964.053,
+      "server_over_local_ratio_different_boundaries": 4.4875,
+      "note": "API only; sequential experimental samples; no tail-percentile or causal SSH-only attribution"
+    },
+    {
+      "operation": "published-search-common",
+      "local_n": 3,
+      "local_client_median_ms": 848.359,
+      "local_client_max_ms": 898.916,
+      "ssh_n": 3,
+      "ssh_client_median_ms": 3439.121,
+      "ssh_client_max_ms": 3828.291,
+      "client_ratio_ssh_over_local": 4.0539,
+      "ssh_server_n": 3,
+      "ssh_server_median_ms": 3437.999,
+      "ssh_server_max_ms": 3827.25,
+      "server_over_local_ratio_different_boundaries": 4.0525,
+      "note": "API only; sequential experimental samples; no tail-percentile or causal SSH-only attribution"
+    },
+    {
+      "operation": "refresh-unchanged",
+      "local_n": 3,
+      "local_client_median_ms": 2324.719,
+      "local_client_max_ms": 2453.046,
+      "ssh_n": 3,
+      "ssh_client_median_ms": 7081.229,
+      "ssh_client_max_ms": 7731.278,
+      "client_ratio_ssh_over_local": 3.0461,
+      "ssh_server_n": 3,
+      "ssh_server_median_ms": 7080.355,
+      "ssh_server_max_ms": 7730.38,
+      "server_over_local_ratio_different_boundaries": 3.0457,
+      "note": "API only; sequential experimental samples; no tail-percentile or causal SSH-only attribution"
+    },
+    {
+      "operation": "read-after-refresh",
+      "local_n": 3,
+      "local_client_median_ms": 783.76,
+      "local_client_max_ms": 819.854,
+      "ssh_n": 3,
+      "ssh_client_median_ms": 2887.383,
+      "ssh_client_max_ms": 3684.672,
+      "client_ratio_ssh_over_local": 3.684,
+      "ssh_server_n": 3,
+      "ssh_server_median_ms": 2886.401,
+      "ssh_server_max_ms": 3683.578,
+      "server_over_local_ratio_different_boundaries": 3.6828,
+      "note": "API only; sequential experimental samples; no tail-percentile or causal SSH-only attribution"
+    }
+  ],
+  "initializationSingleObservations": [
+    {
+      "operation": "binding-configuration",
+      "local_n": 1,
+      "local_client_median_ms": 28.572,
+      "local_client_max_ms": 28.572,
+      "ssh_n": 1,
+      "ssh_client_median_ms": 439.296,
+      "ssh_client_max_ms": 439.296,
+      "client_ratio_ssh_over_local": 15.3751,
+      "ssh_server_n": 1,
+      "ssh_server_median_ms": 415.332,
+      "ssh_server_max_ms": 415.332,
+      "server_over_local_ratio_different_boundaries": 14.5363,
+      "note": "Initialization/lookup single observation, not a three-sample median or independent cold start"
+    },
+    {
+      "operation": "initial-overview",
+      "local_n": 1,
+      "local_client_median_ms": 838.492,
+      "local_client_max_ms": 838.492,
+      "ssh_n": 1,
+      "ssh_client_median_ms": 3912.339,
+      "ssh_client_max_ms": 3912.339,
+      "client_ratio_ssh_over_local": 4.6659,
+      "ssh_server_n": 1,
+      "ssh_server_median_ms": 3908.682,
+      "ssh_server_max_ms": 3908.682,
+      "server_over_local_ratio_different_boundaries": 4.6616,
+      "note": "Initialization/lookup single observation, not a three-sample median or independent cold start"
+    }
+  ],
+  "excludedMixedCacheReadFirst": {
+    "reason": "Group-first read is cold only in first group; later groups inherit the previous refresh-followed-by-read host cache. No median ratio computed.",
+    "local": {
+      "warning": "Do not aggregate these groups: first-in-group does not mean cold. Earlier read-after-refresh can populate the host cache for the next group.",
+      "measurements": [
+        {
+          "name": "read-first-in-group",
+          "group": 1,
+          "n": 1,
+          "medianMs": 801.268,
+          "maxMs": 801.268,
+          "headersMedianMs": 801.023,
+          "bytesMedian": 2435,
+          "groups": [
+            1
+          ],
+          "failures": 0
+        },
+        {
+          "name": "read-first-in-group",
+          "group": 2,
+          "n": 1,
+          "medianMs": 1.838,
+          "maxMs": 1.838,
+          "headersMedianMs": 1.748,
+          "bytesMedian": 2435,
+          "groups": [
+            2
+          ],
+          "failures": 0
+        },
+        {
+          "name": "read-first-in-group",
+          "group": 3,
+          "n": 1,
+          "medianMs": 2.403,
+          "maxMs": 2.403,
+          "headersMedianMs": 2.252,
+          "bytesMedian": 2435,
+          "groups": [
+            3
+          ],
+          "failures": 0
+        }
+      ]
+    },
+    "ssh": {
+      "name": "read-first-in-group",
+      "n": 3,
+      "httpIds": [
+        19,
+        40,
+        61
+      ],
+      "medianTotalMs": 1049.512,
+      "maxTotalMs": 2907.889,
+      "medianSmbUnionMs": 594.982,
+      "medianSshUnionMs": 386.262,
+      "medianSftpUnionMs": 0.0,
+      "sshCount": 3,
+      "mcpCount": 3,
+      "sftpPayloadBytes": 0,
+      "maxWaitIncludingEnsureMs": 0.058,
+      "mcpPids": [
+        31396
+      ],
+      "localCliCount": 0,
+      "cacheModes": {
+        "cli-read": 1,
+        "revision-probe": 2
+      },
+      "mixedCacheCondition": true,
+      "representativeMedianRequest": {
+        "id": 61,
+        "totalMs": 1049.512,
+        "wallBudget": {
+          "exclusiveMs": {
+            "smb": 844.117,
+            "sshExec": 204.398,
+            "sftp": 0.0
+          },
+          "overlappingCategoriesMs": 0.0,
+          "uncoveredMs": 0.997,
+          "observedUnionMs": 1048.515,
+          "reconciliationMs": 1049.512,
+          "note": "Exclusive categories + overlapping categories + uncovered reconcile to HTTP wall time. Nested MCP/pool/client times are NOT added."
+        },
+        "sshCommandKinds": {
+          "published-revision-probe": 1
+        },
+        "smbCallCount": 3,
+        "mcpCalls": {
+          "execute-command": 1
+        },
+        "sftpCalls": []
+      },
+      "note": "Per-column medians are independent descriptive statistics; do not sum them to reconstruct the median request."
+    }
+  },
+  "unpairedServerSetup": {
+    "reason": "Manual SSH binding/bootstrap requests have no matched local timing; no ratio computed.",
+    "operations": [
+      {
+        "name": "/api/knowledge/binding/configuration:",
+        "n": 1,
+        "httpIds": [
+          4
+        ],
+        "medianTotalMs": 159.229,
+        "maxTotalMs": 159.229,
+        "medianSmbUnionMs": 157.981,
+        "medianSshUnionMs": 0.0,
+        "medianSftpUnionMs": 0.0,
+        "sshCount": 0,
+        "mcpCount": 0,
+        "sftpPayloadBytes": 0,
+        "maxWaitIncludingEnsureMs": 0.0,
+        "mcpPids": [],
+        "localCliCount": 0,
+        "cacheModes": {
+          "other": 1
+        },
+        "mixedCacheCondition": false,
+        "representativeMedianRequest": {
+          "id": 4,
+          "totalMs": 159.229,
+          "wallBudget": {
+            "exclusiveMs": {
+              "smb": 157.981,
+              "sshExec": 0.0,
+              "sftp": 0.0
+            },
+            "overlappingCategoriesMs": 0.0,
+            "uncoveredMs": 1.248,
+            "observedUnionMs": 157.981,
+            "reconciliationMs": 159.229,
+            "note": "Exclusive categories + overlapping categories + uncovered reconcile to HTTP wall time. Nested MCP/pool/client times are NOT added."
+          },
+          "sshCommandKinds": {},
+          "smbCallCount": 1,
+          "mcpCalls": {},
+          "sftpCalls": []
+        },
+        "note": "Per-column medians are independent descriptive statistics; do not sum them to reconstruct the median request."
+      },
+      {
+        "name": "/api/knowledge/binding:knowledge doctor,knowledge library overview,knowledge raw list",
+        "n": 1,
+        "httpIds": [
+          3
+        ],
+        "medianTotalMs": 12885.895,
+        "maxTotalMs": 12885.895,
+        "medianSmbUnionMs": 2415.791,
+        "medianSshUnionMs": 10463.961,
+        "medianSftpUnionMs": 0.0,
+        "sshCount": 3,
+        "mcpCount": 3,
+        "sftpPayloadBytes": 0,
+        "maxWaitIncludingEnsureMs": 0.258,
+        "mcpPids": [
+          31396
+        ],
+        "localCliCount": 0,
+        "cacheModes": {
+          "other": 1
+        },
+        "mixedCacheCondition": false,
+        "representativeMedianRequest": {
+          "id": 3,
+          "totalMs": 12885.895,
+          "wallBudget": {
+            "exclusiveMs": {
+              "smb": 2415.791,
+              "sshExec": 10463.961,
+              "sftp": 0.0
+            },
+            "overlappingCategoriesMs": 0.0,
+            "uncoveredMs": 6.143,
+            "observedUnionMs": 12879.752,
+            "reconciliationMs": 12885.895,
+            "note": "Exclusive categories + overlapping categories + uncovered reconcile to HTTP wall time. Nested MCP/pool/client times are NOT added."
+          },
+          "sshCommandKinds": {
+            "knowledge doctor": 1,
+            "knowledge raw list": 1,
+            "knowledge library overview": 1
+          },
+          "smbCallCount": 4,
+          "mcpCalls": {
+            "execute-command": 3
+          },
+          "sftpCalls": []
+        },
+        "note": "Per-column medians are independent descriptive statistics; do not sum them to reconstruct the median request."
+      }
+    ]
+  },
+  "remoteOnlyMcpDiscovery": {
+    "reason": "MCP process startup and warm true probes are distinct from knowledge API/UI actions, with no matched local counterpart.",
+    "observations": [
+      {
+        "stage": "ssh-mcp-start",
+        "durationMs": 518.8923,
+        "mcpPid": 20892,
+        "generation": 1,
+        "available": true
+      },
+      {
+        "stage": "ssh-warm-true",
+        "sample": 1,
+        "durationMs": 282.45750000000044,
+        "mcpPid": 20892,
+        "generation": 1
+      },
+      {
+        "stage": "ssh-warm-true",
+        "sample": 2,
+        "durationMs": 1000.7768999999998,
+        "mcpPid": 20892,
+        "generation": 1
+      },
+      {
+        "stage": "ssh-warm-true",
+        "sample": 3,
+        "durationMs": 477.0558000000001,
+        "mcpPid": 20892,
+        "generation": 1
+      }
+    ]
+  },
+  "measurementLimits": [
+    "Local summary and SSH client samples both include response reading, parsing and assertions; primary ratios use this same boundary.",
+    "SSH trace receive-to-finish is separately listed for decomposition; server/local ratio has different boundaries and must not be used as the headline comparable ratio.",
+    "n=3 supports descriptive median and observed maximum only; no meaningful p95 or production SLA.",
+    "Source-hash expectations are read before the timed request and can warm local/SMB file caches; neither run proves filesystem cold-cache behavior.",
+    "Graph is 4000 returned card nodes from a 21000-node corpus, not a full 21000-node browser rendering benchmark.",
+    "API comparisons do not compare browser click-to-content or model/ingest/governance runtime.",
+    "Nested SSH/MCP/pool/client times are not additive; trace wall budgets are the separate per-request interval-union decomposition."
+  ]
+}

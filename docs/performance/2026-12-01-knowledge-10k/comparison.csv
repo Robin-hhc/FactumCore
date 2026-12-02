@@ -1,0 +1,21 @@
+﻿operation,local_n,local_client_median_ms,local_client_max_ms,ssh_n,ssh_client_median_ms,ssh_client_max_ms,client_ratio_ssh_over_local,ssh_server_n,ssh_server_median_ms,ssh_server_max_ms,server_over_local_ratio_different_boundaries,note
+overview,3,806.937,817.696,3,3271.93,3965.502,4.0548,3,3271.006,3963.814,4.0536,API only; sequential experimental samples; no tail-percentile or causal SSH-only attribution
+raw-list,3,788,834.702,3,2342.621,3030.449,2.9729,3,2341.868,3029.432,2.9719,API only; sequential experimental samples; no tail-percentile or causal SSH-only attribution
+cards-page1,3,803.804,810.539,3,3169.404,3263.09,3.943,3,3168.267,3262.321,3.9416,API only; sequential experimental samples; no tail-percentile or causal SSH-only attribution
+cards-common-query,3,793.309,813.679,3,3067.054,3594.949,3.8662,3,3065.381,3593.935,3.864,API only; sequential experimental samples; no tail-percentile or causal SSH-only attribution
+cards-exact-query,3,799.696,814.665,3,3687.535,4330.012,4.6112,3,3686.511,4328.248,4.6099,API only; sequential experimental samples; no tail-percentile or causal SSH-only attribution
+cards-empty-query,3,807.707,815.219,3,2831.984,2938.448,3.5062,3,2831.082,2936.874,3.5051,API only; sequential experimental samples; no tail-percentile or causal SSH-only attribution
+cards-page2,3,797.208,818.62,3,3032.459,3335.944,3.8038,3,3031.243,3335.208,3.8023,API only; sequential experimental samples; no tail-percentile or causal SSH-only attribution
+graph-global,3,859.959,884.652,3,13818.788,14274.869,16.0691,3,13810.66,14268.142,16.0597,API only; sequential experimental samples; no tail-percentile or causal SSH-only attribution
+graph-neighbors-card,3,793.957,868.174,3,2914.336,3081.186,3.6706,3,2911.963,3079.635,3.6677,API only; sequential experimental samples; no tail-percentile or causal SSH-only attribution
+graph-neighbors-document,3,784.783,796.065,3,4722.717,4733.527,6.0179,3,4721.605,4732.763,6.0164,API only; sequential experimental samples; no tail-percentile or causal SSH-only attribution
+graph-neighbors-code,3,790.018,811.805,3,2321.614,3015.824,2.9387,3,2320.892,3014.838,2.9378,API only; sequential experimental samples; no tail-percentile or causal SSH-only attribution
+read-repeat-in-group,3,1.769,2.134,3,730.564,1476.042,412.9813,3,729.854,1475.278,412.58,"Host cache repeat, not frontend cache; SSH still checks SMB root plus remote SQLite revision"
+source-resolve-document,3,1385.164,1428.909,3,5974.348,7432.644,4.3131,3,5973.621,7431.475,4.3126,API only; sequential experimental samples; no tail-percentile or causal SSH-only attribution
+source-preview-document,3,1429.909,1475.769,3,5788.769,6696.597,4.0483,3,5787.939,6694.975,4.0478,API only; sequential experimental samples; no tail-percentile or causal SSH-only attribution
+source-preview-code,3,1416.569,1426.78,3,4997.263,6289.88,3.5277,3,4996.34,6288.983,3.5271,API only; sequential experimental samples; no tail-percentile or causal SSH-only attribution
+raw-preview,3,810.135,830.209,3,3551.284,4576.739,4.3836,3,3550.529,4575.949,4.3826,API only; sequential experimental samples; no tail-percentile or causal SSH-only attribution
+published-search-exact,3,805.856,849.035,3,3617.386,3965.517,4.4889,3,3616.275,3964.053,4.4875,API only; sequential experimental samples; no tail-percentile or causal SSH-only attribution
+published-search-common,3,848.359,898.916,3,3439.121,3828.291,4.0539,3,3437.999,3827.25,4.0525,API only; sequential experimental samples; no tail-percentile or causal SSH-only attribution
+refresh-unchanged,3,2324.719,2453.046,3,7081.229,7731.278,3.0461,3,7080.355,7730.38,3.0457,API only; sequential experimental samples; no tail-percentile or causal SSH-only attribution
+read-after-refresh,3,783.76,819.854,3,2887.383,3684.672,3.684,3,2886.401,3683.578,3.6828,API only; sequential experimental samples; no tail-percentile or causal SSH-only attribution

@@ -1,0 +1,720 @@
+{
+  "units": "milliseconds",
+  "rounds": [
+    {
+      "round": 1,
+      "source": "E:\\FactumCore-Test\\reports\\openflow-perf-10k-20261201\\ui\\round1.json",
+      "hostObserver": {
+        "processId": 11948,
+        "startedAtEpochMs": 1796137598455,
+        "maxRecordsPerStream": 3000,
+        "logDirectory": "E:\\FactumCore-Test\\reports\\openflow-perf-10k-20261201\\ui"
+      },
+      "hostCache": "PID recorded; no blanket cold-cache claim; unique card pair used and first reads correlated with CLI",
+      "freshCardIds": [
+        "perf-card-00001",
+        "perf-card-00002"
+      ],
+      "supersededOrUnreadyNavigationIds": [],
+      "longtaskCount": 1,
+      "longtaskTotalMs": 58,
+      "maxRafGapMs": 84.8,
+      "captureLimits": {
+        "hostHttpRecordsAtSnapshot": 2749,
+        "hostHttpMaxId": 2749,
+        "hostHttpLimitPossiblyReached": false,
+        "hostLogCoversRoundEnd": true,
+        "browserResources": 300,
+        "browserResourceLimitPossiblyReached": true,
+        "browserEvents": 181,
+        "browserEventLimitPossiblyReached": false,
+        "partialLogLinesIgnored": 0,
+        "note": "Current host logs may include later rounds; only requests within this round's derived observation window are analyzed."
+      }
+    },
+    {
+      "round": 2,
+      "source": "E:\\FactumCore-Test\\reports\\openflow-perf-10k-20261201\\ui\\round2.json",
+      "hostObserver": {
+        "processId": 11948,
+        "startedAtEpochMs": 1796137598455,
+        "maxRecordsPerStream": 3000,
+        "logDirectory": "E:\\FactumCore-Test\\reports\\openflow-perf-10k-20261201\\ui"
+      },
+      "hostCache": "same host reused from prior activity; unique initial card pair selected",
+      "freshCardIds": [
+        "perf-card-00003",
+        "perf-card-00004"
+      ],
+      "supersededOrUnreadyNavigationIds": [
+        1
+      ],
+      "longtaskCount": 0,
+      "longtaskTotalMs": 0,
+      "maxRafGapMs": 48.6,
+      "captureLimits": {
+        "hostHttpRecordsAtSnapshot": 2749,
+        "hostHttpMaxId": 2749,
+        "hostHttpLimitPossiblyReached": false,
+        "hostLogCoversRoundEnd": true,
+        "browserResources": 300,
+        "browserResourceLimitPossiblyReached": true,
+        "browserEvents": 200,
+        "browserEventLimitPossiblyReached": true,
+        "partialLogLinesIgnored": 0,
+        "note": "Current host logs may include later rounds; only requests within this round's derived observation window are analyzed."
+      }
+    },
+    {
+      "round": 3,
+      "source": "E:\\FactumCore-Test\\reports\\openflow-perf-10k-20261201\\ui3\\round3.json",
+      "hostObserver": {
+        "processId": 10572,
+        "startedAtEpochMs": 1796137932969,
+        "maxRecordsPerStream": 15000,
+        "logDirectory": "E:\\FactumCore-Test\\reports\\openflow-perf-10k-20261201\\ui3"
+      },
+      "hostCache": "restarted process at round start; subsequent operations warm normally",
+      "freshCardIds": [
+        "perf-card-00005",
+        "perf-card-00006"
+      ],
+      "supersededOrUnreadyNavigationIds": [],
+      "longtaskCount": 0,
+      "longtaskTotalMs": 0,
+      "maxRafGapMs": 30.3,
+      "captureLimits": {
+        "hostHttpRecordsAtSnapshot": 1541,
+        "hostHttpMaxId": 1541,
+        "hostHttpLimitPossiblyReached": false,
+        "hostLogCoversRoundEnd": true,
+        "browserResources": 300,
+        "browserResourceLimitPossiblyReached": true,
+        "browserEvents": 172,
+        "browserEventLimitPossiblyReached": false,
+        "partialLogLinesIgnored": 0,
+        "note": "Current host logs may include later rounds; only requests within this round's derived observation window are analyzed."
+      }
+    }
+  ],
+  "metrics": [
+    {
+      "name": "navigation-valid",
+      "roundCount": 3,
+      "dom": {
+        "n": 3,
+        "medianMs": 952.3,
+        "minMs": 937.2,
+        "maxMs": 1199.1
+      },
+      "paintOpportunity": {
+        "n": 3,
+        "medianMs": 962.5,
+        "minMs": 947.3,
+        "maxMs": 1208
+      },
+      "samples": [
+        {
+          "round": 1,
+          "actionId": 1,
+          "domMs": 952.3,
+          "paintOpportunityMs": 962.5,
+          "condition": "first navigation that reached readiness; round2 earlier navigation was superseded"
+        },
+        {
+          "round": 2,
+          "actionId": 2,
+          "domMs": 937.2,
+          "paintOpportunityMs": 947.3,
+          "condition": "first navigation that reached readiness; round2 earlier navigation was superseded"
+        },
+        {
+          "round": 3,
+          "actionId": 1,
+          "domMs": 1199.1,
+          "paintOpportunityMs": 1208,
+          "condition": "first navigation that reached readiness; round2 earlier navigation was superseded"
+        }
+      ]
+    },
+    {
+      "name": "card-list-first",
+      "roundCount": 3,
+      "dom": {
+        "n": 3,
+        "medianMs": 860.6,
+        "minMs": 844.6,
+        "maxMs": 877.2
+      },
+      "paintOpportunity": {
+        "n": 3,
+        "medianMs": 875.3,
+        "minMs": 855.8,
+        "maxMs": 885.7
+      },
+      "samples": [
+        {
+          "round": 1,
+          "actionId": 2,
+          "domMs": 860.6,
+          "paintOpportunityMs": 875.3,
+          "condition": "first cards-tab request in this page"
+        },
+        {
+          "round": 2,
+          "actionId": 3,
+          "domMs": 877.2,
+          "paintOpportunityMs": 885.7,
+          "condition": "first cards-tab request in this page"
+        },
+        {
+          "round": 3,
+          "actionId": 2,
+          "domMs": 844.6,
+          "paintOpportunityMs": 855.8,
+          "condition": "first cards-tab request in this page"
+        }
+      ]
+    },
+    {
+      "name": "card-first-A",
+      "roundCount": 3,
+      "dom": {
+        "n": 3,
+        "medianMs": 821.6,
+        "minMs": 818.7,
+        "maxMs": 880.9
+      },
+      "paintOpportunity": {
+        "n": 3,
+        "medianMs": 832.4,
+        "minMs": 831.5,
+        "maxMs": 910.2
+      },
+      "samples": [
+        {
+          "round": 1,
+          "actionId": 3,
+          "domMs": 880.9,
+          "paintOpportunityMs": 910.2,
+          "condition": "new card A in this page; chosen distinct A across rounds"
+        },
+        {
+          "round": 2,
+          "actionId": 4,
+          "domMs": 821.6,
+          "paintOpportunityMs": 831.5,
+          "condition": "new card A in this page; chosen distinct A across rounds"
+        },
+        {
+          "round": 3,
+          "actionId": 3,
+          "domMs": 818.7,
+          "paintOpportunityMs": 832.4,
+          "condition": "new card A in this page; chosen distinct A across rounds"
+        }
+      ]
+    },
+    {
+      "name": "card-first-B",
+      "roundCount": 3,
+      "dom": {
+        "n": 3,
+        "medianMs": 836.5,
+        "minMs": 830.5,
+        "maxMs": 858.8
+      },
+      "paintOpportunity": {
+        "n": 3,
+        "medianMs": 848.5,
+        "minMs": 838.7,
+        "maxMs": 866.9
+      },
+      "samples": [
+        {
+          "round": 1,
+          "actionId": 4,
+          "domMs": 836.5,
+          "paintOpportunityMs": 848.5,
+          "condition": "new card B after A; chosen distinct B across rounds"
+        },
+        {
+          "round": 2,
+          "actionId": 5,
+          "domMs": 858.8,
+          "paintOpportunityMs": 866.9,
+          "condition": "new card B after A; chosen distinct B across rounds"
+        },
+        {
+          "round": 3,
+          "actionId": 4,
+          "domMs": 830.5,
+          "paintOpportunityMs": 838.7,
+          "condition": "new card B after A; chosen distinct B across rounds"
+        }
+      ]
+    },
+    {
+      "name": "card-return-A-cache",
+      "roundCount": 3,
+      "dom": {
+        "n": 3,
+        "medianMs": 1.7,
+        "minMs": 1.6,
+        "maxMs": 1.8
+      },
+      "paintOpportunity": {
+        "n": 3,
+        "medianMs": 10.4,
+        "minMs": 9.5,
+        "maxMs": 11.5
+      },
+      "samples": [
+        {
+          "round": 1,
+          "actionId": 5,
+          "domMs": 1.8,
+          "paintOpportunityMs": 10.4,
+          "condition": "first cross-card return A after A-to-B; excludes same-displayed-card no-op"
+        },
+        {
+          "round": 2,
+          "actionId": 6,
+          "domMs": 1.7,
+          "paintOpportunityMs": 11.5,
+          "condition": "first cross-card return A after A-to-B; excludes same-displayed-card no-op"
+        },
+        {
+          "round": 3,
+          "actionId": 5,
+          "domMs": 1.6,
+          "paintOpportunityMs": 9.5,
+          "condition": "first cross-card return A after A-to-B; excludes same-displayed-card no-op"
+        }
+      ]
+    },
+    {
+      "name": "search-exact-case10000",
+      "roundCount": 3,
+      "dom": {
+        "n": 3,
+        "medianMs": 879.3,
+        "minMs": 873,
+        "maxMs": 921.8
+      },
+      "paintOpportunity": {
+        "n": 3,
+        "medianMs": 888.3,
+        "minMs": 882.3,
+        "maxMs": 929.9
+      },
+      "samples": [
+        {
+          "round": 1,
+          "actionId": 7,
+          "domMs": 879.3,
+          "paintOpportunityMs": 888.3,
+          "condition": "unique frozen target card observed in resulting DOM"
+        },
+        {
+          "round": 2,
+          "actionId": 9,
+          "domMs": 873,
+          "paintOpportunityMs": 882.3,
+          "condition": "unique frozen target card observed in resulting DOM"
+        },
+        {
+          "round": 3,
+          "actionId": 8,
+          "domMs": 921.8,
+          "paintOpportunityMs": 929.9,
+          "condition": "unique frozen target card observed in resulting DOM"
+        }
+      ]
+    },
+    {
+      "name": "search-empty-result",
+      "roundCount": 3,
+      "dom": {
+        "n": 3,
+        "medianMs": 850.8,
+        "minMs": 847.5,
+        "maxMs": 878.5
+      },
+      "paintOpportunity": {
+        "n": 3,
+        "medianMs": 858.4,
+        "minMs": 858,
+        "maxMs": 889.2
+      },
+      "samples": [
+        {
+          "round": 1,
+          "actionId": 8,
+          "domMs": 850.8,
+          "paintOpportunityMs": 858.4,
+          "condition": "empty-result message observed, not an empty search query"
+        },
+        {
+          "round": 2,
+          "actionId": 10,
+          "domMs": 878.5,
+          "paintOpportunityMs": 889.2,
+          "condition": "empty-result message observed, not an empty search query"
+        },
+        {
+          "round": 3,
+          "actionId": 9,
+          "domMs": 847.5,
+          "paintOpportunityMs": 858,
+          "condition": "empty-result message observed, not an empty search query"
+        }
+      ]
+    },
+    {
+      "name": "graph-global-first",
+      "roundCount": 3,
+      "dom": {
+        "n": 3,
+        "medianMs": 922.3,
+        "minMs": 907.6,
+        "maxMs": 950.7
+      },
+      "paintOpportunity": {
+        "n": 3,
+        "medianMs": 964.7,
+        "minMs": 942.2,
+        "maxMs": 997
+      },
+      "samples": [
+        {
+          "round": 1,
+          "actionId": 15,
+          "domMs": 922.3,
+          "paintOpportunityMs": 964.7,
+          "condition": "first global graph readiness; excludes layout convergence; actual graph capped at 4000 nodes"
+        },
+        {
+          "round": 2,
+          "actionId": 17,
+          "domMs": 950.7,
+          "paintOpportunityMs": 997,
+          "condition": "first global graph readiness; excludes layout convergence; actual graph capped at 4000 nodes"
+        },
+        {
+          "round": 3,
+          "actionId": 16,
+          "domMs": 907.6,
+          "paintOpportunityMs": 942.2,
+          "condition": "first global graph readiness; excludes layout convergence; actual graph capped at 4000 nodes"
+        }
+      ]
+    },
+    {
+      "name": "graph-global-return",
+      "roundCount": 3,
+      "dom": {
+        "n": 3,
+        "medianMs": 11.9,
+        "minMs": 11.6,
+        "maxMs": 13.8
+      },
+      "paintOpportunity": {
+        "n": 3,
+        "medianMs": 27.3,
+        "minMs": 23.4,
+        "maxMs": 32.4
+      },
+      "samples": [
+        {
+          "round": 1,
+          "actionId": 21,
+          "domMs": 13.8,
+          "paintOpportunityMs": 32.4,
+          "condition": "return from local graph to retained global graph"
+        },
+        {
+          "round": 2,
+          "actionId": 23,
+          "domMs": 11.6,
+          "paintOpportunityMs": 23.4,
+          "condition": "return from local graph to retained global graph"
+        },
+        {
+          "round": 3,
+          "actionId": 22,
+          "domMs": 11.9,
+          "paintOpportunityMs": 27.3,
+          "condition": "return from local graph to retained global graph"
+        }
+      ]
+    },
+    {
+      "name": "graph-local-first",
+      "roundCount": 3,
+      "dom": {
+        "n": 3,
+        "medianMs": 874.5,
+        "minMs": 845.3,
+        "maxMs": 887.6
+      },
+      "paintOpportunity": {
+        "n": 3,
+        "medianMs": 890.3,
+        "minMs": 858.2,
+        "maxMs": 899.5
+      },
+      "samples": [
+        {
+          "round": 1,
+          "actionId": 17,
+          "domMs": 874.5,
+          "paintOpportunityMs": 890.3,
+          "condition": "first local neighborhood graph in this page"
+        },
+        {
+          "round": 2,
+          "actionId": 19,
+          "domMs": 887.6,
+          "paintOpportunityMs": 899.5,
+          "condition": "first local neighborhood graph in this page"
+        },
+        {
+          "round": 3,
+          "actionId": 18,
+          "domMs": 845.3,
+          "paintOpportunityMs": 858.2,
+          "condition": "first local neighborhood graph in this page"
+        }
+      ]
+    },
+    {
+      "name": "reference-document-preview",
+      "roundCount": 3,
+      "dom": {
+        "n": 3,
+        "medianMs": 1452.5,
+        "minMs": 1413.5,
+        "maxMs": 1475.5
+      },
+      "paintOpportunity": {
+        "n": 3,
+        "medianMs": 1469.5,
+        "minMs": 1422.7,
+        "maxMs": 1483.5
+      },
+      "samples": [
+        {
+          "round": 1,
+          "actionId": 11,
+          "domMs": 1452.5,
+          "paintOpportunityMs": 1469.5,
+          "condition": "document reference from selected card; same document shared by the three card pairs"
+        },
+        {
+          "round": 2,
+          "actionId": 13,
+          "domMs": 1475.5,
+          "paintOpportunityMs": 1483.5,
+          "condition": "document reference from selected card; same document shared by the three card pairs"
+        },
+        {
+          "round": 3,
+          "actionId": 12,
+          "domMs": 1413.5,
+          "paintOpportunityMs": 1422.7,
+          "condition": "document reference from selected card; same document shared by the three card pairs"
+        }
+      ]
+    },
+    {
+      "name": "reference-code-preview",
+      "roundCount": 3,
+      "dom": {
+        "n": 3,
+        "medianMs": 1444.4,
+        "minMs": 1438.2,
+        "maxMs": 1530.8
+      },
+      "paintOpportunity": {
+        "n": 3,
+        "medianMs": 1453.2,
+        "minMs": 1446.5,
+        "maxMs": 1542.2
+      },
+      "samples": [
+        {
+          "round": 1,
+          "actionId": 13,
+          "domMs": 1438.2,
+          "paintOpportunityMs": 1446.5,
+          "condition": "code reference from selected card; unique source across rounds"
+        },
+        {
+          "round": 2,
+          "actionId": 15,
+          "domMs": 1530.8,
+          "paintOpportunityMs": 1542.2,
+          "condition": "code reference from selected card; unique source across rounds"
+        },
+        {
+          "round": 3,
+          "actionId": 14,
+          "domMs": 1444.4,
+          "paintOpportunityMs": 1453.2,
+          "condition": "code reference from selected card; unique source across rounds"
+        }
+      ]
+    },
+    {
+      "name": "graph-document-preview",
+      "roundCount": 3,
+      "dom": {
+        "n": 3,
+        "medianMs": 1479.3,
+        "minMs": 1464.3,
+        "maxMs": 1549.3
+      },
+      "paintOpportunity": {
+        "n": 3,
+        "medianMs": 1495.2,
+        "minMs": 1470.7,
+        "maxMs": 1555.3
+      },
+      "samples": [
+        {
+          "round": 1,
+          "actionId": 18,
+          "domMs": 1479.3,
+          "paintOpportunityMs": 1495.2,
+          "condition": "document selected in graph; neighborhood and preview may load concurrently"
+        },
+        {
+          "round": 2,
+          "actionId": 20,
+          "domMs": 1464.3,
+          "paintOpportunityMs": 1470.7,
+          "condition": "document selected in graph; neighborhood and preview may load concurrently"
+        },
+        {
+          "round": 3,
+          "actionId": 19,
+          "domMs": 1549.3,
+          "paintOpportunityMs": 1555.3,
+          "condition": "document selected in graph; neighborhood and preview may load concurrently"
+        }
+      ]
+    },
+    {
+      "name": "graph-code-preview",
+      "roundCount": 3,
+      "dom": {
+        "n": 3,
+        "medianMs": 1498.6,
+        "minMs": 1497.3,
+        "maxMs": 1513.4
+      },
+      "paintOpportunity": {
+        "n": 3,
+        "medianMs": 1508.2,
+        "minMs": 1507.9,
+        "maxMs": 1520.6
+      },
+      "samples": [
+        {
+          "round": 1,
+          "actionId": 20,
+          "domMs": 1513.4,
+          "paintOpportunityMs": 1520.6,
+          "condition": "code selected in graph; neighborhood and preview may load concurrently"
+        },
+        {
+          "round": 2,
+          "actionId": 22,
+          "domMs": 1498.6,
+          "paintOpportunityMs": 1507.9,
+          "condition": "code selected in graph; neighborhood and preview may load concurrently"
+        },
+        {
+          "round": 3,
+          "actionId": 21,
+          "domMs": 1497.3,
+          "paintOpportunityMs": 1508.2,
+          "condition": "code selected in graph; neighborhood and preview may load concurrently"
+        }
+      ]
+    },
+    {
+      "name": "refresh-button-ready",
+      "roundCount": 3,
+      "dom": {
+        "n": 3,
+        "medianMs": 3310,
+        "minMs": 3304.3,
+        "maxMs": 3327
+      },
+      "paintOpportunity": {
+        "n": 3,
+        "medianMs": 3325.4,
+        "minMs": 3312.3,
+        "maxMs": 3338.5
+      },
+      "samples": [
+        {
+          "round": 1,
+          "actionId": 30,
+          "domMs": 3327,
+          "paintOpportunityMs": 3338.5,
+          "condition": "button re-enabled after selected card/list restored; does not await expanded raw tree"
+        },
+        {
+          "round": 2,
+          "actionId": 27,
+          "domMs": 3310,
+          "paintOpportunityMs": 3325.4,
+          "condition": "button re-enabled after selected card/list restored; does not await expanded raw tree"
+        },
+        {
+          "round": 3,
+          "actionId": 26,
+          "domMs": 3304.3,
+          "paintOpportunityMs": 3312.3,
+          "condition": "button re-enabled after selected card/list restored; does not await expanded raw tree"
+        }
+      ]
+    },
+    {
+      "name": "refresh-full-previous-raw-tree",
+      "roundCount": 1,
+      "dom": {
+        "n": 1,
+        "medianMs": 5837.8,
+        "minMs": 5837.8,
+        "maxMs": 5837.8
+      },
+      "paintOpportunity": {
+        "n": 0
+      },
+      "samples": [
+        {
+          "round": 1,
+          "actionId": 30,
+          "domMs": 5837.8,
+          "paintOpportunityMs": null,
+          "condition": "only rounds with a previously expanded raw tree; one observation, not a three-round result"
+        }
+      ]
+    }
+  ],
+  "limits": [
+    "These are three experimental UI runs on one local Windows machine; report median and observed range, not p95 or production SLA.",
+    "Third run restarted the host, so process cache starts cold. The first two runs share a host; filesystem, OS and browser caches were not cleared. Unique initial card pairs reduce accidental prior-card hits.",
+    "Successful navigation starts at different startup phases. Round2's first navigation was superseded, excluded from successful latency and retained as a separate defect.",
+    "Reference document is shared by these card pairs, code references differ. No claim of uniformly cold source artifacts.",
+    "Each metric groups the same action, not all clicks. Initial A and B cards remain separate; repeated same-card no-ops are excluded from cache-return measurements.",
+    "Source search inputs were not captured; exact/empty scenarios are identified using frozen result card IDs or the explicit empty-result DOM message.",
+    "Graph readiness is count/DOM readiness, not fully settled force layout, and only 4000 of the 21000 graph nodes are returned by the global API.",
+    "Paint opportunity is two rAF callbacks after readiness, not a physical display-paint measurement. Browser event/resource arrays are bounded; host logs provide separate request coverage.",
+    "Only round1 had the three raw folders expanded before refresh. Full tree restoration therefore has n=1; no three-round median claim."
+  ]
+}

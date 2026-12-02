@@ -1,0 +1,100 @@
+{
+  "source": "E:\\FactumCore-Test\\reports\\openflow-perf-10k-20261201\\overview.cprofile",
+  "warning": "cProfile is a separately instrumented single process. Its timing includes profiling overhead and cannot be used as a percentage breakdown of the unprofiled HTTP wall time. Cumulative function times overlap and must not be added together.",
+  "profiledTotalMs": 1007.4077,
+  "profiledTotalCalls": 1313482,
+  "profiledPrimitiveCalls": 1277239,
+  "functions": [
+    {
+      "label": "builtins.compile",
+      "file": "~",
+      "line": 0,
+      "function": "<built-in method builtins.compile>",
+      "primitiveCalls": 319,
+      "totalCalls": 319,
+      "selfMs": 344.9167,
+      "cumulativeMs": 344.9167
+    },
+    {
+      "label": "load_rules",
+      "file": "E:\\FactumCore\\himate\\himate-tools\\runtime\\governance\\contracts\\validation.py",
+      "line": 203,
+      "function": "load_rules",
+      "primitiveCalls": 1,
+      "totalCalls": 1,
+      "selfMs": 0.046,
+      "cumulativeMs": 285.0491
+    },
+    {
+      "label": "panel._read_overview",
+      "file": "E:\\FactumCore\\himate\\himate-tools\\runtime\\governance\\contracts\\panel.py",
+      "line": 370,
+      "function": "_read_overview",
+      "primitiveCalls": 1,
+      "totalCalls": 1,
+      "selfMs": 0.0058,
+      "cumulativeMs": 0.2845
+    },
+    {
+      "label": "panel._published",
+      "file": "E:\\FactumCore\\himate\\himate-tools\\runtime\\governance\\contracts\\panel.py",
+      "line": 384,
+      "function": "_published",
+      "primitiveCalls": 2,
+      "totalCalls": 2,
+      "selfMs": 0.0248,
+      "cumulativeMs": 1.5707
+    },
+    {
+      "label": "panel.run",
+      "file": "E:\\FactumCore\\himate\\himate-tools\\runtime\\governance\\contracts\\panel.py",
+      "line": 628,
+      "function": "run",
+      "primitiveCalls": 1,
+      "totalCalls": 1,
+      "selfMs": 0.0107,
+      "cumulativeMs": 1.6003
+    },
+    {
+      "label": "sqlite.execute",
+      "file": "~",
+      "line": 0,
+      "function": "<method 'execute' of 'sqlite3.Connection' objects>",
+      "primitiveCalls": 2,
+      "totalCalls": 2,
+      "selfMs": 0.2728,
+      "cumulativeMs": 0.2728
+    },
+    {
+      "label": "sqlite.connect",
+      "file": "~",
+      "line": 0,
+      "function": "<built-in method _sqlite3.connect>",
+      "primitiveCalls": 1,
+      "totalCalls": 1,
+      "selfMs": 0.107,
+      "cumulativeMs": 0.1193
+    },
+    {
+      "label": "sqlite.fetchone",
+      "file": "~",
+      "line": 0,
+      "function": "<method 'fetchone' of 'sqlite3.Cursor' objects>",
+      "primitiveCalls": 1,
+      "totalCalls": 1,
+      "selfMs": 0.0059,
+      "cumulativeMs": 0.0059
+    },
+    {
+      "label": "sqlite.close",
+      "file": "~",
+      "line": 0,
+      "function": "<method 'close' of 'sqlite3.Connection' objects>",
+      "primitiveCalls": 1,
+      "totalCalls": 1,
+      "selfMs": 0.0263,
+      "cumulativeMs": 0.0263
+    }
+  ],
+  "sqliteNotes": "execute/connect/fetchone/close are separate primitive entries. They exclude import, framework validation and process-start overhead. Their cumulative values may overlap with panel.run/_published; do not sum parent and child entries."
+}

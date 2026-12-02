@@ -32,7 +32,9 @@ knowledge read CARD_ID --knowledge-root "<知识根绝对路径>" --json
 
 日常回答引用支撑结论的卡片，标明来源和未解决的缺口。找到直接支持结论的段落后，原样复制回执中对应段落的完整 `citation_markdown`。引用整卡或没有可用的段落引用时，复制整卡的 `citation_markdown`。旧回执只提供 `openflow_link` 时，优先选对应段落链接，整卡链接可作回退。用卡片标题作为 Markdown 链接文字，原样保留链接目标。宿主未提供链接时，用卡 ID 和来源标明依据。`path` 仅用于定位文件。用户明确要求只给简短结论时，按其格式答复，引用可省略。
 
-需要核对当前登记代码时，从 `code_ref.code_id` 或对应 `sources[].source_id` 取得来源 ID，调用 `knowledge_source_resolve`，当前版本请求不附 `hash/commit/snapshot_id`，读取本次返回的 `text_ref` 或 `original_ref`。这些材料路径相对同一绑定知识根，沿用已确认的执行端；基准仍不明确时先核实宿主绑定信息，无法确认则报告缺口或询问，不按会话 cwd 拼接。只解释已读卡而不需要回源的回答，不必额外解析所有代码来源。
+需要核对当前登记代码时，从 `code_ref.code_id` 或对应 `sources[].source_id` 取得来源 ID，调用 `knowledge_source_resolve`，当前版本请求不附 `hash/commit/snapshot_id`，读取本次返回的 `text_ref` 或 `original_ref`。材料路径相对本次实际执行端的知识根。回执提供 `execution` 时，以其中的 `knowledgeRoot` 为根：`mode: ssh_mcp` 用当前已有且获准的 SSH 文件读取工具在同一对端读取，不按 Windows 盘符或 UNC 共享路径打开；`mode: local` 用本地文件工具读取。未提供执行信息时沿用本轮已确认的执行端；基准仍不明确则核实宿主绑定信息，无法确认时报告缺口或询问，不按会话 cwd 或猜测的盘符映射拼接。只解释已读卡而不需要回源的回答，不必额外解析所有代码来源。
+
+来源解析已成功，但随后误通过 Windows/Samba 读取材料被拒绝时，按回执确认远端知识根，改用同一已授权 SSH 端读取同一材料；共享盘拒绝不代表远端材料不存在，不必为此重新转换。此恢复不适用于 Knowledge MCP 本身的绑定或授权拒绝；SSH 读取也被拒绝时报告实际诊断，不更换账户或放宽权限。`extract` 返回的材料使用相同的执行端规则。
 
 `sources[].path` 的基准来自绑定库配置，不由当前工作区或同名目录决定。确需直接打开登记原文件时，先核实该知识根的 `config.yml` 所确定的代码工作区、模块或仓库映射；具体规则见[公开 API](references/public-api.md)。指纹或内容冲突时先辨明是否同一登记来源，再判断当前代码与卡片依据的版本差异，不能把另一副本直接当成绑定库当前源码。
 

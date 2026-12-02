@@ -1,0 +1,360 @@
+{
+  "scope": "API arrangements and receipts for scoped UI scenarios. Backend unchanged across e4/068; UI scenario source commits are recorded in final-safety-ui.json. Never treats API-only success as UI success.",
+  "receipts": [
+    {
+      "source": "safety-api-publish-a-2026-12-02T00-37-50-509Z.json",
+      "sourceSha256": "61ffd016598d6c52d42bd1e266abd501deaf403e8fdfaaf666062d0844c0ea4d",
+      "receipt": {
+        "action": "publish-a",
+        "at": "2026-12-02T00:37:54.187Z",
+        "rows": [
+          {
+            "name": "saved-binding",
+            "route": "/api/knowledge/binding/configuration",
+            "method": "GET",
+            "status": 200,
+            "code": null,
+            "ms": 171.3308,
+            "noStore": true
+          },
+          {
+            "name": "owned-remote-operation",
+            "route": "/api/ssh-mcp/development",
+            "method": "POST",
+            "status": 200,
+            "code": null,
+            "ms": 3504.5392,
+            "noStore": false
+          }
+        ],
+        "result": {
+          "library": "a",
+          "cardId": "perf-card-00001",
+          "oldSha256": "515dd4ec199c2b272bb186ecf63b3153e9a114a430777682f16f20e5ceb6dfdf",
+          "newSha256": "f2ba93db1a5cb7bfe7e88568e8bfb3e1408337e08542c149d71bfd560e8bfc67",
+          "viewRevision": "cd3e85b1fd0747ae95e926d8be37f475",
+          "marker": "reading-cache-published-1796171870823342635",
+          "publishedAtEpochMs": 1796171874087
+        }
+      }
+    },
+    {
+      "source": "safety-api-bind-a-2026-12-02T00-35-44-034Z.json",
+      "sourceSha256": "f7e9d2a9ac07415a8b940f1377ee83cdf586dab4d8ea69345a161d35559e99fc",
+      "receipt": {
+        "action": "bind-a",
+        "at": "2026-12-02T00:35:49.363Z",
+        "rows": [
+          {
+            "name": "saved-binding",
+            "route": "/api/knowledge/binding/configuration",
+            "method": "GET",
+            "status": 200,
+            "code": null,
+            "ms": 171.03480000000002,
+            "noStore": true
+          },
+          {
+            "name": "bind-a",
+            "route": "/api/knowledge/binding",
+            "method": "PUT",
+            "status": 200,
+            "code": null,
+            "ms": 4646.935299999999,
+            "noStore": true
+          },
+          {
+            "name": "context-a",
+            "route": "/api/knowledge/read-context",
+            "method": "GET",
+            "status": 200,
+            "code": null,
+            "ms": 509.23359999999957,
+            "noStore": true
+          }
+        ],
+        "result": {
+          "status": "ok",
+          "data": {
+            "binding_tag": "\"933bb14c0ca487bf8f4097a427fa759da20857241808c462a01f6b263d56c413\"",
+            "cache_identity": "3b1afb52966fb687ef3a7d1e509f5658d1d13668c4eeca6a4c18cff46fe67153",
+            "view_revision": "5e284a3d0b51433c8ccd75db4525eaf8"
+          }
+        }
+      }
+    },
+    {
+      "source": "safety-api-bind-b-2026-12-02T00-50-38-377Z.json",
+      "sourceSha256": "1325d7fcdacd5efe0919a56120f2bd3df9b6285c20fe128cd9a6d6a8d03b6546",
+      "receipt": {
+        "action": "bind-b",
+        "at": "2026-12-02T00:50:44.158Z",
+        "rows": [
+          {
+            "name": "saved-binding",
+            "route": "/api/knowledge/binding/configuration",
+            "method": "GET",
+            "status": 200,
+            "code": null,
+            "ms": 134.11780000000002,
+            "noStore": true
+          },
+          {
+            "name": "bind-b",
+            "route": "/api/knowledge/binding",
+            "method": "PUT",
+            "status": 200,
+            "code": null,
+            "ms": 5004.6997,
+            "noStore": true
+          },
+          {
+            "name": "context-b",
+            "route": "/api/knowledge/read-context",
+            "method": "GET",
+            "status": 200,
+            "code": null,
+            "ms": 640.7424000000001,
+            "noStore": true
+          }
+        ],
+        "result": {
+          "status": "ok",
+          "data": {
+            "binding_tag": "\"8330b0beb0153bbf3b8f342d66d1137151ea9353efb7e26b9ef0a0e686d6d65c\"",
+            "cache_identity": "da025346e3a537ff443f3405aa5ecc38f3ce651f90538fae6d69648831b1fc28",
+            "view_revision": "2ebee93e4e3844c3a6591d2b7b420c74"
+          }
+        }
+      }
+    },
+    {
+      "source": "safety-api-reload-ssh-2026-12-02T00-34-01-089Z.json",
+      "sourceSha256": "96a8ebc9b168842c77ceb01056027824b3c8d96c1b355ac3c2415077ed7adf46",
+      "receipt": {
+        "action": "reload-ssh",
+        "at": "2026-12-02T00:34:04.460Z",
+        "rows": [
+          {
+            "name": "saved-binding",
+            "route": "/api/knowledge/binding/configuration",
+            "method": "GET",
+            "status": 200,
+            "code": null,
+            "ms": 135.8269,
+            "noStore": true
+          },
+          {
+            "name": "before-reload",
+            "route": "/api/knowledge/read-context",
+            "method": "GET",
+            "status": 200,
+            "code": null,
+            "ms": 555.5055,
+            "noStore": true
+          },
+          {
+            "name": "reload-owned-host-ssh",
+            "route": "/api/config/ssh-mcp",
+            "method": "POST",
+            "status": 200,
+            "code": null,
+            "ms": 2050.358,
+            "noStore": false
+          },
+          {
+            "name": "after-reload",
+            "route": "/api/knowledge/read-context",
+            "method": "GET",
+            "status": 200,
+            "code": null,
+            "ms": 627.623,
+            "noStore": true
+          }
+        ],
+        "result": {
+          "before": {
+            "binding_tag": "\"9607693c0684376c4105e235cd8d398fc1be6d966fd77dc38541530f0a48148c\"",
+            "cache_identity": "953dc506f526459ec6a85f7e6e3d265250e993abaa289ef81b93f49bfdfdde17",
+            "view_revision": "8a7ffe9952d140f4962ce01799d59d96"
+          },
+          "after": {
+            "binding_tag": "\"9607693c0684376c4105e235cd8d398fc1be6d966fd77dc38541530f0a48148c\"",
+            "cache_identity": "5e1bca46774ff415af272009b74fb390f9f40dce336cb182ac2e8feb3ce390fd",
+            "view_revision": "8a7ffe9952d140f4962ce01799d59d96"
+          }
+        }
+      }
+    },
+    {
+      "source": "switch-local-1796172954498.json",
+      "sourceSha256": "45ad652d2195b3686c749c12d000804b5e2e73ce099f4035b5830d9c27240712",
+      "receipt": {
+        "action": "local",
+        "startedAt": "2026-12-02T00:55:49.068Z",
+        "finishedAt": "2026-12-02T00:55:54.498Z",
+        "rows": [
+          {
+            "name": "saved-binding",
+            "route": "/api/knowledge/binding/configuration",
+            "status": 200,
+            "code": null,
+            "ms": 134.3418
+          },
+          {
+            "name": "bind-existing-local-fixture",
+            "route": "/api/knowledge/binding",
+            "status": 200,
+            "code": null,
+            "ms": 4058.9375
+          },
+          {
+            "name": "mcp-hub-execution-mode",
+            "route": "/api/mcp/status",
+            "status": 200,
+            "code": null,
+            "ms": 9.872599999999693
+          },
+          {
+            "name": "actual-local-environment",
+            "route": "/api/knowledge/environment/check",
+            "status": 200,
+            "code": null,
+            "ms": 441.1099999999997
+          },
+          {
+            "name": "actual-local-overview",
+            "route": "/api/knowledge/operation",
+            "status": 200,
+            "code": null,
+            "ms": 779.9490999999998
+          },
+          {
+            "name": "actual-local-context",
+            "route": "/api/knowledge/read-context",
+            "status": 200,
+            "code": null,
+            "ms": 2.0115999999998166
+          }
+        ],
+        "result": {
+          "binding": {
+            "omitted": "filesystem binding path omitted; see context digest/mode and UI receipt"
+          },
+          "executionMode": "local",
+          "environmentModeField": null,
+          "modeEvidence": "Actual /api/mcp/status openflow-knowledge.executionMode; Windows CLI/Python environment; local-cli trace must corroborate.",
+          "pythonVersion": "3.12.10",
+          "toolkitVersion": "0.26.14",
+          "context": {
+            "binding_tag": "\"8024add2a63602b91188f4eca36fbc8759407818dfd273bad7a45a321e98b3f5\"",
+            "cache_identity": "2fe44fdb5b6f93ce3b1e32dbfe1e8c0564ecd0c48a18065542e8f45ea2f1a628",
+            "view_revision": "dc246552328c4b6aa9bba43b7177a2d5"
+          },
+          "fixtureSha256": "782d85f20278233b76d2a7e42b407d769f589d26ece72a6d8048aff59632249e"
+        }
+      }
+    },
+    {
+      "source": "switch-local-restore-1796173076078.json",
+      "sourceSha256": "327098e912e4659dc0fef517e490b4f16f9c67f9167c09c32838c33464ae7a21",
+      "receipt": {
+        "action": "local-restore",
+        "startedAt": "2026-12-02T00:57:51.593Z",
+        "finishedAt": "2026-12-02T00:57:56.078Z",
+        "rows": [
+          {
+            "name": "saved-binding",
+            "route": "/api/knowledge/binding/configuration",
+            "status": 200,
+            "code": null,
+            "ms": 21.719399999999997
+          },
+          {
+            "name": "restore-previous-binding",
+            "route": "/api/knowledge/binding",
+            "status": 200,
+            "code": null,
+            "ms": 4461.0289
+          }
+        ],
+        "result": {
+          "binding": {
+            "omitted": "filesystem binding path omitted; see context digest/mode and UI receipt"
+          }
+        }
+      }
+    },
+    {
+      "source": "switch-ssh-disable-1796172739362.json",
+      "sourceSha256": "1b7ee4e5dc636524fb6106e2117351603cca6798d9e42e621a7e84e4f6aea3bc",
+      "receipt": {
+        "action": "ssh-disable",
+        "startedAt": "2026-12-02T00:52:18.834Z",
+        "finishedAt": "2026-12-02T00:52:19.362Z",
+        "rows": [
+          {
+            "name": "get-saved-binding",
+            "route": "/api/knowledge/binding/configuration",
+            "status": 200,
+            "code": null,
+            "ms": 142.7868
+          },
+          {
+            "name": "disable-owned-host-ssh",
+            "route": "/api/config/ssh-mcp",
+            "status": 200,
+            "code": null,
+            "ms": 114.4588
+          }
+        ],
+        "result": {
+          "disabled": true,
+          "contextFailure": {
+            "status": 409,
+            "code": "KNOWLEDGE_SSH_MCP_REQUIRED"
+          }
+        }
+      }
+    },
+    {
+      "source": "switch-ssh-restore-1796172796416.json",
+      "sourceSha256": "e3d90d1a06a5fb83d2ff8be7c2ff8c54736d230d7f8afd3e0a1dde4c08d9f6c4",
+      "receipt": {
+        "action": "ssh-restore",
+        "startedAt": "2026-12-02T00:53:13.727Z",
+        "finishedAt": "2026-12-02T00:53:16.416Z",
+        "rows": [
+          {
+            "name": "restore-owned-host-ssh",
+            "route": "/api/config/ssh-mcp",
+            "status": 200,
+            "code": null,
+            "ms": 1948.0363
+          },
+          {
+            "name": "restored-saved-binding",
+            "route": "/api/knowledge/binding/configuration",
+            "status": 200,
+            "code": null,
+            "ms": 151.07709999999997
+          },
+          {
+            "name": "restored-context",
+            "route": "/api/knowledge/read-context",
+            "status": 200,
+            "code": null,
+            "ms": 582.7805000000003
+          }
+        ],
+        "result": {
+          "context": {
+            "binding_tag": "\"8330b0beb0153bbf3b8f342d66d1137151ea9353efb7e26b9ef0a0e686d6d65c\"",
+            "cache_identity": "6439a1861446db29cb2cb24d3e3a87d0d35adae1f3078592fc7fd95cd26630a3",
+            "view_revision": "2ebee93e4e3844c3a6591d2b7b420c74"
+          }
+        }
+      }
+    }
+  ]
+}

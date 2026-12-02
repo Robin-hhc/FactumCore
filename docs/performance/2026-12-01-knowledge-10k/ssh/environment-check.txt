@@ -1,0 +1,13 @@
+{
+  "fixture": "perf-10k-connected-v2",
+  "raw_documents": 1000,
+  "knowledge_cards": 10000,
+  "code_sources": 10000,
+  "doc_refs": 10000,
+  "code_refs": 10000,
+  "card_links": 10000,
+  "payload_bytes": 16870767,
+  "content_sha256": "782d85f20278233b76d2a7e42b407d769f589d26ece72a6d8048aff59632249e"
+}
+knowledge 0.26.14
+{"status": "ready", "python": "/srv/factumcore-z/python/bin/python", "python_version": "3.12.15", "toolkit_version": "0.26.14", "tool_root": "/srv/factumcore-z/share/acceptance/openflow-perf-ssh-20261201/toolkit/himate/himate-tools", "dependencies": [{"name": "attrs", "expected": "25.3.0", "actual": "25.3.0", "status": "ready"}, {"name": "et-xmlfile", "expected": "2.0.0", "actual": "2.0.0", "status": "ready"}, {"name": "jsonschema", "expected": "4.25.1", "actual": "4.25.1", "status": "ready"}, {"name": "jsonschema-specifications", "expected": "2025.4.1", "actual": "2025.4.1", "status": "ready"}, {"name": "lxml", "expected": "6.1.3", "actual": "6.1.3", "status": "ready"}, {"name": "markdown-it-py", "expected": "4.2.0", "actual": "4.2.0", "status": "ready"}, {"name": "mdurl", "expected": "0.1.2", "actual": "0.1.2", "status": "ready"}, {"name": "openpyxl", "expected": "3.1.5", "actual": "3.1.5", "status": "ready"}, {"name": "packaging", "expected": "26.3", "actual": "26.3", "status": "ready"}, {"name": "pillow", "expected": "13.0.0", "actual": "13.0.0", "status": "ready"}, {"name": "pypdf", "expected": "6.21.2", "actual": "6.21.2", "status": "ready"}, {"name": "python-docx", "expected": "1.2.0", "actual": "1.2.0", "status": "ready"}, {"name": "python-pptx", "expected": "1.0.2", "actual": "1.0.2", "status": "ready"}, {"name": "pyyaml", "expected": "6.0.3", "actual": "6.0.3", "status": "ready"}, {"name": "referencing", "expected": "0.36.2", "actual": "0.36.2", "status": "ready"}, {"name": "rpds-py", "expected": "0.25.1", "actual": "0.25.1", "status": "ready"}, {"name": "tree-sitter", "expected": "0.25.2", "actual": "0.25.2", "status": "ready"}, {"name": "tree-sitter-c", "expected": "0.24.1", "actual": "0.24.1", "status": "ready"}, {"name": "tree-sitter-cpp", "expected": "0.23.4", "actual": "0.23.4", "status": "ready"}, {"name": "typing-extensions", "expected": "4.14.1", "actual": "4.14.1", "status": "ready"}, {"name": "xlsxwriter", "expected": "3.3.1", "actual": "3.3.1", "status": "ready"}], "diagnostics": [], "command": null}

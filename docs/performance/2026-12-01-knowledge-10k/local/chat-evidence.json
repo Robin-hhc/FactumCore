@@ -1,0 +1,15 @@
+{
+  "source": "Read-only DOM extraction from conversation iframe #openflowPerfMetrics; synthetic fixture, not model answer",
+  "tag": "perf-20261201",
+  "timeOrigin": 1796137942081.6,
+  "units": "milliseconds",
+  "actions": [
+    {"id":1,"atMs":156503.59999999404,"startedAtEpochMs":1796138098585.2002,"card":"perf-card-09991","condition":"first candidate was prefetched before workspace refresh; host cache subsequently cleared","domReadyMs":931.2000000029802,"paintOpportunityMs":933.2000000029802,"resourceMs":913},
+    {"id":2,"atMs":171722.3999999985,"startedAtEpochMs":1796138113804,"card":"perf-card-09996","condition":"sixth citation, outside prefetch budget, first open","domReadyMs":896.5,"paintOpportunityMs":900.6999999955297,"resourceMs":889.5},
+    {"id":3,"atMs":172952.59999999404,"startedAtEpochMs":1796138115034.2002,"card":"perf-card-09996","condition":"immediate repeat","domReadyMs":10.200000002980232,"paintOpportunityMs":15.800000004470348,"resourceMs":3.100000001490116},
+    {"id":4,"atMs":257180,"startedAtEpochMs":1796138199261.6,"card":"perf-card-09992","condition":"prefetch completed after workspace refresh, first visible open","domReadyMs":11,"paintOpportunityMs":22.5,"resourceMs":2.399999998509884}
+  ],
+  "prefetchResourceStartTimes": [245.5999999940395,113295.5,114162.5,115006.79999999702,115859.59999999404],
+  "longtasks": [],
+  "limits": "Single citation sequence, not a percentile. Double RAF is a paint opportunity, not a pixel paint trace. Child iframe export did not produce a download; only selected original DOM fields are saved here, backed by host HTTP/CLI logs. A CUA download wait timed out after the actual clicks had completed; no application timeout is inferred."
+}

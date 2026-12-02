@@ -1,0 +1,12 @@
+{
+  "schemaVersion": 1,
+  "openflowCommit": "9363f0b283e37d798bae75efbf59df1399b3e31c",
+  "factumcoreCommit": "624563ff36c291135f4df60ad2ec934cd9bcbea1",
+  "cliVersion": "0.26.14",
+  "fixture": "perf-10k-connected-v2",
+  "fixtureSha256": "782d85f20278233b76d2a7e42b407d769f589d26ece72a6d8048aff59632249e",
+  "root": "/srv/factumcore-z/share/acceptance/openflow-perf-ssh-20261201",
+  "windowsRoot": "Z:/acceptance/openflow-perf-ssh-20261201",
+  "python": "/srv/factumcore-z/python/bin/python",
+  "versionSelection": "Only isolated OpenFlow process prefixes this bin in SSH command environment; global installation untouched"
+}

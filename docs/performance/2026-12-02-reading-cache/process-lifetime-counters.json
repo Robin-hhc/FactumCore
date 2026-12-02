@@ -1,0 +1,62 @@
+{
+  "scope": "Actual exit counters. Lifetime volumes are distinct from 120s performance cohorts; recovery includes intentional local execution.",
+  "records": [
+    {
+      "tag": "reading-cache-final-baseline-v4",
+      "startedAtEpochMs": 1796170390760,
+      "endedAtEpochMs": 1796173186724,
+      "counters": {
+        "http": 3747,
+        "ssh": 21,
+        "mcp": 25,
+        "transfer": 0,
+        "pool": 21,
+        "smb-fs": 144,
+        "local-cli": 0,
+        "client": 21
+      },
+      "localCliStarts": 0,
+      "localCliZero": true,
+      "maxRecordsPerStream": 20000,
+      "note": "Counters are cumulative for this diagnostic host; distinguish application startup/environment actions from measured bound-library requests"
+    },
+    {
+      "tag": "reading-cache-final-candidate-v4",
+      "startedAtEpochMs": 1796170396335,
+      "endedAtEpochMs": 1796171544261,
+      "counters": {
+        "http": 6425,
+        "ssh": 84,
+        "mcp": 90,
+        "transfer": 0,
+        "pool": 84,
+        "smb-fs": 579,
+        "local-cli": 0,
+        "client": 84
+      },
+      "localCliStarts": 0,
+      "localCliZero": true,
+      "maxRecordsPerStream": 20000,
+      "note": "Counters are cumulative for this diagnostic host; distinguish application startup/environment actions from measured bound-library requests"
+    },
+    {
+      "tag": "reading-cache-final-recovery",
+      "startedAtEpochMs": 1796171544445,
+      "endedAtEpochMs": 1796173186794,
+      "counters": {
+        "http": 5339,
+        "ssh": 176,
+        "mcp": 189,
+        "transfer": 5,
+        "pool": 181,
+        "smb-fs": 724,
+        "local-cli": 11,
+        "client": 181
+      },
+      "localCliStarts": 11,
+      "localCliZero": false,
+      "maxRecordsPerStream": 20000,
+      "note": "Counters are cumulative for this diagnostic host; distinguish application startup/environment actions from measured bound-library requests"
+    }
+  ]
+}

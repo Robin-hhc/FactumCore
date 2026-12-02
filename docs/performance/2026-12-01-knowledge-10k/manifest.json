@@ -1,0 +1,373 @@
+{
+  "archive": "knowledge-10k-local-vs-ssh-20261201",
+  "openflowCommit": "9363f0b283e37d798bae75efbf59df1399b3e31c",
+  "factumcoreCommit": "624563ff36c291135f4df60ad2ec934cd9bcbea1",
+  "cliVersion": "0.26.14",
+  "fixture": "perf-10k-connected-v2",
+  "fixtureSha256": "782d85f20278233b76d2a7e42b407d769f589d26ece72a6d8048aff59632249e",
+  "sampling": "Three HTTP groups per topology; local UI three rounds, SSH UI one partial session plus citation sequence",
+  "publication": "Data and report only. No product implementation or new A/B experiment.",
+  "files": [
+    {
+      "file": "local/http.jsonl",
+      "source": "E:\\FactumCore-Test\\reports\\openflow-perf-10k-20261201\\http-baseline.jsonl",
+      "bytes": 18334,
+      "sha256": "0abd14477ade4accd85f5441b7025175f067599a20e738ec960eb2ba7e77787f",
+      "sourceSha256": "0abd14477ade4accd85f5441b7025175f067599a20e738ec960eb2ba7e77787f"
+    },
+    {
+      "file": "local/graph-metadata.jsonl",
+      "source": "E:\\FactumCore-Test\\reports\\openflow-perf-10k-20261201\\http-baseline.graph-metadata.jsonl",
+      "bytes": 537,
+      "sha256": "f2a7b394ec2e0cd13fee05391a020fa29932b01731ee16e133ca2de281569266",
+      "sourceSha256": "f2a7b394ec2e0cd13fee05391a020fa29932b01731ee16e133ca2de281569266"
+    },
+    {
+      "file": "local/http-summary.json",
+      "source": "E:\\FactumCore-Test\\reports\\openflow-perf-10k-20261201\\summary.json",
+      "bytes": 8228,
+      "sha256": "cce392ee25f77bf8024ca2197726a6182fafda4ad5989f345d354cfd8a1c1a8c",
+      "sourceSha256": "cce392ee25f77bf8024ca2197726a6182fafda4ad5989f345d354cfd8a1c1a8c"
+    },
+    {
+      "file": "local/ui-three-round-summary.json",
+      "source": "E:\\FactumCore-Test\\reports\\openflow-perf-10k-20261201\\ui-three-round-summary.json",
+      "bytes": 21582,
+      "sha256": "8eb7660975b13c9eab9deda34adeedc72844651685a23eb745cd1ae8b7425c06",
+      "sourceSha256": "8eb7660975b13c9eab9deda34adeedc72844651685a23eb745cd1ae8b7425c06"
+    },
+    {
+      "file": "local/overview-profile-summary.json",
+      "source": "E:\\FactumCore-Test\\reports\\openflow-perf-10k-20261201\\profile-summary.json",
+      "bytes": 3266,
+      "sha256": "50bf949d9324bf584966e2679a6a1469c4b570b9b0b71911844263232042aaae",
+      "sourceSha256": "50bf949d9324bf584966e2679a6a1469c4b570b9b0b71911844263232042aaae"
+    },
+    {
+      "file": "local/dependencies.json",
+      "source": "E:\\FactumCore-Test\\reports\\openflow-perf-10k-20261201\\dependencies.json",
+      "bytes": 907,
+      "sha256": "a5bca337baf64b6fc33f9dd95d13e8b8aa0d7bba32afde69d79cbb72990f4921",
+      "sourceSha256": "a5bca337baf64b6fc33f9dd95d13e8b8aa0d7bba32afde69d79cbb72990f4921"
+    },
+    {
+      "file": "local/ui-round1.json",
+      "source": "E:\\FactumCore-Test\\reports\\openflow-perf-10k-20261201\\ui\\round1.json",
+      "bytes": 207586,
+      "sha256": "a04928ef5fba9cbefa9ef88440ea5dbee08cf3d92ba0ead20735ef21f1964bc0",
+      "sourceSha256": "a04928ef5fba9cbefa9ef88440ea5dbee08cf3d92ba0ead20735ef21f1964bc0"
+    },
+    {
+      "file": "local/ui-round2.json",
+      "source": "E:\\FactumCore-Test\\reports\\openflow-perf-10k-20261201\\ui\\round2.json",
+      "bytes": 189403,
+      "sha256": "b42e659bb67bfc37ccce9f5fc4e23c7c93c8c08e4c69dbb8e71e415c39ecaaf2",
+      "sourceSha256": "b42e659bb67bfc37ccce9f5fc4e23c7c93c8c08e4c69dbb8e71e415c39ecaaf2"
+    },
+    {
+      "file": "local/ui-round3.json",
+      "source": "E:\\FactumCore-Test\\reports\\openflow-perf-10k-20261201\\ui3\\round3.json",
+      "bytes": 181826,
+      "sha256": "dbcf1105bf72c48a7728fac940bff325404ba8e05c234a9799bca16e83a6f5a0",
+      "sourceSha256": "dbcf1105bf72c48a7728fac940bff325404ba8e05c234a9799bca16e83a6f5a0"
+    },
+    {
+      "file": "local/chat-evidence.json",
+      "source": "E:\\FactumCore-Test\\reports\\openflow-perf-10k-20261201\\ui3\\chat-evidence.json",
+      "bytes": 1719,
+      "sha256": "890bee78de74af468e0d590cf54ebc42ff8a90daf5e5eb59638ba1068afd9568",
+      "sourceSha256": "890bee78de74af468e0d590cf54ebc42ff8a90daf5e5eb59638ba1068afd9568"
+    },
+    {
+      "file": "local/navigation-repro.json",
+      "source": "E:\\FactumCore-Test\\reports\\openflow-perf-10k-20261201\\ui3\\navigation-repro.json",
+      "bytes": 71900,
+      "sha256": "9bf566b5009ff98742e685c79049cc6e5fb4531e54a1d6319d228f464113e43c",
+      "sourceSha256": "9bf566b5009ff98742e685c79049cc6e5fb4531e54a1d6319d228f464113e43c"
+    },
+    {
+      "file": "local/ui-r12-cli.jsonl",
+      "source": "E:\\FactumCore-Test\\reports\\openflow-perf-10k-20261201\\ui\\perf-20261201-cli.jsonl",
+      "bytes": 18415,
+      "sha256": "f49ff8910e75e8ba302d34efe1bbfb047914b20fb0be3b4ba19b5467aa16b0db",
+      "sourceSha256": "f49ff8910e75e8ba302d34efe1bbfb047914b20fb0be3b4ba19b5467aa16b0db"
+    },
+    {
+      "file": "local/ui-r3-cli.jsonl",
+      "source": "E:\\FactumCore-Test\\reports\\openflow-perf-10k-20261201\\ui3\\perf-20261201-cli.jsonl",
+      "bytes": 11887,
+      "sha256": "d107e58f0fe137760f7d1ae0a3bfde08a2c2b7090190feaa14725d00524743dc",
+      "sourceSha256": "d107e58f0fe137760f7d1ae0a3bfde08a2c2b7090190feaa14725d00524743dc"
+    },
+    {
+      "file": "local/ui-r12-http-selected.jsonl",
+      "source": "E:\\FactumCore-Test\\reports\\openflow-perf-10k-20261201\\ui\\perf-20261201-http.jsonl",
+      "bytes": 33893,
+      "sha256": "48037dd5626a7bc371e49fe267f700957a08a0a7459d8c487cac55e5d2d05c59",
+      "sourceSha256": "90ea7802983592ad7e314ac52a2a480ffb39b10b11f2ee875209119902051c6d",
+      "transformation": "Exact original JSONL lines with path beginning /api/knowledge/; other app/static requests excluded"
+    },
+    {
+      "file": "local/ui-r3-http-selected.jsonl",
+      "source": "E:\\FactumCore-Test\\reports\\openflow-perf-10k-20261201\\ui3\\perf-20261201-http.jsonl",
+      "bytes": 34982,
+      "sha256": "361250551f195b56e12e49db5d7e862f7383fa6a0b3f41930ae64d85d11d7f9f",
+      "sourceSha256": "86d4e6a887a5514f6574909ee7ec3ecd980a830e54786d92bc038f5a196c57b6",
+      "transformation": "Exact original JSONL lines with path beginning /api/knowledge/; other app/static requests excluded"
+    },
+    {
+      "file": "ssh/http.jsonl",
+      "source": "E:\\FactumCore-Test\\reports\\openflow-perf-ssh-20261201\\http-baseline.jsonl",
+      "bytes": 18509,
+      "sha256": "b7b722f493386bce6988680a0ad9a87e43be28634c85f709a65fe76df8684655",
+      "sourceSha256": "b7b722f493386bce6988680a0ad9a87e43be28634c85f709a65fe76df8684655"
+    },
+    {
+      "file": "ssh/graph-metadata.jsonl",
+      "source": "E:\\FactumCore-Test\\reports\\openflow-perf-ssh-20261201\\http-baseline.graph-metadata.jsonl",
+      "bytes": 537,
+      "sha256": "006413d65e7ec1d7b535b2fbaf37cc0bc01f706660295a3d48be6094b2c80e43",
+      "sourceSha256": "006413d65e7ec1d7b535b2fbaf37cc0bc01f706660295a3d48be6094b2c80e43"
+    },
+    {
+      "file": "ssh/http-decomposition.json",
+      "source": "E:\\FactumCore-Test\\reports\\openflow-perf-ssh-20261201\\trace-analysis-final.json",
+      "bytes": 356160,
+      "sha256": "bcc3aa75ce19140b5bbf5cd36cef4e8fdd3baff6d0bfea0db9bf8c990ca7261f",
+      "sourceSha256": "bcc3aa75ce19140b5bbf5cd36cef4e8fdd3baff6d0bfea0db9bf8c990ca7261f"
+    },
+    {
+      "file": "ssh/initial-reindex.json",
+      "source": "E:\\FactumCore-Test\\reports\\openflow-perf-ssh-20261201\\remote-initial-reindex.json",
+      "bytes": 192,
+      "sha256": "a0f18e82506c158f8ceb56788d21df5804dec40e8318fab2e12765d7dabec3ad",
+      "sourceSha256": "a0f18e82506c158f8ceb56788d21df5804dec40e8318fab2e12765d7dabec3ad"
+    },
+    {
+      "file": "ssh/environment-check.txt",
+      "source": "E:\\FactumCore-Test\\reports\\openflow-perf-ssh-20261201\\remote-preparation.txt",
+      "bytes": 2378,
+      "sha256": "bf301d2214036ea64cdc46d7541099c05248e1e7f78dea4a251e343cb917e13c",
+      "sourceSha256": "bf301d2214036ea64cdc46d7541099c05248e1e7f78dea4a251e343cb917e13c"
+    },
+    {
+      "file": "ssh/versions.json",
+      "source": "E:\\FactumCore-Test\\reports\\openflow-perf-ssh-20261201\\remote-versions.json",
+      "bytes": 625,
+      "sha256": "2a983851e382b9565fa1c90119bf20ed66bbb30ca43d8f260f4f446125dc6d3c",
+      "sourceSha256": "2a983851e382b9565fa1c90119bf20ed66bbb30ca43d8f260f4f446125dc6d3c"
+    },
+    {
+      "file": "ssh/ui-page-session.json",
+      "source": "E:\\FactumCore-Test\\reports\\openflow-perf-ssh-20261201\\ui\\page-session.json",
+      "bytes": 176943,
+      "sha256": "86a4a49f1e27e0283c9250c03e8008218ab35bf0ef1cd30548769712124ac2eb",
+      "sourceSha256": "86a4a49f1e27e0283c9250c03e8008218ab35bf0ef1cd30548769712124ac2eb"
+    },
+    {
+      "file": "ssh/chat-evidence.json",
+      "source": "E:\\FactumCore-Test\\reports\\openflow-perf-ssh-20261201\\ui\\chat-evidence.json",
+      "bytes": 1681,
+      "sha256": "a9374d496130d672de00f62d1f8e90f3a652cc665f43152d39b81cee1f82274a",
+      "sourceSha256": "a9374d496130d672de00f62d1f8e90f3a652cc665f43152d39b81cee1f82274a"
+    },
+    {
+      "file": "ssh/api-trace/ssh.jsonl",
+      "source": "E:\\FactumCore-Test\\reports\\openflow-perf-ssh-20261201\\trace\\perf-ssh-20261201-ssh.jsonl",
+      "bytes": 31685,
+      "sha256": "d2f82a9a9614929132a2c0cb4b6085071e506e49c7b65b74d75d01126fb4a0d1",
+      "sourceSha256": "d2f82a9a9614929132a2c0cb4b6085071e506e49c7b65b74d75d01126fb4a0d1"
+    },
+    {
+      "file": "ssh/api-trace/mcp.jsonl",
+      "source": "E:\\FactumCore-Test\\reports\\openflow-perf-ssh-20261201\\trace\\perf-ssh-20261201-mcp.jsonl",
+      "bytes": 33616,
+      "sha256": "8fa494308c2f9cea070b6cfe4276c883dfa5a342513e785270d6602202dc38e7",
+      "sourceSha256": "8fa494308c2f9cea070b6cfe4276c883dfa5a342513e785270d6602202dc38e7"
+    },
+    {
+      "file": "ssh/api-trace/transfer.jsonl",
+      "source": "E:\\FactumCore-Test\\reports\\openflow-perf-ssh-20261201\\trace\\perf-ssh-20261201-transfer.jsonl",
+      "bytes": 3691,
+      "sha256": "06b2c838d4b1a213a94dd4a9ebd6287ee6ea85e75cdc5cc9d887951beba06276",
+      "sourceSha256": "06b2c838d4b1a213a94dd4a9ebd6287ee6ea85e75cdc5cc9d887951beba06276"
+    },
+    {
+      "file": "ssh/api-trace/smb-fs.jsonl",
+      "source": "E:\\FactumCore-Test\\reports\\openflow-perf-ssh-20261201\\trace\\perf-ssh-20261201-smb-fs.jsonl",
+      "bytes": 47105,
+      "sha256": "2904d9202a127e74a2601a61338f31a5e4b0ae67d281b1fc473343e4a8c951c7",
+      "sourceSha256": "2904d9202a127e74a2601a61338f31a5e4b0ae67d281b1fc473343e4a8c951c7"
+    },
+    {
+      "file": "ssh/api-trace/pool.jsonl",
+      "source": "E:\\FactumCore-Test\\reports\\openflow-perf-ssh-20261201\\trace\\perf-ssh-20261201-pool.jsonl",
+      "bytes": 30407,
+      "sha256": "0a432d9ddba097e51d4ba216f90dc93550f07031a155fc8281518543f64d27b6",
+      "sourceSha256": "0a432d9ddba097e51d4ba216f90dc93550f07031a155fc8281518543f64d27b6"
+    },
+    {
+      "file": "ssh/api-trace/client.jsonl",
+      "source": "E:\\FactumCore-Test\\reports\\openflow-perf-ssh-20261201\\trace\\perf-ssh-20261201-client.jsonl",
+      "bytes": 27470,
+      "sha256": "c4792e99953d3b9bcb6b678dad55186f5b352738800541e23483777c757fb30c",
+      "sourceSha256": "c4792e99953d3b9bcb6b678dad55186f5b352738800541e23483777c757fb30c"
+    },
+    {
+      "file": "ssh/api-trace/observer.json",
+      "source": "E:\\FactumCore-Test\\reports\\openflow-perf-ssh-20261201\\trace\\perf-ssh-20261201-observer.json",
+      "bytes": 633,
+      "sha256": "034e013dacbadcad7ab328a2ce2c5a8a3eb864fcd69632242d682b93d7e1e2cb",
+      "sourceSha256": "034e013dacbadcad7ab328a2ce2c5a8a3eb864fcd69632242d682b93d7e1e2cb"
+    },
+    {
+      "file": "ssh/api-trace/summary.json",
+      "source": "E:\\FactumCore-Test\\reports\\openflow-perf-ssh-20261201\\trace\\perf-ssh-20261201-summary.json",
+      "bytes": 1026,
+      "sha256": "cf8d8a5ecde7043ee0cd0a0225fc8903da0cf6ace37936efad7a246872b18a31",
+      "sourceSha256": "cf8d8a5ecde7043ee0cd0a0225fc8903da0cf6ace37936efad7a246872b18a31"
+    },
+    {
+      "file": "ssh/api-trace/http-selected.jsonl",
+      "source": "E:\\FactumCore-Test\\reports\\openflow-perf-ssh-20261201\\trace\\perf-ssh-20261201-http.jsonl",
+      "bytes": 18953,
+      "sha256": "db6a61b0f04dd4b3953a5cff0d7fe9ae7168129f73b28d25f0672e3d8101817f",
+      "sourceSha256": "7766edd5969a38159ab5bbb4daa0807db2de4411994bceb8efb5d553c982bffa",
+      "transformation": "Exact original JSONL lines with path beginning /api/knowledge/; other app/static requests excluded"
+    },
+    {
+      "file": "ssh/ui-trace/ssh.jsonl",
+      "source": "E:\\FactumCore-Test\\reports\\openflow-perf-ssh-20261201\\ui\\perf-ssh-20261201-ssh.jsonl",
+      "bytes": 14298,
+      "sha256": "e4f514e4ad67fee4712f4c1314e176dc9ac2b96ebab79da0c8879809a2a8cee1",
+      "sourceSha256": "e4f514e4ad67fee4712f4c1314e176dc9ac2b96ebab79da0c8879809a2a8cee1"
+    },
+    {
+      "file": "ssh/ui-trace/mcp.jsonl",
+      "source": "E:\\FactumCore-Test\\reports\\openflow-perf-ssh-20261201\\ui\\perf-ssh-20261201-mcp.jsonl",
+      "bytes": 15045,
+      "sha256": "f3cc774254b69beaa0cee12f71c42c3ba20466abe1f08d34c570850cbbc5f2bb",
+      "sourceSha256": "f3cc774254b69beaa0cee12f71c42c3ba20466abe1f08d34c570850cbbc5f2bb"
+    },
+    {
+      "file": "ssh/ui-trace/transfer.jsonl",
+      "source": "E:\\FactumCore-Test\\reports\\openflow-perf-ssh-20261201\\ui\\perf-ssh-20261201-transfer.jsonl",
+      "bytes": 1542,
+      "sha256": "7d0ac26a3bfa0707d4dde964a45619a439295b7a9c990908cb0a22dc8d4d8a85",
+      "sourceSha256": "7d0ac26a3bfa0707d4dde964a45619a439295b7a9c990908cb0a22dc8d4d8a85"
+    },
+    {
+      "file": "ssh/ui-trace/smb-fs.jsonl",
+      "source": "E:\\FactumCore-Test\\reports\\openflow-perf-ssh-20261201\\ui\\perf-ssh-20261201-smb-fs.jsonl",
+      "bytes": 24636,
+      "sha256": "8396397e266456b6e99482ba41bd435bc5c0245ac9ecf26e8dddd9366748e182",
+      "sourceSha256": "8396397e266456b6e99482ba41bd435bc5c0245ac9ecf26e8dddd9366748e182"
+    },
+    {
+      "file": "ssh/ui-trace/pool.jsonl",
+      "source": "E:\\FactumCore-Test\\reports\\openflow-perf-ssh-20261201\\ui\\perf-ssh-20261201-pool.jsonl",
+      "bytes": 13599,
+      "sha256": "5a96c3138f869418eda16c53529bf56ef6a307ed18ee0f8ac263fd55f8d969d9",
+      "sourceSha256": "5a96c3138f869418eda16c53529bf56ef6a307ed18ee0f8ac263fd55f8d969d9"
+    },
+    {
+      "file": "ssh/ui-trace/client.jsonl",
+      "source": "E:\\FactumCore-Test\\reports\\openflow-perf-ssh-20261201\\ui\\perf-ssh-20261201-client.jsonl",
+      "bytes": 12280,
+      "sha256": "3670c9176e495039414a717f1ffd7f4438c1b41567e9a5ee8a679ee8823ae6e5",
+      "sourceSha256": "3670c9176e495039414a717f1ffd7f4438c1b41567e9a5ee8a679ee8823ae6e5"
+    },
+    {
+      "file": "ssh/ui-trace/observer.json",
+      "source": "E:\\FactumCore-Test\\reports\\openflow-perf-ssh-20261201\\ui\\perf-ssh-20261201-observer.json",
+      "bytes": 633,
+      "sha256": "d547fb78302371fcfa0fced9b134cb8073e6fa3dcd7c4428cae6457e7ebe9309",
+      "sourceSha256": "d547fb78302371fcfa0fced9b134cb8073e6fa3dcd7c4428cae6457e7ebe9309"
+    },
+    {
+      "file": "ssh/ui-trace/summary.json",
+      "source": "E:\\FactumCore-Test\\reports\\openflow-perf-ssh-20261201\\ui\\perf-ssh-20261201-summary.json",
+      "bytes": 1027,
+      "sha256": "3c08d9f86ae4199175139b3069f897860c709f721b38567311cde03e97a4b569",
+      "sourceSha256": "3c08d9f86ae4199175139b3069f897860c709f721b38567311cde03e97a4b569"
+    },
+    {
+      "file": "ssh/ui-trace/http-selected.jsonl",
+      "source": "E:\\FactumCore-Test\\reports\\openflow-perf-ssh-20261201\\ui\\perf-ssh-20261201-http.jsonl",
+      "bytes": 23216,
+      "sha256": "119d84177b0c83dac0e55acb82da0a042f67929e2bb29fe6bf4cf30e5ce1bf29",
+      "sourceSha256": "870650c73beb205a35ef51f8fd81444f7376bfa47a94cf490dcd7d90a4349ca0",
+      "transformation": "Exact original JSONL lines with path beginning /api/knowledge/; other app/static requests excluded"
+    },
+    {
+      "file": "comparison.csv",
+      "source": "E:\\FactumCore\\.scratch\\openflow-perf-ssh-20261201\\comparison.csv",
+      "bytes": 3917,
+      "sha256": "c3866e53e1d640a10c39ad84bb49ff0ceb5c3080160b7119aa9fcf1df83b4691",
+      "sourceSha256": "c3866e53e1d640a10c39ad84bb49ff0ceb5c3080160b7119aa9fcf1df83b4691"
+    },
+    {
+      "file": "comparison-initialization.csv",
+      "source": "E:\\FactumCore\\.scratch\\openflow-perf-ssh-20261201\\comparison-initialization.csv",
+      "bytes": 613,
+      "sha256": "9f0f65af29a9b7c43d97c64dec5a87fa01e4cf6ea65f7e36e3db2aa186c6870e",
+      "sourceSha256": "9f0f65af29a9b7c43d97c64dec5a87fa01e4cf6ea65f7e36e3db2aa186c6870e"
+    },
+    {
+      "file": "comparison.json",
+      "source": "E:\\FactumCore\\.scratch\\openflow-perf-ssh-20261201\\comparison.json",
+      "bytes": 23431,
+      "sha256": "a89b187003020485d98386080cfb86adccadcc6ddbd8556c42eab101ec102f72",
+      "sourceSha256": "a89b187003020485d98386080cfb86adccadcc6ddbd8556c42eab101ec102f72"
+    },
+    {
+      "file": "comparison-audit.md",
+      "source": "E:\\FactumCore\\.scratch\\openflow-perf-ssh-20261201\\comparison-audit.md",
+      "bytes": 3706,
+      "sha256": "93ad69bf7a34841f27d297307e37dc5bf2a08f4512c1a0935c932f2dcc0c79a9",
+      "sourceSha256": "93ad69bf7a34841f27d297307e37dc5bf2a08f4512c1a0935c932f2dcc0c79a9"
+    },
+    {
+      "file": "methods/generate_fixture.py",
+      "source": "E:\\FactumCore\\.scratch\\openflow-perf-20261201\\generate_fixture.py",
+      "bytes": 8412,
+      "sha256": "4dc23254efebf2d4d7ff33ee8720711affd7376f90feec51b283a97d75ab3d10",
+      "sourceSha256": "4dc23254efebf2d4d7ff33ee8720711affd7376f90feec51b283a97d75ab3d10"
+    },
+    {
+      "file": "methods/generator-notes.md",
+      "source": "E:\\FactumCore\\.scratch\\openflow-perf-20261201\\generator-notes.md",
+      "bytes": 3034,
+      "sha256": "26db3258a0ea232c8ee9ed2c76592453a1fe85e7b0a106e98067cbe757dc6587",
+      "sourceSha256": "26db3258a0ea232c8ee9ed2c76592453a1fe85e7b0a106e98067cbe757dc6587"
+    },
+    {
+      "file": "methods/local-http-probe.cjs",
+      "source": "E:\\FactumCore\\.scratch\\openflow-perf-20261201\\http_probe.cjs",
+      "bytes": 13907,
+      "sha256": "2f313e8e92156132b87f31e9b88c37367957fe67e1a1d64e30c65b437dc399b4",
+      "sourceSha256": "2f313e8e92156132b87f31e9b88c37367957fe67e1a1d64e30c65b437dc399b4"
+    },
+    {
+      "file": "methods/ssh-http-probe.cjs",
+      "source": "E:\\FactumCore\\.scratch\\openflow-perf-ssh-20261201\\http_probe.cjs",
+      "bytes": 13977,
+      "sha256": "9c06d3b7741a64f82a8eec4e66dd143c64e4b2a3fc3d4ffdab26c52ecb8bb236",
+      "sourceSha256": "9c06d3b7741a64f82a8eec4e66dd143c64e4b2a3fc3d4ffdab26c52ecb8bb236"
+    },
+    {
+      "file": "methods/analyze-ssh-trace.original.py",
+      "source": "E:\\FactumCore\\.scratch\\openflow-perf-ssh-20261201\\analyze_trace.py",
+      "bytes": 18274,
+      "sha256": "66703d099289a5da57098b20728e5e6bbef412dfc26900b0c4d523607a1e095c",
+      "sourceSha256": "66703d099289a5da57098b20728e5e6bbef412dfc26900b0c4d523607a1e095c"
+    },
+    {
+      "file": "methods/ssh-tracing-notes.md",
+      "source": "E:\\FactumCore\\.scratch\\openflow-perf-ssh-20261201\\README-tracing.md",
+      "bytes": 3797,
+      "sha256": "e23cd4e6f6da67c5bd9aab3f2ff85c09e3a0864df3b6d72795b66e8b25996aad",
+      "sourceSha256": "e23cd4e6f6da67c5bd9aab3f2ff85c09e3a0864df3b6d72795b66e8b25996aad"
+    }
+  ]
+}

@@ -1,0 +1,146 @@
+{
+  "scope": "Final recovery process local-execution phases. Boundaries use ISO startedAt/finishedAt receipt fields, never the completion epoch embedded in a filename.",
+  "boundariesEpochMs": {
+    "localHelperStart": 1796172949068.0,
+    "localHelperEnd": 1796172954498.0,
+    "restoreStart": 1796173071593.0,
+    "restoreEnd": 1796173076078.0
+  },
+  "expectedCounts": {
+    "beforeLocalHelper": 0,
+    "duringLocalHelper": 5,
+    "afterLocalHelperBeforeRestore": 6,
+    "duringOrAfterRestore": 0
+  },
+  "localCliCompletionRecords": [
+    {
+      "epochMs": 1796172950752,
+      "httpId": 4909,
+      "verbs": [
+        "doctor"
+      ],
+      "startedAtEpochMs": 1796172949245.814,
+      "durationMs": 1494.5805999999866,
+      "exitCode": 0,
+      "signal": null
+    },
+    {
+      "epochMs": 1796172952493,
+      "httpId": 4909,
+      "verbs": [
+        "raw",
+        "list"
+      ],
+      "startedAtEpochMs": 1796172950741.0254,
+      "durationMs": 1739.9347000000998,
+      "exitCode": 0,
+      "signal": null
+    },
+    {
+      "epochMs": 1796172953263,
+      "httpId": 4909,
+      "verbs": [
+        "library",
+        "overview"
+      ],
+      "startedAtEpochMs": 1796172952481.569,
+      "durationMs": 769.4605000000447,
+      "exitCode": 0,
+      "signal": null
+    },
+    {
+      "epochMs": 1796172953715,
+      "httpId": 4920,
+      "verbs": [
+        "doctor"
+      ],
+      "startedAtEpochMs": 1796172953264.6672,
+      "durationMs": 438.3368999999948,
+      "exitCode": 0,
+      "signal": null
+    },
+    {
+      "epochMs": 1796172954495,
+      "httpId": 4922,
+      "verbs": [
+        "library",
+        "overview"
+      ],
+      "startedAtEpochMs": 1796172953705.7117,
+      "durationMs": 777.4683000000659,
+      "exitCode": 0,
+      "signal": null
+    },
+    {
+      "epochMs": 1796172974837,
+      "httpId": 4981,
+      "verbs": [
+        "library",
+        "overview"
+      ],
+      "startedAtEpochMs": 1796172973981.5315,
+      "durationMs": 844.2073999999557,
+      "exitCode": 0,
+      "signal": null
+    },
+    {
+      "epochMs": 1796172974849,
+      "httpId": 4980,
+      "verbs": [
+        "raw",
+        "list"
+      ],
+      "startedAtEpochMs": 1796172973977.7737,
+      "durationMs": 859.3242999999784,
+      "exitCode": 0,
+      "signal": null
+    },
+    {
+      "epochMs": 1796172974851,
+      "httpId": 4979,
+      "verbs": [
+        "raw",
+        "categories"
+      ],
+      "startedAtEpochMs": 1796172973966.5496,
+      "durationMs": 872.7837000000291,
+      "exitCode": 0,
+      "signal": null
+    },
+    {
+      "epochMs": 1796172976287,
+      "httpId": 4984,
+      "verbs": [
+        "library",
+        "cards"
+      ],
+      "startedAtEpochMs": 1796172974831.161,
+      "durationMs": 1444.2957000001334,
+      "exitCode": 0,
+      "signal": null
+    },
+    {
+      "epochMs": 1796172977086,
+      "httpId": 4991,
+      "verbs": [
+        "read"
+      ],
+      "startedAtEpochMs": 1796172976285.49,
+      "durationMs": 788.8925999999046,
+      "exitCode": 0,
+      "signal": null
+    },
+    {
+      "epochMs": 1796172996885,
+      "httpId": 5042,
+      "verbs": [
+        "read"
+      ],
+      "startedAtEpochMs": 1796172996077.2644,
+      "durationMs": 796.1766999999527,
+      "exitCode": 0,
+      "signal": null
+    }
+  ],
+  "sourceNotes": "The filename epoch is helper completion, not the switch start. Five CLI starts during helper are intentional local validation, not SSH fallback."
+}

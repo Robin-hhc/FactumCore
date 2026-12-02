@@ -1,0 +1,51 @@
+{
+  "stage": "initial_preparation_and_measurement_history",
+  "createdAt": "2026-12-01T17:12:00.958Z",
+  "baselineCommit": "53cabcdaaffec7ac916f433835df2df9a3da3fdf",
+  "factumcoreCommit": "624563ff36c291135f4df60ad2ec934cd9bcbea1",
+  "initialCandidateLaunchRef": "85a05611",
+  "initialCandidateExactMeasuredTreeRecorded": false,
+  "diagnosticBoundary": "Process-only PATH selection; production SSH MCP/SFTP and path checks unchanged",
+  "preparationSeparateFromProductLatency": true,
+  "initialUiExcluded": [
+    "Earlier baseline actions 1-11: direct A-to-B click first dismisses the old popover, so did not satisfy correct-B-body assertion.",
+    "Baseline tab15 actions12-26 were valid 5 rounds but occurred before a browser export interruption; same-time tab17 samples above are used for comparison.",
+    "Blob-download export stalled the browser tool; selected values were read directly from DOM-backed observer JSON instead. No download wait time is a product latency sample.",
+    "A script-text filter could not observe in-flight state; no timing or concurrency claim was derived from its timeout."
+  ],
+  "initialEarlyClickScope": {
+    "card": "perf-card-09991",
+    "clickAtMs": 348.7,
+    "readStartedAtMs": 2724.2,
+    "readEndedAtMs": 3304.0,
+    "domReadyMs": 2963.2,
+    "cardReads": 1,
+    "note": "Click occurred before the actual card request, proving shared initial work but not a click during an already-started card transfer."
+  },
+  "initialMcpToBrowserScope": {
+    "card": "perf-card-09996",
+    "firstMs": 2366.6,
+    "repeatMs": [
+      5.1,
+      5.0,
+      5.3,
+      5.1,
+      5.2
+    ],
+    "totalCardReadRequests": 1,
+    "note": "MCP read preceded the UI by other checks; not claimed as an immediate hot host-cache hit. First browser read is reported separately."
+  },
+  "initialMeasurementTimelineNote": "Parent-session observation: review fixes had completed before the initial candidate page loaded, during the tool interruption. Exact served asset bytes were not pinned beforehand; initial evidence is not final source acceptance.",
+  "unverifiedAtInitialCapture": [
+    "Latest real UI performance and safety acceptance is pending a separate final-host restart and measurements.",
+    "Browser 24-entry LRU and 4MiB reclamation are mechanism evidence unless separately exercised in a real page.",
+    "Initial API smoke does not cover the final SSH-health implementation."
+  ],
+  "laterToolingHistory": [
+    {
+      "source": "root session observation",
+      "phase": "final safety record compilation",
+      "event": "Default cp1252 Python output failed while writing Chinese and temporarily emptied the compiled safety-ui JSON. The root reconstructed it from recorded observations in UTF-8. This is an evidence-compilation/tooling incident, not a product defect."
+    }
+  ]
+}

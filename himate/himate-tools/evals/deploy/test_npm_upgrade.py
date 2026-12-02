@@ -5,6 +5,7 @@ import json
 import os
 from pathlib import Path
 import shutil
+import sqlite3
 import subprocess
 import sys
 
@@ -42,6 +43,7 @@ def test_npm_postinstall_preserves_managed_environment_and_logs(tmp_path):
     previous_runtime = installed / "runtime/obsolete.py"
     environment_config = installed / ".venv/pyvenv.cfg"
     install_log = installed / "logs/setup.log"
+    usage_state = installed / "state/usage.sqlite"
     previously_installed_model = installed / "tools/deploy/models/docling-cpu/saved-model"
     stale_wrapper = installed / "knowledge.sh"
     retired_deployment = installed / "distribution/source/deploy.py"
@@ -61,6 +63,11 @@ def test_npm_postinstall_preserves_managed_environment_and_logs(tmp_path):
         target.write_bytes(contents)
 
     marker = installed / ".install.json"
+    usage_state.parent.mkdir(parents=True)
+    with sqlite3.connect(usage_state) as usage:
+        usage.execute("CREATE TABLE preserved_usage(card_id TEXT PRIMARY KEY,reads INTEGER)")
+        usage.execute("INSERT INTO preserved_usage VALUES('kept-card',17)")
+    usage_before = usage_state.read_bytes()
     marker.write_text('{"package":"@himate/knowledge-cli","version":"0.22.5"}', encoding="utf-8")
     previous_manifest = {
         "schema_version": "1.1", "version": "0.22.5", "entrypoints": {
@@ -80,6 +87,7 @@ def test_npm_postinstall_preserves_managed_environment_and_logs(tmp_path):
     assert customized_wrapper.read_bytes() == customized
     assert environment_config.read_bytes() == b"previous virtual environment"
     assert install_log.read_bytes() == b"previous setup diagnostics"
+    assert usage_state.read_bytes() == usage_before
     assert previously_installed_model.read_bytes() == b"independently installed model"
     assert not (installed / "distribution/release").exists()
     assert (installed / "runtime/governance/framework.lock.yaml").is_file()

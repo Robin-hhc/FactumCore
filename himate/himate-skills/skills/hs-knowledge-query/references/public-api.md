@@ -37,6 +37,8 @@
 
 需要回查当前登记代码时，使用 `knowledge_source_resolve`，请求仅传该代码的实际 `source_id`（来自 `code_ref.code_id` 或对应 `sources` 项），例如 `{"source_id":"code-example"}`。CLI 对应 `knowledge source resolve --input FILE.json --json`。无版本参数时读取当前登记位置的内容，不需要 Git；返回 `hash` 为本次原字节指纹，`original_ref` 和可用的 `text_ref` 相对同一知识根，沿用同一执行端读取。本次材料不能再按其他工作区的 artifacts 目录定位。原件同样可按文档来源 ID 解析，章节、PDF 页和行号按实际卡片定位核对。
 
+宿主可在成功来源回执中提供 `execution: {mode, knowledgeRoot}`，表示本次操作实际执行端的知识根。`mode: ssh_mcp` 时将材料相对路径与该远端根组合，通过已有且获准的 SSH 文件读取工具读取；`mode: local` 才在本地读取。Windows 绑定盘符或 UNC 展示路径不代替远端根。未提供该字段的 CLI 等入口仍沿用已确认的知识根和执行端。来源解析成功后误走 Samba 读取被拒绝，应纠正为同一已授权 SSH 端读取；不能把此情况等同于 Knowledge MCP 的授权拒绝，也不能据此放宽权限。该规则同样适用于 `extract` 的阅读材料。
+
 只有明确比较历史时才传已有的 `hash`、`commit` 或 `snapshot_id`，分别保留当前与历史的身份和指纹。历史缺失或当前解析受阻时保留诊断，不拿 cwd 下的同名文件补作已确认版本。卡片指纹与某个本地文件不同，应先确认它们是否属于同一登记来源，再判断版本变化；只解释卡片已有内容而无需回源时不要求额外解析代码。
 
 ## 文档与图片回源

@@ -1,0 +1,383 @@
+{
+  "source": "E:\\FactumCore-Test\\reports\\openflow-perf-10k-20261201\\http-baseline.jsonl",
+  "environment": {
+    "kind": "environment",
+    "at": "2026-12-01T14:59:52.774Z",
+    "baseUrl": "http://127.0.0.1:58931",
+    "node": "v24.14.0",
+    "groups": 3,
+    "fixture": "perf-10k-connected-v2",
+    "fixtureSha256": "782d85f20278233b76d2a7e42b407d769f589d26ece72a6d8048aff59632249e",
+    "declaredCounts": {
+      "cards": 10000,
+      "documents": 1000,
+      "code": 10000
+    },
+    "boundary": "HTTP through real OpenFlow host; not browser click-to-paint, not model workflow, not filesystem cold cache",
+    "cacheCondition": "Existing host/browser state is preserved; first means first request in each group, not guaranteed cache miss"
+  },
+  "units": {
+    "duration": "milliseconds",
+    "headersMedianMs": "fetch resolves headers / TTFB; excludes body-read completion",
+    "bytesMedian": "response body bytes"
+  },
+  "boundary": "Three serial request groups, not browser click-to-paint, not independent cold starts. With n=3, max is reported instead of a tail-percentile claim.",
+  "measurementCount": 65,
+  "operations": [
+    {
+      "name": "binding-configuration",
+      "n": 1,
+      "medianMs": 28.572,
+      "maxMs": 28.572,
+      "headersMedianMs": 27.501,
+      "bytesMedian": 254,
+      "groups": [
+        0
+      ],
+      "failures": 0
+    },
+    {
+      "name": "initial-overview",
+      "n": 1,
+      "medianMs": 838.492,
+      "maxMs": 838.492,
+      "headersMedianMs": 838.246,
+      "bytesMedian": 1283,
+      "groups": [
+        0
+      ],
+      "failures": 0
+    },
+    {
+      "name": "overview",
+      "n": 3,
+      "medianMs": 806.937,
+      "maxMs": 817.696,
+      "headersMedianMs": 806.818,
+      "bytesMedian": 1283,
+      "groups": [
+        1,
+        2,
+        3
+      ],
+      "failures": 0
+    },
+    {
+      "name": "raw-list",
+      "n": 3,
+      "medianMs": 788,
+      "maxMs": 834.702,
+      "headersMedianMs": 787.888,
+      "bytesMedian": 236,
+      "groups": [
+        1,
+        2,
+        3
+      ],
+      "failures": 0
+    },
+    {
+      "name": "cards-page1",
+      "n": 3,
+      "medianMs": 803.804,
+      "maxMs": 810.539,
+      "headersMedianMs": 803.598,
+      "bytesMedian": 10716,
+      "groups": [
+        1,
+        2,
+        3
+      ],
+      "failures": 0
+    },
+    {
+      "name": "cards-common-query",
+      "n": 3,
+      "medianMs": 793.309,
+      "maxMs": 813.679,
+      "headersMedianMs": 793.051,
+      "bytesMedian": 10716,
+      "groups": [
+        1,
+        2,
+        3
+      ],
+      "failures": 0
+    },
+    {
+      "name": "cards-exact-query",
+      "n": 3,
+      "medianMs": 799.696,
+      "maxMs": 814.665,
+      "headersMedianMs": 798.908,
+      "bytesMedian": 391,
+      "groups": [
+        1,
+        2,
+        3
+      ],
+      "failures": 0
+    },
+    {
+      "name": "cards-empty-query",
+      "n": 3,
+      "medianMs": 807.707,
+      "maxMs": 815.219,
+      "headersMedianMs": 807.594,
+      "bytesMedian": 185,
+      "groups": [
+        1,
+        2,
+        3
+      ],
+      "failures": 0
+    },
+    {
+      "name": "cards-page2",
+      "n": 3,
+      "medianMs": 797.208,
+      "maxMs": 818.62,
+      "headersMedianMs": 796.956,
+      "bytesMedian": 10714,
+      "groups": [
+        1,
+        2,
+        3
+      ],
+      "failures": 0
+    },
+    {
+      "name": "graph-global",
+      "n": 3,
+      "medianMs": 859.959,
+      "maxMs": 884.652,
+      "headersMedianMs": 853.855,
+      "bytesMedian": 1057874,
+      "groups": [
+        1,
+        2,
+        3
+      ],
+      "failures": 0
+    },
+    {
+      "name": "graph-neighbors-card",
+      "n": 3,
+      "medianMs": 793.957,
+      "maxMs": 868.174,
+      "headersMedianMs": 793.749,
+      "bytesMedian": 1392,
+      "groups": [
+        1,
+        2,
+        3
+      ],
+      "failures": 0
+    },
+    {
+      "name": "graph-neighbors-document",
+      "n": 3,
+      "medianMs": 784.783,
+      "maxMs": 796.065,
+      "headersMedianMs": 784.616,
+      "bytesMedian": 3012,
+      "groups": [
+        1,
+        2,
+        3
+      ],
+      "failures": 0
+    },
+    {
+      "name": "graph-neighbors-code",
+      "n": 3,
+      "medianMs": 790.018,
+      "maxMs": 811.805,
+      "headersMedianMs": 789.903,
+      "bytesMedian": 603,
+      "groups": [
+        1,
+        2,
+        3
+      ],
+      "failures": 0
+    },
+    {
+      "name": "read-repeat-in-group",
+      "n": 3,
+      "medianMs": 1.769,
+      "maxMs": 2.134,
+      "headersMedianMs": 1.679,
+      "bytesMedian": 2435,
+      "groups": [
+        1,
+        2,
+        3
+      ],
+      "failures": 0
+    },
+    {
+      "name": "source-resolve-document",
+      "n": 3,
+      "medianMs": 1385.164,
+      "maxMs": 1428.909,
+      "headersMedianMs": 1384.868,
+      "bytesMedian": 470,
+      "groups": [
+        1,
+        2,
+        3
+      ],
+      "failures": 0
+    },
+    {
+      "name": "source-preview-document",
+      "n": 3,
+      "medianMs": 1429.909,
+      "maxMs": 1475.769,
+      "headersMedianMs": 1429.8,
+      "bytesMedian": 3586,
+      "groups": [
+        1,
+        2,
+        3
+      ],
+      "failures": 0
+    },
+    {
+      "name": "source-preview-code",
+      "n": 3,
+      "medianMs": 1416.569,
+      "maxMs": 1426.78,
+      "headersMedianMs": 1416.484,
+      "bytesMedian": 182,
+      "groups": [
+        1,
+        2,
+        3
+      ],
+      "failures": 0
+    },
+    {
+      "name": "raw-preview",
+      "n": 3,
+      "medianMs": 810.135,
+      "maxMs": 830.209,
+      "headersMedianMs": 810.024,
+      "bytesMedian": 3586,
+      "groups": [
+        1,
+        2,
+        3
+      ],
+      "failures": 0
+    },
+    {
+      "name": "published-search-exact",
+      "n": 3,
+      "medianMs": 805.856,
+      "maxMs": 849.035,
+      "headersMedianMs": 805.752,
+      "bytesMedian": 390,
+      "groups": [
+        1,
+        2,
+        3
+      ],
+      "failures": 0
+    },
+    {
+      "name": "published-search-common",
+      "n": 3,
+      "medianMs": 848.359,
+      "maxMs": 898.916,
+      "headersMedianMs": 848.219,
+      "bytesMedian": 4396,
+      "groups": [
+        1,
+        2,
+        3
+      ],
+      "failures": 0
+    },
+    {
+      "name": "refresh-unchanged",
+      "n": 3,
+      "medianMs": 2324.719,
+      "maxMs": 2453.046,
+      "headersMedianMs": 2324.551,
+      "bytesMedian": 1199,
+      "groups": [
+        1,
+        2,
+        3
+      ],
+      "failures": 0
+    },
+    {
+      "name": "read-after-refresh",
+      "n": 3,
+      "medianMs": 783.76,
+      "maxMs": 819.854,
+      "headersMedianMs": 783.647,
+      "bytesMedian": 2435,
+      "groups": [
+        1,
+        2,
+        3
+      ],
+      "failures": 0
+    }
+  ],
+  "readFirstInGroup": {
+    "warning": "Do not aggregate these groups: first-in-group does not mean cold. Earlier read-after-refresh can populate the host cache for the next group.",
+    "measurements": [
+      {
+        "name": "read-first-in-group",
+        "group": 1,
+        "n": 1,
+        "medianMs": 801.268,
+        "maxMs": 801.268,
+        "headersMedianMs": 801.023,
+        "bytesMedian": 2435,
+        "groups": [
+          1
+        ],
+        "failures": 0
+      },
+      {
+        "name": "read-first-in-group",
+        "group": 2,
+        "n": 1,
+        "medianMs": 1.838,
+        "maxMs": 1.838,
+        "headersMedianMs": 1.748,
+        "bytesMedian": 2435,
+        "groups": [
+          2
+        ],
+        "failures": 0
+      },
+      {
+        "name": "read-first-in-group",
+        "group": 3,
+        "n": 1,
+        "medianMs": 2.403,
+        "maxMs": 2.403,
+        "headersMedianMs": 2.252,
+        "bytesMedian": 2435,
+        "groups": [
+          3
+        ],
+        "failures": 0
+      }
+    ]
+  },
+  "complete": {
+    "kind": "complete",
+    "ok": true,
+    "groups": 3,
+    "failures": 0,
+    "revision": "dc246552328c4b6aa9bba43b7177a2d5"
+  }
+}

@@ -1,0 +1,55 @@
+{
+  "action": "reload-ssh",
+  "at": "2026-12-02T00:23:05.555Z",
+  "rows": [
+    {
+      "name": "saved-binding",
+      "route": "/api/knowledge/binding/configuration",
+      "method": "GET",
+      "status": 200,
+      "code": null,
+      "ms": 132.9047,
+      "noStore": true
+    },
+    {
+      "name": "before-reload",
+      "route": "/api/knowledge/read-context",
+      "method": "GET",
+      "status": 200,
+      "code": null,
+      "ms": 514.7239000000001,
+      "noStore": true
+    },
+    {
+      "name": "reload-owned-host-ssh",
+      "route": "/api/config/ssh-mcp",
+      "method": "POST",
+      "status": 200,
+      "code": null,
+      "ms": 1975.7403,
+      "noStore": false
+    },
+    {
+      "name": "after-reload",
+      "route": "/api/knowledge/read-context",
+      "method": "GET",
+      "status": 200,
+      "code": null,
+      "ms": 545.1974,
+      "noStore": true
+    }
+  ],
+  "result": {
+    "before": {
+      "binding_tag": "\"9607693c0684376c4105e235cd8d398fc1be6d966fd77dc38541530f0a48148c\"",
+      "cache_identity": "953dc506f526459ec6a85f7e6e3d265250e993abaa289ef81b93f49bfdfdde17",
+      "view_revision": "8a7ffe9952d140f4962ce01799d59d96"
+    },
+    "after": {
+      "binding_tag": "\"9607693c0684376c4105e235cd8d398fc1be6d966fd77dc38541530f0a48148c\"",
+      "cache_identity": "5e1bca46774ff415af272009b74fb390f9f40dce336cb182ac2e8feb3ce390fd",
+      "view_revision": "8a7ffe9952d140f4962ce01799d59d96"
+    }
+  },
+  "scope": "Latest 434663df host API SSH generation reload, four actual calls. Does not itself prove existing conversation-iframe recovery; that requires the separate page scenario."
+}

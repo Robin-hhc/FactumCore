@@ -1,0 +1,9 @@
+{
+  "at": "2026-12-02T00:04:41.480Z",
+  "transport": "SDK stdio client -> production knowledge-server -> same OpenFlow HTTP host -> SSH MCP",
+  "elapsedMs": 2181.2554999999998,
+  "cardId": "perf-card-09996",
+  "revision": "8a7ffe9952d140f4962ce01799d59d96",
+  "bodySha256": "2a2977d83f0308f7cba8fd9426c2f305530a16dc7df22c23c7c202f5a09ef685",
+  "passages": 4
+}

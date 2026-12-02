@@ -255,6 +255,46 @@ def test_panel_reads_published_cards_and_rejects_stale_revisions(knowledge):
     assert status == 2 and report["diagnostics"][0]["code"] == "PANEL_REVISION_MISMATCH"
 
 
+def test_read_commands_hide_internal_versions_and_preserve_graph_locators(knowledge):
+    (knowledge / "docs-raw/specs/original.md").write_text("# Design\n", encoding="utf-8")
+    config_path = knowledge / "config.yml"
+    config = yaml.safe_load(config_path.read_bytes())
+    config["modules"] = [{"path": "wifi"}]
+    config_path.write_text(yaml.safe_dump(config), encoding="utf-8")
+    code = knowledge.parents[1] / "main/wifi/wait.c"
+    code.parent.mkdir(parents=True)
+    code.write_text("int wait_reply(void) {\n    return 5;\n}\n", encoding="utf-8")
+    for kind, path, identity in (("raw", "docs-raw/specs/original.md", "doc-a"),
+                                 ("code", "main/wifi/wait.c", "code-a")):
+        status, report = invoke(knowledge, "source", "register", request={
+            "kind": kind, "path": path, "source_id": identity})
+        assert status == 0, report
+    reference = {"code_id": "code-a", "line_start": 1, "line_end": 3, "symbol": "wait_reply"}
+    header = {"id": "a", "doc_ref": [{"doc_id": "doc-a", "line_start": 1, "line_end": 1}],
+              "code_ref": [{**reference, "evidence_version": "legacy-opaque-baseline"}]}
+    target = knowledge / "knowledge/a.md"
+    target.write_bytes(("---\n" + yaml.safe_dump(header) + "---\n# Waiting\n\nWait for a reply.\n").encode())
+    original = target.read_bytes()
+    assert invoke(knowledge, "maintain", "reindex")[0] == 0
+    revision = _panel(knowledge, "overview")["view_revision"]
+
+    for command, pinned in ((("read",), False), (("read",), True),
+                            (("library", "read"), True), (("panel", "read"), True)):
+        request = {"card_id": "a", **({"view_revision": revision} if pinned else {})}
+        status, report = invoke(knowledge, *command, request=request)
+        assert status == 0 and report["phase"] == "read", report
+        detail = report["data"]
+        assert detail["metadata"]["code_ref"] == [reference]
+        assert detail["code_ref"] == [{**reference, **({"source_version": "current"} if pinned else {})}]
+        assert detail["body"] == "# Waiting\n\nWait for a reply.\n"
+        assert target.read_bytes() == original
+
+    graph = _panel(knowledge, "graph", {"scope": "global", "view_revision": revision})
+    assert {node["id"] for node in graph["nodes"]} == {"card/a", "document/doc-a", "code/code-a"}
+    assert {(edge["source"], edge["target"], edge["kind"]) for edge in graph["edges"]} == {
+        ("card/a", "document/doc-a", "doc_ref"), ("card/a", "code/code-a", "code_ref")}
+
+
 def test_cli_and_published_search_share_normalized_ranking_and_complete_tag_filters(knowledge):
     (knowledge / "docs-raw/specs/original.md").write_text("# Original\n", encoding="utf-8")
     status, report = invoke(knowledge, "source", "register",

@@ -1,0 +1,1 @@
+{"schema_version": "2.0", "record_kind": "result", "status": "ok", "phase": "reindexed", "data": {"cards": 10000, "terms": 1274629, "mode": "full", "updated_cards": 10000}, "diagnostics": []}

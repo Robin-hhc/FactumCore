@@ -10,6 +10,31 @@ printf '%s' '{"limit":20}' | python -B /absolute/tool/root/knowledge.py library 
 
 带 `--json` 的业务命令在成功和失败时都将单条 JSON 结果写入 stdout。命令启动后的纯文本错误写入 stderr。帮助和版本查询不需要知识根，可执行 `knowledge`、`knowledge --help`、`knowledge help library` 或 `knowledge library --help`。总帮助也接受 `-h`、`-help` 和 `help`。`knowledge --version` 显示工具包版本。
 
+## 本地使用统计
+
+CLI 在实际执行端自动统计成功的检索和读卡：`search`、`read`、`query` 及 `library/panel search/read` 沿用同一口径。每次成功检索计一次，成功返回零张卡另计一次无结果；失败、超时和参数错误不算无结果。统计不改变原业务响应，也不需要 Skill 增加操作。
+
+| 动作 | 请求 | 成功结果 |
+| --- | --- | --- |
+| `usage summary` | `{days?,limit?,include_card_counts?}` | `phase: "listed"`；只读本地统计 |
+| `usage sync` | `{days?,limit?,include_card_counts?,events:[event]}` | `phase: "synced"`；原子补记缓存读取/最终引用并返回统计及 `acknowledged_event_ids` |
+
+`days` 为 1、7、30，默认7，按北京时间自然日计算，包含今日；`limit` 为1至100，默认5；`include_card_counts` 为布尔值，默认false。统计结果 `data` 含：
+
+- `schema_version: "1.0"`、`state: "ready" | "not_recorded"`、`timezone: "+08:00"` 和包含端点的 `window: {start_date,end_date}`。
+- `totals: {searches,empty_searches,reads,citations}`，以及 `rankings: {reads,citations}`。每条卡为 `{card_id,title,reads,citations}`；榜单按对应次数倒序、同分按卡ID稳定排序，零次项不进入该榜。
+- `daily` 按日期升序覆盖完整窗口，每个 `+08:00` 自然日一项 `{date:"YYYY-MM-DD",searches,empty_searches,reads,citations}`，长度恰为 1、7 或 30。知识根未开始记录，或日期早于 `recorded_since` 转换到 `+08:00` 后的开始日时，四项为 `null`，表示未采集；开始日及之后无行补 `0`，但 `coverage.citations: "unobserved"` 时，引用列仍整列为 `null`，不能画成已确认的零线。每列有值项均为非负整数，过滤 `null` 后分别求和等于窗口 `totals` 的对应列；未观测引用的空和为 0，保留原总数契约，不代表已确认没有引用。已有 `coverage.incomplete` 仍标识已知采集缺口，不额外推断每天完整性。
+- 显式选择时返回完整窗口 `card_counts`，不截断为排行榜前几项。`sources` 提供 `{store_id,root_key,kind,revision,recorded_since}`，支持后续识别同一来源的累计快照。`recorded_since` 为该根真实操作和已接收补报事件的最早发生时间；后到的历史补报可将它前移。
+- `coverage.citations` 为 `unobserved`，直到实际接收到该知识根的引用补报后为 `observed`。这是该根曾观测到引用的全局标记，不随统计窗口变化，也不证明历史或逐日完整性；已观测引用即使在窗口外，窗口内的引用量仍可为 0。`coverage.incomplete` 标记已知采集缺口，不能把缺失统计解释成零使用。
+
+每个补报事件只接受 `{event_id,type,card_id,title?,occurred_at}`。`event_id` 为1至160个 ASCII 字母、数字或 `_.:-`；`type` 为 `cache_read` 或 `citation`；`card_id` 为非空且无控制字符的字符串，最长256；标题最长512。`occurred_at` 为 UTC Unix毫秒整数，日计数归入实际发生日。一次最多500项，整批参数及事件先验证，再在同一事务内去重和累加；同一知识根中相同ID和内容重传不增加计数，相同ID不同内容报 `USAGE_EVENT_CONFLICT` 并回滚整批。只有提交成功才返回 ACK；响应丢失可原样重试。
+
+宿主将实际缓存命中补为 `cache_read`，将完成回答的实际知识卡引用补为 `citation`；按消息和卡去重后使用稳定事件ID。真实执行的 CLI 读卡已自动记录，不再补一条缓存读取。宿主内部预取、人工预览等后台读操作使用 `--usage-origin background` 排除工具使用计数；实际 Agent 工具调用沿用默认 `tool`。这按操作性质区分，不按使用哪种 harness 排除。
+
+统计保存在执行账户的工具状态目录 `state/usage.sqlite`，与知识库的 `artifacts/knowledge.sqlite` 分开；源码启动使用该账户的 `~/.himate/knowledge/state/usage.sqlite`。Windows绑定Samba时，通过既有SSH链路在Linux执行并读写统计，不从Windows打开Samba上的统计库。统计未启用过时 `summary` 不创建目录或索引；存储不可用时显式报 `USAGE_UNAVAILABLE`，不返回伪零。自动计数写入失败仅向stderr给出 `USAGE_RECORD_FAILED`，不影响知识查询结果；可保存时会留下保守的缺口标记。
+
+`usage sync` 仅向当前本机或SSH执行端保存补充事件；两个命令均不连接汇总平台、不创建上传任务，不保存查询文本、回答正文或源码内容。
+
 ## 知识仓 Git 上库
 
 `knowledge repo status` 和 `knowledge repo commit` 操作 `--knowledge-root` 指定的独立 Git 仓根，接受 `--input <JSON文件或-> --json`。该根必须是实际 Git 仓根，不能借用父仓。固定以本地 `origin/master..HEAD` 计数；命令不拉取远端或切换分支。
@@ -81,7 +106,9 @@ OpenFlow 的绑定响应使用 `ETag` 标识所选知识库。浏览器后续以
 
 `/api/knowledge/operation` 只接受已列入宿主允许列表的操作及参数。发布卡片的路径深链由宿主先查出卡 ID，再调用 `library read`，并核对返回的卡 ID 和路径。CLI 的 `library read` 接收 `card_id` 和可选的 `view_revision`。
 
-`overview` 的文档和代码数量分别去重统计被正式卡引用的来源。类型项为 `{type,count}`，最近卡片为 `{id,title,type}`，按文件更新时间取至多 10 张。类型由目录映射，旧 draft 不进入面板，其他旧卡仍可浏览。卡片列表按 ID 排序，查询可按正文词项、卡片类型和单个标签过滤。标题、摘要和标签只显示列表所需的短值，完整内容可用 `read` 取得。
+普通 `read` 和发布视图的 `library read` 使用相同的阅读输出规则：顶层 `code_ref` 与 `metadata.code_ref` 不返回程序管理的 `evidence_version`。正文、来源 ID、行号、符号及历史快照定位等字段保持原有语义，无需增加治理或图谱模式参数。原始卡片及内部治理读取保留完整指纹，用于代码变化判断、核验和发布；阅读结果不作为完整卡头回写。过滤在返回时执行，已有发布索引无需为此重建；宿主升级后应清除旧读卡响应缓存或重启。
+
+`overview` 的文档和代码数量分别去重统计被正式卡引用的来源。类型项为 `{type,count}`，最近卡片为 `{id,title,type,updated_at}`，按已发布输入的文件修改时间纳秒值倒序、同值按 ID 排序，取至多 10 张。`updated_at` 来自 `panel_card_inputs.mtime_ns`，返回 UTC ISO8601，截断到秒，例如 `2026-12-01T23:59:59Z`；含义是知识卡文件修改时间，不是内容审核或入库发布时间。前端以“文件更新日期”标注，按 `Asia/Shanghai` 显示日期。同索引版本的旧 overview JSON 缺少该字段时，读取会从现有已发布输入元数据补齐，不逐卡打开文件、不写索引、不触发重建、不改变 `view_revision`。类型由目录映射，旧 draft 不进入面板，其他旧卡仍可浏览。卡片列表按 ID 排序，查询可按正文词项、卡片类型和单个标签过滤。标题、摘要和标签只显示列表所需的短值，完整内容可用 `read` 取得。
 
 `library search` 与普通 `query/search` 采用相同的归一化词项和标题、标签、正文权重（8、5、1）。查询经 NFKC 和 casefold，忽略大小写及多余分隔空白，同一卡须命中全部词组；同一词项在同一卡的同一字段只计一次，仅切换大小写不影响分数、排序和截断。`library cards.tag`、`library search.tags` 和普通搜索的 `tags` 都将比较双方经 NFKC、首尾去空白和 casefold 后按完整值比较；多个标签为 AND。展示值保持原样，标签内部空白和标点仍参与比较。
 

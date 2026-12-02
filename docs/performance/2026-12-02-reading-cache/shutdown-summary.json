@@ -1,0 +1,24 @@
+{
+  "at": "2026-12-02T00:59:47.0512825Z",
+  "normalShutdown": true,
+  "forceKillAttempted": false,
+  "targets": [
+    {
+      "side": "baseline",
+      "tag": "reading-cache-final-baseline-v4"
+    },
+    {
+      "side": "candidate",
+      "tag": "reading-cache-final-recovery"
+    }
+  ],
+  "ownedProcessesBeforeCount": 14,
+  "ownedProcessNameCounts": {
+    "node.exe": 8,
+    "conhost.exe": 6
+  },
+  "remainingOwnedProcessesCount": 0,
+  "unrelatedDemoPort": 58931,
+  "demoTouched": false,
+  "preserved": "All state, fixtures, worktrees and reports"
+}

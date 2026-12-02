@@ -1,0 +1,48 @@
+{
+  "node": "v24.14.0",
+  "lockSha256": "ecce54d053bec9d8b5f4f75ae216374041a4802944d04e67bce001b9a10fe9d1",
+  "packages": [
+    {
+      "name": "express",
+      "actual": "4.22.1",
+      "locked": "4.22.1",
+      "match": true
+    },
+    {
+      "name": "sqlite3",
+      "actual": "5.1.7",
+      "locked": "5.1.7",
+      "match": true
+    },
+    {
+      "name": "ws",
+      "actual": "8.18.3",
+      "locked": "8.18.3",
+      "match": true
+    },
+    {
+      "name": "cors",
+      "actual": "2.8.6",
+      "locked": "2.8.6",
+      "match": true
+    },
+    {
+      "name": "force-graph",
+      "actual": "1.52.0",
+      "locked": "1.52.0",
+      "match": true
+    },
+    {
+      "name": "marked",
+      "actual": "18.0.3",
+      "locked": "18.0.3",
+      "match": true
+    },
+    {
+      "name": "@highlightjs/cdn-assets",
+      "actual": "11.11.1",
+      "locked": "11.11.1",
+      "match": true
+    }
+  ]
+}

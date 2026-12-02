@@ -1,0 +1,723 @@
+{
+  "runs": [
+    {
+      "stage": "initial_mechanism",
+      "scope": "Mechanism/unit/integration suite only; not real page or real SSH acceptance",
+      "source": "jest-final.json",
+      "sourceSha256": "02ccc34b97e690e649d322a619fb07835416a23df064ac13d6fe485a71b820dd",
+      "success": true,
+      "totals": {
+        "suites": 22,
+        "passed": 598,
+        "failed": 0,
+        "skipped": 4
+      },
+      "suites": [
+        {
+          "id": "public/js/__tests__/knowledge-workspace.test.js",
+          "assertions": {
+            "passed": 165
+          },
+          "skippedNames": []
+        },
+        {
+          "id": "src/master/__tests__/knowledge-routes.test.js",
+          "assertions": {
+            "passed": 73
+          },
+          "skippedNames": []
+        },
+        {
+          "id": "public/js/__tests__/knowledge-citation-prefetch.test.js",
+          "assertions": {
+            "passed": 10
+          },
+          "skippedNames": []
+        },
+        {
+          "id": "src/mcp/__tests__/knowledge-server.test.js",
+          "assertions": {
+            "passed": 25
+          },
+          "skippedNames": []
+        },
+        {
+          "id": "public/js/__tests__/conversation-pane-presentation.test.js",
+          "assertions": {
+            "passed": 10
+          },
+          "skippedNames": []
+        },
+        {
+          "id": "public/js/__tests__/knowledge-capture.test.js",
+          "assertions": {
+            "passed": 17
+          },
+          "skippedNames": []
+        },
+        {
+          "id": "public/js/__tests__/knowledge-environment.test.js",
+          "assertions": {
+            "passed": 16
+          },
+          "skippedNames": []
+        },
+        {
+          "id": "public/js/__tests__/conversation-panes.test.js",
+          "assertions": {
+            "passed": 61
+          },
+          "skippedNames": []
+        },
+        {
+          "id": "public/js/__tests__/knowledge-workspace-shared-reading.test.js",
+          "assertions": {
+            "passed": 4
+          },
+          "skippedNames": []
+        },
+        {
+          "id": "public/js/__tests__/knowledge-guide.test.js",
+          "assertions": {
+            "passed": 8
+          },
+          "skippedNames": []
+        },
+        {
+          "id": "src/services/__tests__/knowledge-workflow-operations.test.js",
+          "assertions": {
+            "passed": 76
+          },
+          "skippedNames": []
+        },
+        {
+          "id": "public/js/__tests__/host-adaptation-load-sequence.test.js",
+          "assertions": {
+            "passed": 6
+          },
+          "skippedNames": []
+        },
+        {
+          "id": "src/services/__tests__/knowledge-read-context.test.js",
+          "assertions": {
+            "passed": 19
+          },
+          "skippedNames": []
+        },
+        {
+          "id": "public/js/__tests__/conversation-pane-prewarm-independent.test.js",
+          "assertions": {
+            "passed": 13
+          },
+          "skippedNames": []
+        },
+        {
+          "id": "src/services/__tests__/knowledge-binding-cache.test.js",
+          "assertions": {
+            "passed": 16
+          },
+          "skippedNames": []
+        },
+        {
+          "id": "public/js/__tests__/knowledge-preview.test.js",
+          "assertions": {
+            "passed": 12
+          },
+          "skippedNames": []
+        },
+        {
+          "id": "src/services/__tests__/knowledge-cli-termination.test.js",
+          "assertions": {
+            "passed": 2
+          },
+          "skippedNames": []
+        },
+        {
+          "id": "public/js/__tests__/knowledge-graph.test.js",
+          "assertions": {
+            "passed": 14
+          },
+          "skippedNames": []
+        },
+        {
+          "id": "public/js/__tests__/conversation-pane-reuse-independent.test.js",
+          "assertions": {
+            "passed": 6
+          },
+          "skippedNames": []
+        },
+        {
+          "id": "public/js/__tests__/knowledge-read-cache.test.js",
+          "assertions": {
+            "passed": 16
+          },
+          "skippedNames": []
+        },
+        {
+          "id": "public/js/__tests__/knowledge-reading-state.test.js",
+          "assertions": {
+            "passed": 24
+          },
+          "skippedNames": []
+        },
+        {
+          "id": "src/services/__tests__/knowledge-ssh.test.js",
+          "assertions": {
+            "passed": 5,
+            "pending": 4
+          },
+          "skippedNames": [
+            "knowledge commands through the SSH development shell returns the binding doctor result without stdin",
+            "knowledge commands through the SSH development shell preserves quotes and Unicode in inline JSON and returns the CLI exit code",
+            "knowledge commands through the SSH development shell probes a published SQLite index through the shell and rejects an aliased index",
+            "knowledge commands through the SSH development shell transfers large JSON input and results as files"
+          ]
+        }
+      ]
+    },
+    {
+      "stage": "latest_mechanism",
+      "scope": "Mechanism/unit/integration suite only; not real page or real SSH acceptance",
+      "source": "jest-latest.json",
+      "sourceSha256": "b3d2a456662ffcd76a8c17465cac00835a1fb4252811c86b530b9d466fda9609",
+      "success": true,
+      "totals": {
+        "suites": 27,
+        "passed": 653,
+        "failed": 0,
+        "skipped": 4
+      },
+      "suites": [
+        {
+          "id": "src/master/__tests__/ssh-mcp-routes.test.js",
+          "assertions": {
+            "passed": 20
+          },
+          "skippedNames": []
+        },
+        {
+          "id": "src/services/__tests__/ssh-mcp-service.test.js",
+          "assertions": {
+            "passed": 11
+          },
+          "skippedNames": []
+        },
+        {
+          "id": "src/services/__tests__/ssh-mcp-health.test.js",
+          "assertions": {
+            "passed": 20
+          },
+          "skippedNames": []
+        },
+        {
+          "id": "src/master/__tests__/ssh-mcp-lifecycle.integration.test.js",
+          "assertions": {
+            "passed": 1
+          },
+          "skippedNames": []
+        },
+        {
+          "id": "public/js/__tests__/app-shell-native-structure.test.js",
+          "assertions": {
+            "passed": 3
+          },
+          "skippedNames": []
+        },
+        {
+          "id": "public/js/__tests__/knowledge-workspace.test.js",
+          "assertions": {
+            "passed": 165
+          },
+          "skippedNames": []
+        },
+        {
+          "id": "src/master/__tests__/knowledge-routes.test.js",
+          "assertions": {
+            "passed": 73
+          },
+          "skippedNames": []
+        },
+        {
+          "id": "public/js/__tests__/knowledge-citation-prefetch.test.js",
+          "assertions": {
+            "passed": 10
+          },
+          "skippedNames": []
+        },
+        {
+          "id": "src/mcp/__tests__/knowledge-server.test.js",
+          "assertions": {
+            "passed": 25
+          },
+          "skippedNames": []
+        },
+        {
+          "id": "public/js/__tests__/conversation-pane-presentation.test.js",
+          "assertions": {
+            "passed": 10
+          },
+          "skippedNames": []
+        },
+        {
+          "id": "public/js/__tests__/knowledge-environment.test.js",
+          "assertions": {
+            "passed": 16
+          },
+          "skippedNames": []
+        },
+        {
+          "id": "public/js/__tests__/conversation-panes.test.js",
+          "assertions": {
+            "passed": 61
+          },
+          "skippedNames": []
+        },
+        {
+          "id": "public/js/__tests__/knowledge-capture.test.js",
+          "assertions": {
+            "passed": 17
+          },
+          "skippedNames": []
+        },
+        {
+          "id": "public/js/__tests__/knowledge-workspace-shared-reading.test.js",
+          "assertions": {
+            "passed": 4
+          },
+          "skippedNames": []
+        },
+        {
+          "id": "public/js/__tests__/knowledge-guide.test.js",
+          "assertions": {
+            "passed": 8
+          },
+          "skippedNames": []
+        },
+        {
+          "id": "src/services/__tests__/knowledge-workflow-operations.test.js",
+          "assertions": {
+            "passed": 76
+          },
+          "skippedNames": []
+        },
+        {
+          "id": "public/js/__tests__/host-adaptation-load-sequence.test.js",
+          "assertions": {
+            "passed": 6
+          },
+          "skippedNames": []
+        },
+        {
+          "id": "src/services/__tests__/knowledge-read-context.test.js",
+          "assertions": {
+            "passed": 19
+          },
+          "skippedNames": []
+        },
+        {
+          "id": "public/js/__tests__/conversation-pane-prewarm-independent.test.js",
+          "assertions": {
+            "passed": 13
+          },
+          "skippedNames": []
+        },
+        {
+          "id": "src/services/__tests__/knowledge-binding-cache.test.js",
+          "assertions": {
+            "passed": 16
+          },
+          "skippedNames": []
+        },
+        {
+          "id": "public/js/__tests__/knowledge-preview.test.js",
+          "assertions": {
+            "passed": 12
+          },
+          "skippedNames": []
+        },
+        {
+          "id": "src/services/__tests__/knowledge-cli-termination.test.js",
+          "assertions": {
+            "passed": 2
+          },
+          "skippedNames": []
+        },
+        {
+          "id": "public/js/__tests__/knowledge-graph.test.js",
+          "assertions": {
+            "passed": 14
+          },
+          "skippedNames": []
+        },
+        {
+          "id": "public/js/__tests__/conversation-pane-reuse-independent.test.js",
+          "assertions": {
+            "passed": 6
+          },
+          "skippedNames": []
+        },
+        {
+          "id": "public/js/__tests__/knowledge-reading-state.test.js",
+          "assertions": {
+            "passed": 24
+          },
+          "skippedNames": []
+        },
+        {
+          "id": "src/services/__tests__/knowledge-ssh.test.js",
+          "assertions": {
+            "passed": 5,
+            "pending": 4
+          },
+          "skippedNames": [
+            "knowledge commands through the SSH development shell returns the binding doctor result without stdin",
+            "knowledge commands through the SSH development shell preserves quotes and Unicode in inline JSON and returns the CLI exit code",
+            "knowledge commands through the SSH development shell probes a published SQLite index through the shell and rejects an aliased index",
+            "knowledge commands through the SSH development shell transfers large JSON input and results as files"
+          ]
+        },
+        {
+          "id": "public/js/__tests__/knowledge-read-cache.test.js",
+          "assertions": {
+            "passed": 16
+          },
+          "skippedNames": []
+        }
+      ]
+    },
+    {
+      "stage": "final_recovery_mechanism",
+      "scope": "Final frontend identity-recovery delta only: six affected suites. Overlaps the earlier runs; do not add counts or describe as a second full 653-test run.",
+      "source": "openflow-reading-external-ssh-20261202.json",
+      "sourceSha256": "304cb2a1fc2a333a9610a59029fb2afa0e772e1d3b2904967af66243ad44e03e",
+      "candidateCommit": "e4fbf6dbdd6d3ae40d2e165ac5c35c4a49f33d65",
+      "success": true,
+      "totals": {
+        "suites": 6,
+        "passed": 284,
+        "failed": 0,
+        "skipped": 0
+      },
+      "suites": [
+        {
+          "id": "public/js/__tests__/knowledge-workspace.test.js",
+          "assertions": {
+            "passed": 165
+          },
+          "skippedNames": []
+        },
+        {
+          "id": "public/js/__tests__/knowledge-citation-prefetch.test.js",
+          "assertions": {
+            "passed": 10
+          },
+          "skippedNames": []
+        },
+        {
+          "id": "public/js/__tests__/knowledge-workspace-shared-reading.test.js",
+          "assertions": {
+            "passed": 8
+          },
+          "skippedNames": []
+        },
+        {
+          "id": "public/js/__tests__/conversation-panes.test.js",
+          "assertions": {
+            "passed": 61
+          },
+          "skippedNames": []
+        },
+        {
+          "id": "public/js/__tests__/knowledge-reading-state.test.js",
+          "assertions": {
+            "passed": 24
+          },
+          "skippedNames": []
+        },
+        {
+          "id": "public/js/__tests__/knowledge-read-cache.test.js",
+          "assertions": {
+            "passed": 16
+          },
+          "skippedNames": []
+        }
+      ]
+    },
+    {
+      "stage": "final_binding_recovery_mechanism",
+      "scope": "Final new-binding citation recovery delta: six affected suites, overlapping prior 284/653 runs; never sum counts or call it another full test run.",
+      "source": "openflow-reading-binding-sync-20261202.json",
+      "sourceSha256": "82b273c2f1c6bff06d332b2562f365d254c53d58fc956989bf5cf6510cf8cb41",
+      "candidateCommit": "068ee75e9de94ae57bc54080cacca8cbbdb62702",
+      "success": true,
+      "totals": {
+        "suites": 6,
+        "passed": 287,
+        "failed": 0,
+        "skipped": 0
+      },
+      "suites": [
+        {
+          "id": "public/js/__tests__/knowledge-workspace.test.js",
+          "assertions": {
+            "passed": 165
+          },
+          "skippedNames": []
+        },
+        {
+          "id": "public/js/__tests__/knowledge-citation-prefetch.test.js",
+          "assertions": {
+            "passed": 10
+          },
+          "skippedNames": []
+        },
+        {
+          "id": "public/js/__tests__/knowledge-workspace-shared-reading.test.js",
+          "assertions": {
+            "passed": 11
+          },
+          "skippedNames": []
+        },
+        {
+          "id": "public/js/__tests__/conversation-panes.test.js",
+          "assertions": {
+            "passed": 61
+          },
+          "skippedNames": []
+        },
+        {
+          "id": "public/js/__tests__/knowledge-reading-state.test.js",
+          "assertions": {
+            "passed": 24
+          },
+          "skippedNames": []
+        },
+        {
+          "id": "public/js/__tests__/knowledge-read-cache.test.js",
+          "assertions": {
+            "passed": 16
+          },
+          "skippedNames": []
+        }
+      ]
+    },
+    {
+      "stage": "final_release_affected_mechanism",
+      "scope": "Final 068 release affected-group rerun: 27 suites only, overlapping prior runs. Not the whole repository test suite; do not sum counts.",
+      "source": "jest-release.json",
+      "sourceSha256": "9402f5a164f985d1f82b17e8a16d8edb7e86dffd3ca5e96ac22e6c221c46a074",
+      "candidateCommit": "068ee75e9de94ae57bc54080cacca8cbbdb62702",
+      "success": true,
+      "totals": {
+        "suites": 27,
+        "passed": 660,
+        "failed": 0,
+        "skipped": 4
+      },
+      "suites": [
+        {
+          "id": "public/js/__tests__/knowledge-workspace.test.js",
+          "assertions": {
+            "passed": 165
+          },
+          "skippedNames": []
+        },
+        {
+          "id": "src/master/__tests__/knowledge-routes.test.js",
+          "assertions": {
+            "passed": 73
+          },
+          "skippedNames": []
+        },
+        {
+          "id": "public/js/__tests__/conversation-pane-presentation.test.js",
+          "assertions": {
+            "passed": 10
+          },
+          "skippedNames": []
+        },
+        {
+          "id": "src/mcp/__tests__/knowledge-server.test.js",
+          "assertions": {
+            "passed": 25
+          },
+          "skippedNames": []
+        },
+        {
+          "id": "public/js/__tests__/knowledge-citation-prefetch.test.js",
+          "assertions": {
+            "passed": 10
+          },
+          "skippedNames": []
+        },
+        {
+          "id": "public/js/__tests__/knowledge-workspace-shared-reading.test.js",
+          "assertions": {
+            "passed": 11
+          },
+          "skippedNames": []
+        },
+        {
+          "id": "public/js/__tests__/knowledge-capture.test.js",
+          "assertions": {
+            "passed": 17
+          },
+          "skippedNames": []
+        },
+        {
+          "id": "src/master/__tests__/ssh-mcp-lifecycle.integration.test.js",
+          "assertions": {
+            "passed": 1
+          },
+          "skippedNames": []
+        },
+        {
+          "id": "public/js/__tests__/knowledge-environment.test.js",
+          "assertions": {
+            "passed": 16
+          },
+          "skippedNames": []
+        },
+        {
+          "id": "public/js/__tests__/conversation-panes.test.js",
+          "assertions": {
+            "passed": 61
+          },
+          "skippedNames": []
+        },
+        {
+          "id": "public/js/__tests__/knowledge-guide.test.js",
+          "assertions": {
+            "passed": 8
+          },
+          "skippedNames": []
+        },
+        {
+          "id": "src/master/__tests__/ssh-mcp-routes.test.js",
+          "assertions": {
+            "passed": 20
+          },
+          "skippedNames": []
+        },
+        {
+          "id": "src/services/__tests__/knowledge-workflow-operations.test.js",
+          "assertions": {
+            "passed": 76
+          },
+          "skippedNames": []
+        },
+        {
+          "id": "public/js/__tests__/app-shell-native-structure.test.js",
+          "assertions": {
+            "passed": 3
+          },
+          "skippedNames": []
+        },
+        {
+          "id": "src/services/__tests__/ssh-mcp-service.test.js",
+          "assertions": {
+            "passed": 11
+          },
+          "skippedNames": []
+        },
+        {
+          "id": "src/services/__tests__/knowledge-read-context.test.js",
+          "assertions": {
+            "passed": 19
+          },
+          "skippedNames": []
+        },
+        {
+          "id": "public/js/__tests__/host-adaptation-load-sequence.test.js",
+          "assertions": {
+            "passed": 6
+          },
+          "skippedNames": []
+        },
+        {
+          "id": "public/js/__tests__/conversation-pane-prewarm-independent.test.js",
+          "assertions": {
+            "passed": 13
+          },
+          "skippedNames": []
+        },
+        {
+          "id": "src/services/__tests__/knowledge-binding-cache.test.js",
+          "assertions": {
+            "passed": 16
+          },
+          "skippedNames": []
+        },
+        {
+          "id": "src/services/__tests__/ssh-mcp-health.test.js",
+          "assertions": {
+            "passed": 20
+          },
+          "skippedNames": []
+        },
+        {
+          "id": "src/services/__tests__/knowledge-cli-termination.test.js",
+          "assertions": {
+            "passed": 2
+          },
+          "skippedNames": []
+        },
+        {
+          "id": "public/js/__tests__/knowledge-graph.test.js",
+          "assertions": {
+            "passed": 14
+          },
+          "skippedNames": []
+        },
+        {
+          "id": "public/js/__tests__/knowledge-preview.test.js",
+          "assertions": {
+            "passed": 12
+          },
+          "skippedNames": []
+        },
+        {
+          "id": "public/js/__tests__/conversation-pane-reuse-independent.test.js",
+          "assertions": {
+            "passed": 6
+          },
+          "skippedNames": []
+        },
+        {
+          "id": "public/js/__tests__/knowledge-reading-state.test.js",
+          "assertions": {
+            "passed": 24
+          },
+          "skippedNames": []
+        },
+        {
+          "id": "src/services/__tests__/knowledge-ssh.test.js",
+          "assertions": {
+            "passed": 5,
+            "pending": 4
+          },
+          "skippedNames": [
+            "knowledge commands through the SSH development shell returns the binding doctor result without stdin",
+            "knowledge commands through the SSH development shell preserves quotes and Unicode in inline JSON and returns the CLI exit code",
+            "knowledge commands through the SSH development shell probes a published SQLite index through the shell and rejects an aliased index",
+            "knowledge commands through the SSH development shell transfers large JSON input and results as files"
+          ]
+        },
+        {
+          "id": "public/js/__tests__/knowledge-read-cache.test.js",
+          "assertions": {
+            "passed": 16
+          },
+          "skippedNames": []
+        }
+      ]
+    }
+  ],
+  "latestCodeRefs": {
+    "base": "8ce62c6f243c7d2109980443b99cdf68cc1a152e",
+    "candidate": "434663dfbea500a536c4ee3bd263f186357ee985"
+  },
+  "limits": "The four skipped SSH development-shell tests remain skipped. No suite total substitutes for real-host/UI acceptance.",
+  "finalRecoveryCommit": "e4fbf6dbdd6d3ae40d2e165ac5c35c4a49f33d65",
+  "finalBindingRecoveryCommit": "068ee75e9de94ae57bc54080cacca8cbbdb62702"
+}

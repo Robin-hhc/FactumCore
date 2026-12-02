@@ -1,0 +1,403 @@
+{
+  "fixture": "reading-cache-safety-v1",
+  "scope": "Initial frozen small safety corpora; only logical IDs, digests, counts and payload size; no source/config contents or paths",
+  "preparationMilliseconds": 8929.9349,
+  "libraries": [
+    {
+      "id": "a",
+      "revision": "5e284a3d0b51433c8ccd75db4525eaf8",
+      "counts": {
+        "cards": 33,
+        "documents": 4,
+        "code": 32
+      },
+      "contentSha256": "6ec930c8f5b473286a3cb4564a70486f9a9a3b9fd9e16dbffd072b45d2da1173",
+      "shortCardIds": [
+        "perf-card-00001",
+        "perf-card-00002",
+        "perf-card-00003",
+        "perf-card-00004",
+        "perf-card-00005",
+        "perf-card-00006",
+        "perf-card-00007",
+        "perf-card-00008",
+        "perf-card-00009",
+        "perf-card-00010",
+        "perf-card-00011",
+        "perf-card-00012",
+        "perf-card-00013",
+        "perf-card-00014",
+        "perf-card-00015",
+        "perf-card-00016",
+        "perf-card-00017",
+        "perf-card-00018",
+        "perf-card-00019",
+        "perf-card-00020",
+        "perf-card-00021",
+        "perf-card-00022",
+        "perf-card-00023",
+        "perf-card-00024",
+        "perf-card-00025",
+        "perf-card-00026",
+        "perf-card-00027",
+        "perf-card-00028",
+        "perf-card-00029",
+        "perf-card-00030",
+        "perf-card-00031",
+        "perf-card-00032"
+      ],
+      "longCardId": "perf-card-long",
+      "longCardBytes": 300181,
+      "cards": [
+        {
+          "id": "perf-card-00026",
+          "sha256": "7e4835e7d924664b4e0da4d0857fed8950ba0366f181b56bbf88ee92799589c9"
+        },
+        {
+          "id": "perf-card-00005",
+          "sha256": "388e1db44c32a7ff599551fdab8b1403f6d08a524b24adc87b287773eff0f60c"
+        },
+        {
+          "id": "perf-card-00012",
+          "sha256": "1994d51c1eeb0ec7314c0c2155964855a61a84214120075532b159d6a00dce52"
+        },
+        {
+          "id": "perf-card-00019",
+          "sha256": "d585b68398660fcc8ec3b05b31069482d7f70cd0a4b2f169816984afe1d4630a"
+        },
+        {
+          "id": "perf-card-00022",
+          "sha256": "70bb4ea7670501fa323b765ed6b124ee2109e9b369caf52fe63cf3402434c049"
+        },
+        {
+          "id": "perf-card-00029",
+          "sha256": "c1764bca967b3fa4176f5486d59601ea78da78990f488318ceb708befb3d6f3f"
+        },
+        {
+          "id": "perf-card-00001",
+          "sha256": "515dd4ec199c2b272bb186ecf63b3153e9a114a430777682f16f20e5ceb6dfdf"
+        },
+        {
+          "id": "perf-card-00008",
+          "sha256": "d32a863f0cb4faca5b4c5ac69f0da5f3bacec796150950d678602bc0cd1b4d8d"
+        },
+        {
+          "id": "perf-card-long",
+          "sha256": "c7d87e986273dac83c88b77618cfa6850747380c4b802f21852194652bdcf9dc"
+        },
+        {
+          "id": "perf-card-00015",
+          "sha256": "4541f4c66599e27ade3ca6c6377877608d2af4bc7203ac1792605eccf8bfc427"
+        },
+        {
+          "id": "perf-card-00023",
+          "sha256": "4feaefafb0071ba4087f54413e07834c82396cc8f287673e326a265438131e60"
+        },
+        {
+          "id": "perf-card-00030",
+          "sha256": "35d7352af26942ecd0ce305dbcc82e172f831aba8dc4242a1b5e492b4d5c4e47"
+        },
+        {
+          "id": "perf-card-00002",
+          "sha256": "da35b26aa75666937a8a947f307f35f4c69c3f357c71b65bf089a229cecbafd7"
+        },
+        {
+          "id": "perf-card-00009",
+          "sha256": "7345b7d1333c80091ccdcd03991f432d99c8b9f404ddbe507ac9c43c20fe1787"
+        },
+        {
+          "id": "perf-card-00016",
+          "sha256": "1749931190799edd9a0ef0e61a8ede7ac0d2d9f1fbf65df36d7143dd6fc8fef5"
+        },
+        {
+          "id": "perf-card-00031",
+          "sha256": "0b9a4e4b63e7346383f8f5c39dbba892ed6d74aa74527f0688d20c64941f94fe"
+        },
+        {
+          "id": "perf-card-00024",
+          "sha256": "8aed11074c0208960034dd68148393040c0f94fe42446f1822960cb35db7b613"
+        },
+        {
+          "id": "perf-card-00003",
+          "sha256": "ad402e55e87e79ab14e666d93f228212032dc086c043e288a0ae92ae19a486f5"
+        },
+        {
+          "id": "perf-card-00010",
+          "sha256": "fd0917b2aa93193337a10a9212f7d663b15821415c328ef0ed4dcb6adc9839d4"
+        },
+        {
+          "id": "perf-card-00017",
+          "sha256": "113c252369a7415a3622108d2608c6e7f9c73ecf2cde15addfbd2b61d8d2475f"
+        },
+        {
+          "id": "perf-card-00021",
+          "sha256": "22bdeb45b1c0e872e0d434eea183fe1c672c3702612698d5c78ef34fa3225a45"
+        },
+        {
+          "id": "perf-card-00028",
+          "sha256": "4c82e2fa0fb085a40e075b9c26b9160e5d384563edc125cb6bfda2b96de606ad"
+        },
+        {
+          "id": "perf-card-00007",
+          "sha256": "b7abc9521c3596389c5a065836bb68e98f3c10c52dddb12e23f02d2b73651af8"
+        },
+        {
+          "id": "perf-card-00014",
+          "sha256": "a1f5e71b88a26d0670bdcc67df73e522c5be557fb80ac9a4333a67b444ab879b"
+        },
+        {
+          "id": "perf-card-00032",
+          "sha256": "575120579479c152899064606964c4b854f29d9cc13023cf9b64366a3d80e1fc"
+        },
+        {
+          "id": "perf-card-00025",
+          "sha256": "cc61cb72d1b49a2b8389a00a78e52bb9914166edb6360ed3fc6c447a134db710"
+        },
+        {
+          "id": "perf-card-00004",
+          "sha256": "3e564a62d35ac5fcb7b4fd5e7e9757c9caf2de2bd1f26989319eb79092885286"
+        },
+        {
+          "id": "perf-card-00011",
+          "sha256": "ab810905e0bded89667279ec18d5a91a369f2aeec5b21aea8beea0ef0c6f1575"
+        },
+        {
+          "id": "perf-card-00018",
+          "sha256": "301a317c4c9b6978578be376c9b746b9eb054d89257a8d617b54eab2161a60a9"
+        },
+        {
+          "id": "perf-card-00027",
+          "sha256": "83c014a69389dcea685c2c0bd787993579e6e3526b70e49b0b4d17074af24ce4"
+        },
+        {
+          "id": "perf-card-00006",
+          "sha256": "1d04b95c6fb000bc359703296cabca4b4d25dbe63b6563a472b2fb8accd75785"
+        },
+        {
+          "id": "perf-card-00013",
+          "sha256": "bdee45beff4fa83eeb5326d3e8eefccdf7ff57feff92ee1d9830b785b3c14425"
+        },
+        {
+          "id": "perf-card-00020",
+          "sha256": "ba812f845e6a1934e0adcdd4906c598b96ffd84e10fa8bf82980518990d78b00"
+        }
+      ],
+      "documents": [
+        {
+          "id": "perf-doc-0004",
+          "sha256": "5734c13a7cb11d28390945b8a4557b0ed008734d7723f7cc7a5ef8a6bbd0bf58"
+        },
+        {
+          "id": "perf-doc-0003",
+          "sha256": "f889504c8f8522345335ad993c85264feb1061b93967f4eb1b25aebfeeca53eb"
+        },
+        {
+          "id": "perf-doc-0001",
+          "sha256": "32cef60778a087831dffa090a76521316067aef8e8ee99158654c1f000e98a62"
+        },
+        {
+          "id": "perf-doc-0002",
+          "sha256": "f964c8d83b7eb9a4d12af1a0967a346c45d9c8a4171325bc7bc5b32e572fa915"
+        }
+      ]
+    },
+    {
+      "id": "b",
+      "revision": "2ebee93e4e3844c3a6591d2b7b420c74",
+      "counts": {
+        "cards": 33,
+        "documents": 4,
+        "code": 32
+      },
+      "contentSha256": "73a88ed502691e53a1483849fbedb0bfaf442bceb5e4dd218b0c32b8fc016935",
+      "shortCardIds": [
+        "perf-card-00001",
+        "perf-card-00002",
+        "perf-card-00003",
+        "perf-card-00004",
+        "perf-card-00005",
+        "perf-card-00006",
+        "perf-card-00007",
+        "perf-card-00008",
+        "perf-card-00009",
+        "perf-card-00010",
+        "perf-card-00011",
+        "perf-card-00012",
+        "perf-card-00013",
+        "perf-card-00014",
+        "perf-card-00015",
+        "perf-card-00016",
+        "perf-card-00017",
+        "perf-card-00018",
+        "perf-card-00019",
+        "perf-card-00020",
+        "perf-card-00021",
+        "perf-card-00022",
+        "perf-card-00023",
+        "perf-card-00024",
+        "perf-card-00025",
+        "perf-card-00026",
+        "perf-card-00027",
+        "perf-card-00028",
+        "perf-card-00029",
+        "perf-card-00030",
+        "perf-card-00031",
+        "perf-card-00032"
+      ],
+      "longCardId": "perf-card-long",
+      "longCardBytes": 300181,
+      "cards": [
+        {
+          "id": "perf-card-00026",
+          "sha256": "7e4835e7d924664b4e0da4d0857fed8950ba0366f181b56bbf88ee92799589c9"
+        },
+        {
+          "id": "perf-card-00005",
+          "sha256": "388e1db44c32a7ff599551fdab8b1403f6d08a524b24adc87b287773eff0f60c"
+        },
+        {
+          "id": "perf-card-00012",
+          "sha256": "1994d51c1eeb0ec7314c0c2155964855a61a84214120075532b159d6a00dce52"
+        },
+        {
+          "id": "perf-card-00019",
+          "sha256": "d585b68398660fcc8ec3b05b31069482d7f70cd0a4b2f169816984afe1d4630a"
+        },
+        {
+          "id": "perf-card-00022",
+          "sha256": "70bb4ea7670501fa323b765ed6b124ee2109e9b369caf52fe63cf3402434c049"
+        },
+        {
+          "id": "perf-card-00029",
+          "sha256": "c1764bca967b3fa4176f5486d59601ea78da78990f488318ceb708befb3d6f3f"
+        },
+        {
+          "id": "perf-card-00001",
+          "sha256": "afe195c7a8fe93464d41fae28d4f68a441ba55a43f21734986eefe53a75def54"
+        },
+        {
+          "id": "perf-card-00008",
+          "sha256": "d32a863f0cb4faca5b4c5ac69f0da5f3bacec796150950d678602bc0cd1b4d8d"
+        },
+        {
+          "id": "perf-card-long",
+          "sha256": "c351f241e61a21e973c3b8575d696b3f55bba8311c0f65e18deb08c4dc119198"
+        },
+        {
+          "id": "perf-card-00015",
+          "sha256": "4541f4c66599e27ade3ca6c6377877608d2af4bc7203ac1792605eccf8bfc427"
+        },
+        {
+          "id": "perf-card-00023",
+          "sha256": "4feaefafb0071ba4087f54413e07834c82396cc8f287673e326a265438131e60"
+        },
+        {
+          "id": "perf-card-00030",
+          "sha256": "35d7352af26942ecd0ce305dbcc82e172f831aba8dc4242a1b5e492b4d5c4e47"
+        },
+        {
+          "id": "perf-card-00002",
+          "sha256": "da35b26aa75666937a8a947f307f35f4c69c3f357c71b65bf089a229cecbafd7"
+        },
+        {
+          "id": "perf-card-00009",
+          "sha256": "7345b7d1333c80091ccdcd03991f432d99c8b9f404ddbe507ac9c43c20fe1787"
+        },
+        {
+          "id": "perf-card-00016",
+          "sha256": "1749931190799edd9a0ef0e61a8ede7ac0d2d9f1fbf65df36d7143dd6fc8fef5"
+        },
+        {
+          "id": "perf-card-00031",
+          "sha256": "0b9a4e4b63e7346383f8f5c39dbba892ed6d74aa74527f0688d20c64941f94fe"
+        },
+        {
+          "id": "perf-card-00024",
+          "sha256": "8aed11074c0208960034dd68148393040c0f94fe42446f1822960cb35db7b613"
+        },
+        {
+          "id": "perf-card-00003",
+          "sha256": "ad402e55e87e79ab14e666d93f228212032dc086c043e288a0ae92ae19a486f5"
+        },
+        {
+          "id": "perf-card-00010",
+          "sha256": "fd0917b2aa93193337a10a9212f7d663b15821415c328ef0ed4dcb6adc9839d4"
+        },
+        {
+          "id": "perf-card-00017",
+          "sha256": "113c252369a7415a3622108d2608c6e7f9c73ecf2cde15addfbd2b61d8d2475f"
+        },
+        {
+          "id": "perf-card-00021",
+          "sha256": "22bdeb45b1c0e872e0d434eea183fe1c672c3702612698d5c78ef34fa3225a45"
+        },
+        {
+          "id": "perf-card-00028",
+          "sha256": "4c82e2fa0fb085a40e075b9c26b9160e5d384563edc125cb6bfda2b96de606ad"
+        },
+        {
+          "id": "perf-card-00007",
+          "sha256": "b7abc9521c3596389c5a065836bb68e98f3c10c52dddb12e23f02d2b73651af8"
+        },
+        {
+          "id": "perf-card-00014",
+          "sha256": "a1f5e71b88a26d0670bdcc67df73e522c5be557fb80ac9a4333a67b444ab879b"
+        },
+        {
+          "id": "perf-card-00032",
+          "sha256": "575120579479c152899064606964c4b854f29d9cc13023cf9b64366a3d80e1fc"
+        },
+        {
+          "id": "perf-card-00025",
+          "sha256": "cc61cb72d1b49a2b8389a00a78e52bb9914166edb6360ed3fc6c447a134db710"
+        },
+        {
+          "id": "perf-card-00004",
+          "sha256": "3e564a62d35ac5fcb7b4fd5e7e9757c9caf2de2bd1f26989319eb79092885286"
+        },
+        {
+          "id": "perf-card-00011",
+          "sha256": "ab810905e0bded89667279ec18d5a91a369f2aeec5b21aea8beea0ef0c6f1575"
+        },
+        {
+          "id": "perf-card-00018",
+          "sha256": "301a317c4c9b6978578be376c9b746b9eb054d89257a8d617b54eab2161a60a9"
+        },
+        {
+          "id": "perf-card-00027",
+          "sha256": "83c014a69389dcea685c2c0bd787993579e6e3526b70e49b0b4d17074af24ce4"
+        },
+        {
+          "id": "perf-card-00006",
+          "sha256": "1d04b95c6fb000bc359703296cabca4b4d25dbe63b6563a472b2fb8accd75785"
+        },
+        {
+          "id": "perf-card-00013",
+          "sha256": "bdee45beff4fa83eeb5326d3e8eefccdf7ff57feff92ee1d9830b785b3c14425"
+        },
+        {
+          "id": "perf-card-00020",
+          "sha256": "ba812f845e6a1934e0adcdd4906c598b96ffd84e10fa8bf82980518990d78b00"
+        }
+      ],
+      "documents": [
+        {
+          "id": "perf-doc-0004",
+          "sha256": "5734c13a7cb11d28390945b8a4557b0ed008734d7723f7cc7a5ef8a6bbd0bf58"
+        },
+        {
+          "id": "perf-doc-0003",
+          "sha256": "f889504c8f8522345335ad993c85264feb1061b93967f4eb1b25aebfeeca53eb"
+        },
+        {
+          "id": "perf-doc-0001",
+          "sha256": "32cef60778a087831dffa090a76521316067aef8e8ee99158654c1f000e98a62"
+        },
+        {
+          "id": "perf-doc-0002",
+          "sha256": "f964c8d83b7eb9a4d12af1a0967a346c45d9c8a4171325bc7bc5b32e572fa915"
+        }
+      ]
+    }
+  ]
+}

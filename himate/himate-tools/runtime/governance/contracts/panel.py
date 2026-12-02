@@ -3,6 +3,7 @@
 import base64
 from collections import defaultdict
 from contextlib import ExitStack, closing, contextmanager
+from datetime import datetime, timezone
 import json
 from pathlib import PurePosixPath
 import posixpath
@@ -292,16 +293,25 @@ def _write_terms(db, card, weights):
     """, (weights["title"], weights["tags"], weights["body"], identity))
 
 
+def _recent_cards(db):
+    recent = []
+    for row in db.execute("""
+        SELECT c.id,c.title,c.type,i.mtime_ns FROM panel_card_inputs i JOIN panel_cards c ON i.id=c.id
+        WHERE i.visible=1 ORDER BY i.mtime_ns DESC,i.id LIMIT 10
+    """):
+        card = dict(row)
+        seconds = card.pop("mtime_ns") // 1_000_000_000
+        card["updated_at"] = datetime.fromtimestamp(seconds, timezone.utc).isoformat().replace("+00:00", "Z")
+        recent.append(card)
+    return recent
+
+
 def _publish_overview(db):
     types = [dict(row) for row in db.execute("SELECT type,COUNT(*) AS count FROM panel_cards GROUP BY type ORDER BY type")]
     sources = dict(db.execute("SELECT kind,COUNT(*) FROM panel_graph_nodes WHERE kind!='card' GROUP BY kind"))
-    recent = [dict(row) for row in db.execute("""
-        SELECT c.id,c.title,c.type FROM panel_card_inputs i JOIN panel_cards c ON i.id=c.id
-        WHERE i.visible=1 ORDER BY i.mtime_ns DESC,i.id LIMIT 10
-    """)]
     overview = {"view_revision": uuid4().hex, "card_count": sum(item["count"] for item in types),
                 "document_count": sources.get("document", 0), "code_count": sources.get("code", 0),
-                "types": types, "recent_cards": recent}
+                "types": types, "recent_cards": _recent_cards(db)}
     db.execute("DELETE FROM panel_state")
     db.execute("INSERT INTO panel_state VALUES(?,?)", (VERSION, json.dumps(overview, ensure_ascii=False)))
 
@@ -675,6 +685,8 @@ def run(root, action, request):
     with _published(root, request.get("view_revision")) as (db, overview):
         if action == "overview":
             _check(request, ("view_revision",))
+            if any("updated_at" not in card for card in overview["recent_cards"]):
+                overview = {**overview, "recent_cards": _recent_cards(db)}
             return overview, "listed"
         revision = overview["view_revision"]
         if action == "cards":

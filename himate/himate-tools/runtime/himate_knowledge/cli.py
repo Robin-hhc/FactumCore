@@ -27,7 +27,7 @@ RAW_ACTIONS = {
 INGEST_ALIASES = {"review": "check", "apply": "commit", "status": "status"}
 COMMAND_GROUPS = (
     ("Set up the execution environment", ("doctor", "setup", "install-command")),
-    ("Find and read knowledge", ("search", "read", "library")),
+    ("Find and read knowledge", ("search", "read", "library", "usage")),
     ("Manage raw materials and evidence", ("raw", "source")),
     ("Publish knowledge", ("ingest", "repo")),
     ("Maintain the knowledge base", ("maintain", "patrol")),
@@ -48,6 +48,10 @@ COMMAND_HELP = {
     "query": ("[TEXT | search TEXT | read CARD_ID]", "Search the knowledge base or read a card."),
     "search": ("[TEXT]", "Search knowledge cards by text and optional tags."),
     "read": ("[CARD_ID]", "Read a full knowledge card."),
+    "usage": ("{summary,sync}", "Read or supplement account-local knowledge usage counts.\n\n"
+              "JSON accepts days (1, 7 or 30), limit (1..100) and include_card_counts.\n"
+              "sync also accepts up to 500 cache_read/citation events with stable IDs.\n"
+              "Usage data is stored locally and is never uploaded by this command."),
     "patrol": ("{sync,plan,reindex,complete}", "Plan and track knowledge maintenance."),
     "maintain": ("[{audit,lint,reindex,prepare,check,commit}]", "Maintain the knowledge base.\n\n"
                  "  audit    Audit source references. This is the default.\n"
@@ -122,6 +126,7 @@ def parser(version):
     result.add_argument("--add-path", action="store_true")
     result.add_argument("--include-deprecated", action="store_true", default=None)
     result.add_argument("--full", action="store_true", default=None, help="rebuild the index from scratch with reindex")
+    result.add_argument("--usage-origin", choices=("tool", "background"), default="tool", help=argparse.SUPPRESS)
     return result
 
 
@@ -249,6 +254,12 @@ def execute(args, root, tool_root, manifest_digest):
     words = list(args.arguments)
     action = args.action or (words.pop(0) if words and args.command not in {"search", "read", "query"} else None)
     command = args.command
+    if command == "usage":
+        if words or action not in {"summary", "sync"}:
+            raise CommandError("INVALID_ACTION", "Use usage summary or sync")
+        from . import usage
+        run = usage.summary if action == "summary" else usage.sync
+        return envelope("ok", "listed" if action == "summary" else "synced", run(root, tool_root, request)), 0
     if command == "repo":
         if words:
             raise CommandError("INVALID_ARGUMENT", "Repository parameters belong in --input")
@@ -333,6 +344,19 @@ def execute(args, root, tool_root, manifest_digest):
         raise CommandError("INVALID_COMMAND", command)
     code = 1 if phase == "failed" or command in {"ingest", "maintain"} and phase == "blocked" else 0
     diagnostics = data.pop("diagnostics", None) if command == "ingest" and action == "scan" and phase == "blocked" else None
+    if not code and args.usage_origin == "tool" and (
+            command in {"query", "search", "read"} or command in {"library", "panel"} and action in {"search", "read"}):
+        operation = {"searched": "search", "read": "read"}.get(phase)
+        if operation:
+            try:
+                from . import usage
+                usage.record(root, tool_root, operation, data)
+            except Exception:
+                try:
+                    usage.mark_incomplete(root, tool_root)
+                except Exception:
+                    pass
+                print("USAGE_RECORD_FAILED: Local usage could not be saved; the knowledge result is unchanged.", file=sys.stderr)
     return envelope("failed" if code else "ok", phase, data, diagnostics), code
 
 

@@ -81,6 +81,8 @@ OpenFlow 的绑定响应使用 `ETag` 标识所选知识库。浏览器后续以
 
 `/api/knowledge/operation` 只接受已列入宿主允许列表的操作及参数。发布卡片的路径深链由宿主先查出卡 ID，再调用 `library read`，并核对返回的卡 ID 和路径。CLI 的 `library read` 接收 `card_id` 和可选的 `view_revision`。
 
+普通 `read` 和发布视图的 `library read` 使用相同的阅读输出规则：顶层 `code_ref` 与 `metadata.code_ref` 不返回程序管理的 `evidence_version`。正文、来源 ID、行号、符号及历史快照定位等字段保持原有语义，无需增加治理或图谱模式参数。原始卡片及内部治理读取保留完整指纹，用于代码变化判断、核验和发布；阅读结果不作为完整卡头回写。过滤在返回时执行，已有发布索引无需为此重建；宿主升级后应清除旧读卡响应缓存或重启。
+
 `overview` 的文档和代码数量分别去重统计被正式卡引用的来源。类型项为 `{type,count}`，最近卡片为 `{id,title,type}`，按文件更新时间取至多 10 张。类型由目录映射，旧 draft 不进入面板，其他旧卡仍可浏览。卡片列表按 ID 排序，查询可按正文词项、卡片类型和单个标签过滤。标题、摘要和标签只显示列表所需的短值，完整内容可用 `read` 取得。
 
 `library search` 与普通 `query/search` 采用相同的归一化词项和标题、标签、正文权重（8、5、1）。查询经 NFKC 和 casefold，忽略大小写及多余分隔空白，同一卡须命中全部词组；同一词项在同一卡的同一字段只计一次，仅切换大小写不影响分数、排序和截断。`library cards.tag`、`library search.tags` 和普通搜索的 `tags` 都将比较双方经 NFKC、首尾去空白和 casefold 后按完整值比较；多个标签为 AND。展示值保持原样，标签内部空白和标点仍参与比较。

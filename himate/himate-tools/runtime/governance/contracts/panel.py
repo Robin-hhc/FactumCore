@@ -33,6 +33,18 @@ def card_detail(card, sources):
             "tags": metadata.get("tags", []), "lifecycle": metadata.get("lifecycle", "stable")}
 
 
+def reading_detail(detail):
+    """Project a card for readers without changing its stored governance evidence."""
+    result = {**detail, "metadata": {**detail["metadata"]}}
+    for container in (result, result["metadata"]):
+        if "code_ref" in container:
+            container["code_ref"] = [
+                {key: value for key, value in reference.items() if key != "evidence_version"}
+                for reference in container["code_ref"]
+            ]
+    return result
+
+
 def _card_summary(card):
     metadata = card["metadata"]
     path = PurePosixPath(card["path"])
@@ -415,7 +427,7 @@ def read_card(root, card_id, revision):
         row = db.execute("SELECT detail FROM panel_cards WHERE id=?", (card_id,)).fetchone()
         if row is None:
             raise ContractError("CARD_NOT_FOUND", str(card_id))
-        return {**json.loads(row["detail"]), "view_revision": overview["view_revision"]}
+        return reading_detail({**json.loads(row["detail"]), "view_revision": overview["view_revision"]})
 
 
 def _check(request, keys):

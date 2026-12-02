@@ -3,6 +3,7 @@
 import hashlib
 import json
 from pathlib import Path
+import sqlite3
 import sys
 
 import pytest
@@ -55,6 +56,117 @@ def confirm(root):
     receipt, phase = ingest.maintenance_commit(root, {"reason": "Actual current code and the card were independently checked."})
     assert phase == "completed", receipt
     return parsed(root)["code_ref"][0]["evidence_version"]
+
+
+@pytest.mark.parametrize("reader", ["direct", "pinned", "published"])
+def test_reading_hides_reference_versions_without_changing_stored_evidence(tmp_path, reader):
+    root, _ = fixture(tmp_path)
+    version = confirm(root)
+    original = (root / "knowledge/waiting.md").read_bytes()
+    registered = (root / "governance/sources.lock.yaml").read_bytes()
+    expected = parsed(root)
+    library, panel = module("library"), module("panel")
+    library.patrol(root, "reindex", {})
+    overview, _ = panel.run(root, "overview", {})
+    request = {"card_id": "waiting"}
+    if reader != "direct":
+        request["view_revision"] = overview["view_revision"]
+    if reader == "published":
+        result, phase = panel.run(root, "read", request)
+    else:
+        result, phase = library.query(root, request, read=True)
+
+    assert phase == "read"
+    assert result["body"] == expected["body"]
+    assert result["doc_ref"] == [
+        {**reference, **({"source_version": "current"} if reader != "direct" else {})}
+        for reference in expected["doc_ref"]
+    ]
+    public_reference = {key: value for key, value in expected["code_ref"][0].items()
+                        if key != "evidence_version"}
+    assert result["code_ref"] == [{**public_reference, **(
+        {"source_version": "current"} if reader != "direct" else {})}]
+    assert result["metadata"]["code_ref"] == [public_reference]
+    assert result["metadata"]["doc_ref"] == expected["metadata"]["doc_ref"]
+    if reader != "direct":
+        assert result["view_revision"] == overview["view_revision"]
+    assert (root / "knowledge/waiting.md").read_bytes() == original
+    assert (root / "governance/sources.lock.yaml").read_bytes() == registered
+    with module("catalog").Catalog.open(root) as catalog:
+        assert catalog.get_card("waiting")["code_ref"][0]["evidence_version"] == version
+        references = catalog.reference_rows("code-wait")
+        assert [(identity, json.loads(reference)["evidence_version"])
+                for identity, reference in references] == [("waiting", version)]
+
+
+def test_existing_published_details_are_filtered_without_reindex_or_snapshot_changes(tmp_path):
+    root, code = fixture(tmp_path)
+    version = confirm(root)
+    evidence = root / "logs/evidence/retained-code.bin"
+    evidence.parent.mkdir(parents=True)
+    evidence.write_bytes(code.read_bytes())
+    registry_path = root / "governance/sources.lock.yaml"
+    registry = yaml.safe_load(registry_path.read_bytes())
+    registry["snapshots"].append({
+        "source_id": "code-wait", "snapshot_id": "retained-code",
+        "sha256": hashlib.sha256(evidence.read_bytes()).hexdigest(), "bytes": evidence.stat().st_size,
+        "recovery": {"method": "evidence_object", "path": "logs/evidence/retained-code.bin"},
+        "extraction": {"extractor": "code-utf8:1"},
+    })
+    registry_path.write_text(yaml.safe_dump(registry, sort_keys=False), encoding="utf-8")
+    current = parsed(root)["code_ref"][0]
+    (root / "knowledge/waiting.md").write_bytes(card(references=[
+        current, {**current, "snapshot_id": "retained-code"},
+    ]))
+    module("library").patrol(root, "reindex", {})
+    panel = module("panel")
+    overview, _ = panel.run(root, "overview", {})
+    with sqlite3.connect(root / "artifacts/knowledge.sqlite") as database:
+        stored = database.execute("SELECT detail FROM panel_cards WHERE id='waiting'").fetchone()[0]
+        detail = json.loads(stored)
+        state = database.execute("SELECT version,overview FROM panel_state").fetchone()
+    assert detail["code_ref"][0]["evidence_version"] == version
+    assert detail["code_ref"][1]["snapshot_id"] == "retained-code"
+    assert detail["code_ref"][1]["source_version"] == "bound"
+    assert detail["code_ref"][1]["source_sha256"] == hashlib.sha256(evidence.read_bytes()).hexdigest()
+
+    result = panel.read_card(root, "waiting", overview["view_revision"])
+
+    assert result["code_ref"] == [
+        {key: value for key, value in reference.items() if key != "evidence_version"}
+        for reference in detail["code_ref"]
+    ]
+    assert result["metadata"]["code_ref"] == [
+        {key: value for key, value in reference.items() if key != "evidence_version"}
+        for reference in detail["metadata"]["code_ref"]
+    ]
+    assert result["body"] == detail["body"]
+    assert result["view_revision"] == overview["view_revision"]
+    with sqlite3.connect(root / "artifacts/knowledge.sqlite") as database:
+        assert database.execute("SELECT detail FROM panel_cards WHERE id='waiting'").fetchone()[0] == stored
+        assert database.execute("SELECT version,overview FROM panel_state").fetchone() == state
+    assert parsed(root)["code_ref"][0]["evidence_version"] == version
+
+
+@pytest.mark.parametrize("change", ["relocated", "changed"])
+def test_reading_does_not_remove_baseline_needed_by_later_maintenance(tmp_path, change):
+    root, code = fixture(tmp_path)
+    version = confirm(root)
+    result, _ = module("library").query(root, {"card_id": "waiting"}, read=True)
+    assert "evidence_version" not in result["code_ref"][0]
+    if change == "changed":
+        code.write_bytes(code.read_bytes().replace(b"return 5", b"return 8"))
+        assert confirm(root) != version
+    else:
+        code.write_bytes(b"// header\n" + code.read_bytes())
+        ingest = module("ingest")
+        task, phase = ingest.maintenance_prepare(root, {"source": "code-wait"})
+        assert phase == "mechanical_prepared", task
+        assert ingest.maintenance_commit(root, {})[1] == "completed"
+        reference = parsed(root)["code_ref"][0]
+        assert reference["evidence_version"] == version
+        assert (reference["line_start"], reference["line_end"]) == (2, 4)
+    assert module("library").patrol(root, "plan", {})[1] in {"unchanged", "needs_reindex"}
 
 
 def test_semantic_zero_body_change_establishes_reference_version(tmp_path):

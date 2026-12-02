@@ -1,0 +1,59 @@
+{
+  "date": "2026-12-02",
+  "observer": "reading-cache-passive-v3",
+  "units": "milliseconds",
+  "method": "CUA trusted clicks; body checked for case09991/case09992 after every actual open; explicit close between cards; DOM ready measured by passive page observer",
+  "scope": "Real Windows OpenFlow -> Samba -> SSH MCP -> Linux 10000-card fixture. Fixed synthetic chat, not model quality.",
+  "baseline": {
+    "tab": 17,
+    "timeOrigin": 1796169887751.4,
+    "cardSequence": ["09991", "09992", "09991"],
+    "rounds": 5,
+    "domReadyMs": [644.3,517.6,519.4,532.4,517.9,553.3,528.6,530.6,516.9,516.7,580.8,542.6,521.8,514.4,543.3],
+    "paintOpportunityMs": [647.1,522.6,529.8,540.3,524.2,560.9,540.1,540.5,528.3,528.2,590.8,555.3,531.4,521.8,554.4],
+    "readRequests": 20,
+    "initialPrefetchRequests": 5,
+    "clickReadRequests": 15,
+    "observerErrors": []
+  },
+  "candidate": {
+    "tab": 16,
+    "timeOriginApprox": 1796169641565.3,
+    "cardSequence": ["09991", "09992", "09991"],
+    "rounds": 5,
+    "domReadyMs": [27.4,6.1,5.3,5.2,6.3,5.1,5.1,5.1,5.4,5.1,5.0,5.2,4.8,5.0,5.1],
+    "paintOpportunityMs": [33.9,11.6,9.9,11.4,12.9,13.1,12.9,10.8,13.0,12.6,14.3,14.6,15.0,12.5,14.0],
+    "readRequests": 5,
+    "initialPrefetchRequests": 5,
+    "clickReadRequests": 0,
+    "readContextRequestsAtCapture": 3,
+    "workspaceSameCardMs": 10.7,
+    "workspaceSameCardReadRequests": 0,
+    "graphNeighbourhoodNodes": 5,
+    "graphNeighbourhoodEdges": 4,
+    "graphRequestsAcrossZoomAndLeaveReturn": 1,
+    "observerErrors": []
+  },
+  "firstBrowserReadAfterMcp": {
+    "card": "perf-card-09996",
+    "firstMs": 2366.6,
+    "repeatMs": [5.1,5.0,5.3,5.1,5.2],
+    "totalCardReadRequests": 1,
+    "note": "MCP read preceded the UI by other checks; not claimed as an immediate hot host-cache hit. First browser read is reported separately."
+  },
+  "earlyClickBeforeContextConfirmation": {
+    "card": "perf-card-09991",
+    "clickAtMs": 348.7,
+    "readStartedAtMs": 2724.2,
+    "readEndedAtMs": 3304.0,
+    "domReadyMs": 2963.2,
+    "cardReads": 1,
+    "note": "Click occurred before the actual card request, proving shared initial work but not a click during an already-started card transfer."
+  },
+  "excluded": [
+    "Earlier baseline actions 1-11: direct A-to-B click first dismisses the old popover, so did not satisfy correct-B-body assertion.",
+    "Baseline tab15 actions12-26 were valid 5 rounds but occurred before a browser export interruption; same-time tab17 samples above are used for comparison.",
+    "Blob-download export stalled the browser tool; selected values were read directly from DOM-backed observer JSON instead. No download wait time is a product latency sample.",
+    "A script-text filter could not observe in-flight state; no timing or concurrency claim was derived from its timeout."
+  ]
+}

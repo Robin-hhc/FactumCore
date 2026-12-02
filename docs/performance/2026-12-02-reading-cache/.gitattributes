@@ -1,0 +1,3 @@
+* -text whitespace=blank-at-eol,blank-at-eof,space-before-tab,cr-at-eol
+# Verbatim upstream observer evidence includes a blank line at EOF; preserve its exact bytes.
+methods/ui-observer-v*.js whitespace=blank-at-eol,space-before-tab,cr-at-eol,-blank-at-eof

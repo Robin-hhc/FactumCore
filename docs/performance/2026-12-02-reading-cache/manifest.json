@@ -1,0 +1,340 @@
+{
+  "schemaVersion": 1,
+  "phase": "completed_scoped_acceptance",
+  "sourceLocations": {
+    "scratch": "task-owned scratch reports (not required for offline verification)",
+    "hostReports": "registered test-root report directory (not required for offline verification)"
+  },
+  "codeRefs": {
+    "initialBaseline": "53cabcdaaffec7ac916f433835df2df9a3da3fdf",
+    "initialCandidate": "launch ref 85a05611; exact measured tree not in initial metric JSON",
+    "latestBaseline": "8ce62c6f243c7d2109980443b99cdf68cc1a152e",
+    "latestCandidate": "434663dfbea500a536c4ee3bd263f186357ee985",
+    "performanceBaseline": "8ce62c6f243c7d2109980443b99cdf68cc1a152e",
+    "performanceCandidate": "434663dfbea500a536c4ee3bd263f186357ee985",
+    "finalReleaseCandidate": "068ee75e9de94ae57bc54080cacca8cbbdb62702"
+  },
+  "artifacts": [
+    {
+      "path": "initial-ui-samples.json",
+      "bytes": 2823,
+      "sha256": "3ddee788f5bc0af50d32a379371421202de6db3688986bdfd820b3cf43705974",
+      "role": "Initial measurements only; review fixes preceded page load, but served asset bytes were not pinned; never latest acceptance",
+      "source": "ui-samples.json",
+      "sourceSha256": "3ddee788f5bc0af50d32a379371421202de6db3688986bdfd820b3cf43705974",
+      "transform": "verbatim"
+    },
+    {
+      "path": "methods/ui-observer-v3.js",
+      "bytes": 19102,
+      "sha256": "990e7320dda8714ccbe0b1cfd707fdb30cb62f63a97a3fffd396b44b36100c03",
+      "role": "Passive diagnostic observer v3, not production assets",
+      "source": "ui-observer.js",
+      "sourceSha256": "990e7320dda8714ccbe0b1cfd707fdb30cb62f63a97a3fffd396b44b36100c03",
+      "transform": "verbatim"
+    },
+    {
+      "path": "methods/ui-observer-v4.js",
+      "bytes": 18931,
+      "sha256": "131af775bb67733a2d7e477c09a5268ec83cc4ec1203e4b99c51f592de9f9589",
+      "role": "Passive diagnostic observer v4, not production assets",
+      "source": "ui-observer.js",
+      "sourceSha256": "131af775bb67733a2d7e477c09a5268ec83cc4ec1203e4b99c51f592de9f9589",
+      "transform": "verbatim"
+    },
+    {
+      "path": "methods/check-observer.cjs",
+      "bytes": 1961,
+      "sha256": "3d4703f6dccdc1b890c34a57d0908c42eb906b94af2bafde5e395beadaa1184a",
+      "role": "Isolated observer marker mechanism check; no UI acceptance",
+      "source": "check-observer.cjs",
+      "sourceSha256": "e42f8089d94d31a289901dbe9e939ddaae99d338e9511997708cc3e5f3c27615",
+      "transform": "portable_copy: dependency resolution, archived observer filename and example loopback port only"
+    },
+    {
+      "path": "environment-summary.json",
+      "bytes": 8481,
+      "sha256": "1a79e9ed634c45d3c53b799e33528f7a25bd2d654bc298eeca04f908dca81f66",
+      "role": "Sanitized initial environment and fixture versions; combined sources listed in manifest",
+      "source": "baseline-environment.json",
+      "sourceSha256": "cbaba2c32cc2187e651eca69d2859cdd82e9196b6fb02af08250ec2e1c9abf30",
+      "transform": "allowlist_summary",
+      "additionalSources": [
+        {
+          "source": "candidate-environment.json",
+          "sourceSha256": "cbaba2c32cc2187e651eca69d2859cdd82e9196b6fb02af08250ec2e1c9abf30"
+        },
+        {
+          "source": "baseline-remote-runtime.json",
+          "sourceSha256": "579355bf5fe15e6023d2fe9146be0c1456e4bde65adaf23c6a7a39ae46855368"
+        },
+        {
+          "source": "candidate-remote-runtime.json",
+          "sourceSha256": "1908c5e4c9134f4d507bf2f15f9a3b30fdcdb570fa09a9f17ed98d5db7dcf7b4"
+        },
+        {
+          "source": "preparation.json",
+          "sourceSha256": "abfa9062b99e5dc382c232bfa5bf5ebd81241a237dd1eb6c6f534a5fc4d5baf3"
+        }
+      ]
+    },
+    {
+      "path": "safety-fixture-summary.json",
+      "bytes": 13777,
+      "sha256": "8275613806697da6b1c31fa06ee02088f20b154dec7d0800636220fa029fbef8",
+      "role": "Sanitized small-corpus IDs and digests",
+      "source": "safety-fixtures.json",
+      "sourceSha256": "44bf1ba62da317edf3ad7a142b0f3fc279273e77ad4e48be003088a04d4846f0",
+      "transform": "allowlist_summary"
+    },
+    {
+      "path": "initial-mcp-read.json",
+      "bytes": 369,
+      "sha256": "b6181815c0a86744a8adbcce17c20ce2a9f6ccb4e3b31ff8b30364b2fc8d0726",
+      "role": "Initial MCP read receipt; not latest host or model quality",
+      "source": "mcp-read.json",
+      "sourceSha256": "2bb2a0290fea7ac560004e85184838b3d73fe7a82ca0351c978a35d1edc68c89",
+      "transform": "allowlist_summary"
+    },
+    {
+      "path": "initial-api-smoke.json",
+      "bytes": 14533,
+      "sha256": "df59bba29b7951305084dd2e4a7432197e36f9fdac3b2b4a42c75e719328b57a",
+      "role": "Initial old-host/API checks, not latest acceptance",
+      "source": "safety-api-smoke-2026-12-02T00-09-06-776Z.json",
+      "sourceSha256": "8c23c0594da8621ae83e7bea012da98e4fe03021d1d6e67d811d9e3d69178bfb",
+      "transform": "allowlist_summary"
+    },
+    {
+      "path": "mechanism-results.json",
+      "bytes": 21770,
+      "sha256": "160c5492462c5ab1752886172fc24e5e3fc1c7d40227e43008b0e15a671d4b87",
+      "role": "Initial 598-pass and latest 653-pass mechanism summaries",
+      "source": "jest-final.json",
+      "sourceSha256": "02ccc34b97e690e649d322a619fb07835416a23df064ac13d6fe485a71b820dd",
+      "transform": "allowlist_summary",
+      "additionalSources": [
+        {
+          "source": "jest-latest.json",
+          "sourceSha256": "b3d2a456662ffcd76a8c17465cac00835a1fb4252811c86b530b9d466fda9609"
+        },
+        {
+          "source": "openflow-reading-external-ssh-20261202.json",
+          "sourceSha256": "304cb2a1fc2a333a9610a59029fb2afa0e772e1d3b2904967af66243ad44e03e",
+          "stage": "final_recovery_mechanism"
+        },
+        {
+          "source": "openflow-reading-binding-sync-20261202.json",
+          "sourceSha256": "82b273c2f1c6bff06d332b2562f365d254c53d58fc956989bf5cf6510cf8cb41",
+          "stage": "final_binding_recovery_mechanism"
+        },
+        {
+          "source": "jest-release.json",
+          "sourceSha256": "9402f5a164f985d1f82b17e8a16d8edb7e86dffd3ca5e96ac22e6c221c46a074",
+          "stage": "final_release_affected_mechanism"
+        }
+      ]
+    },
+    {
+      "path": "preparation-and-exclusions.json",
+      "bytes": 2872,
+      "sha256": "98fd702e48f9caa08e6482e1e175ac1deceb370b7ec450f53765baccfbfd03f6",
+      "role": "Preparation, rejected attempts and unverified boundaries preserved",
+      "source": "preparation.json",
+      "sourceSha256": "abfa9062b99e5dc382c232bfa5bf5ebd81241a237dd1eb6c6f534a5fc4d5baf3",
+      "transform": "allowlist_summary"
+    },
+    {
+      "path": "rebuild.py",
+      "bytes": 17534,
+      "sha256": "67ab41c93943139168b6f0fc96d3d55f786b8d83729cebe946431af5aa3c1de1",
+      "role": "Offline standard-library integrity and summary reconstruction",
+      "transform": "authored_for_archive"
+    },
+    {
+      "path": "README.md",
+      "bytes": 7678,
+      "sha256": "1af07c9285c225caf8d911a3e955694f8bfb02c305ac8150be8577d2733b0963",
+      "role": "Evidence scope, preparation and limitations",
+      "transform": "authored_for_archive"
+    },
+    {
+      "path": ".gitattributes",
+      "bytes": 257,
+      "sha256": "33a5e22eb9bed4be28850363a1ca9a4d0ad9d8e604039e321b8941988b320880",
+      "role": "Preserve evidence bytes across Git autocrlf conversion",
+      "transform": "authored_for_archive"
+    },
+    {
+      "path": "latest-ui-samples.json",
+      "bytes": 4372,
+      "sha256": "72bf9d93e6db42463cc3ea8c7cb1ef1ed622b889bb003e501d6515846c64226d",
+      "role": "Latest fixed-code page measurements, exact scopes and quiet-window observations; not an overall acceptance pass",
+      "transform": "verbatim",
+      "source": "latest-ui-samples.json",
+      "sourceSha256": "72bf9d93e6db42463cc3ea8c7cb1ef1ed622b889bb003e501d6515846c64226d"
+    },
+    {
+      "path": "latest-baseline-trace-window.jsonl.gz",
+      "bytes": 30572,
+      "sha256": "73c3668f13eadd0899eb97293c77b03dc057fb329a41a0201a148b32d75bc8a0",
+      "role": "Allowlisted completion records for exact final 120s window; all host HTTP plus correlated layers, not only the iframe",
+      "transform": "allowlist_window_rows"
+    },
+    {
+      "path": "latest-candidate-trace-window.jsonl.gz",
+      "bytes": 29159,
+      "sha256": "b2a18c2ef13e6e189b3f9739e2dcad03f028008f3bf824fe8669291fc7b2e649",
+      "role": "Allowlisted completion records for exact final 120s window; all host HTTP plus correlated layers, not only the iframe",
+      "transform": "allowlist_window_rows"
+    },
+    {
+      "path": "latest-trace-windows.json",
+      "bytes": 6162,
+      "sha256": "220d5375f35b0c75c361f029736e3051b57d55b6425464eb3f335255f9db3e1e",
+      "role": "Trace window selection method, source snapshots, field and byte semantics",
+      "transform": "allowlist_window_rows",
+      "source": "trace-preload.cjs",
+      "sourceSha256": "acd4d97309d66ed1d996ef304306f5814d1f43f45e62543d0f5b06858cfcfe32"
+    },
+    {
+      "path": "latest-api-ssh-reload.json",
+      "bytes": 1681,
+      "sha256": "5deaf77dce95f34c0ae24e10632aaece11630561cec351f0f4e41c3ad8532d9f",
+      "role": "Latest-host four-call SSH generation reload API receipt",
+      "transform": "allowlist_window_rows",
+      "source": "safety-api-reload-ssh-2026-12-02T00-23-02-380Z.json",
+      "sourceSha256": "5f5b69af5c7beee3be4a61d19396cf9d424fc5a846b711e3ebb369e0bb6652c3"
+    },
+    {
+      "path": "process-lifetime-counters.json",
+      "bytes": 1994,
+      "sha256": "b4d35e4e5d000a16164a63dc39f97e04298e8380a5c7f75f43e2e5daf9249321",
+      "role": "Actual normal-exit counters for both performance hosts and recovery host",
+      "transform": "allowlist_summary",
+      "additionalSources": [
+        {
+          "source": "reading-cache-final-baseline-v4-summary.json",
+          "sourceSha256": "5a9f118d10b34e26224d9d5d7f8b2ae98ccc69f08dc800bafcea6b46afec1098"
+        },
+        {
+          "source": "reading-cache-final-candidate-v4-summary.json",
+          "sourceSha256": "0286020bd91798b543e7830d186f5ca80f4313b57a79f5cdaf70b86c7fe3cd2c"
+        },
+        {
+          "source": "reading-cache-final-recovery-summary.json",
+          "sourceSha256": "62f49a34a292bef3389e367c97bda6ec8aaaa5c30a43b81a14dc5551d6028688"
+        }
+      ]
+    },
+    {
+      "path": "recovery-ui-e4fbf6db.json",
+      "bytes": 998,
+      "sha256": "fe629049bdd23579f581286afc003286d601ed261c01fe679326ad5d9b09f0ce",
+      "source": "safety-ui.json",
+      "sourceSha256": "fe629049bdd23579f581286afc003286d601ed261c01fe679326ad5d9b09f0ce",
+      "role": "e4 recovery-phase warm smoke and real external SSH-reload UI receipt; six other safety scenarios still pending in this snapshot",
+      "transform": "verbatim"
+    },
+    {
+      "path": "final-served-bytes.json",
+      "bytes": 311,
+      "sha256": "6bce0a3ebbdcb68ab8fe19a291d7a09391437047b766c3445e72f37c79f70126",
+      "source": "final-served-bytes.json",
+      "sourceSha256": "6bce0a3ebbdcb68ab8fe19a291d7a09391437047b766c3445e72f37c79f70126",
+      "role": "068 served workspace asset receipt; local worktree raw SHA independently matched during archive",
+      "transform": "verbatim"
+    },
+    {
+      "path": "final-safety-ui.json",
+      "bytes": 5856,
+      "sha256": "f3514b98736c3c37ce302be92164e8e39a0f454473b5892fc6ae65dda1b3fa4b",
+      "source": "safety-ui.json",
+      "sourceSha256": "f3514b98736c3c37ce302be92164e8e39a0f454473b5892fc6ae65dda1b3fa4b",
+      "role": "Root-session compiled real UI acceptance, per-scenario e4/068 commits and explicit limitations. Reconstructed as UTF-8 after a local encoding failure.",
+      "transform": "verbatim"
+    },
+    {
+      "path": "scoped-api-receipts.json",
+      "bytes": 12233,
+      "sha256": "74131102b53b2a8ba500046703d5036d6be411cd18f21a56911d22aac2752de2",
+      "source": "safety-api-publish-a-2026-12-02T00-37-50-509Z.json",
+      "sourceSha256": "61ffd016598d6c52d42bd1e266abd501deaf403e8fdfaaf666062d0844c0ea4d",
+      "role": "Sanitized API source-version/identity changes and restoration receipts",
+      "transform": "recursive_sensitive_field_omission",
+      "additionalSources": [
+        {
+          "source": "safety-api-bind-a-2026-12-02T00-35-44-034Z.json",
+          "sourceSha256": "f7e9d2a9ac07415a8b940f1377ee83cdf586dab4d8ea69345a161d35559e99fc"
+        },
+        {
+          "source": "safety-api-bind-b-2026-12-02T00-50-38-377Z.json",
+          "sourceSha256": "1325d7fcdacd5efe0919a56120f2bd3df9b6285c20fe128cd9a6d6a8d03b6546"
+        },
+        {
+          "source": "safety-api-reload-ssh-2026-12-02T00-34-01-089Z.json",
+          "sourceSha256": "96a8ebc9b168842c77ceb01056027824b3c8d96c1b355ac3c2415077ed7adf46"
+        },
+        {
+          "source": "switch-local-1796172954498.json",
+          "sourceSha256": "45ad652d2195b3686c749c12d000804b5e2e73ce099f4035b5830d9c27240712"
+        },
+        {
+          "source": "switch-local-restore-1796173076078.json",
+          "sourceSha256": "327098e912e4659dc0fef517e490b4f16f9c67f9167c09c32838c33464ae7a21"
+        },
+        {
+          "source": "switch-ssh-disable-1796172739362.json",
+          "sourceSha256": "1b7ee4e5dc636524fb6106e2117351603cca6798d9e42e621a7e84e4f6aea3bc"
+        },
+        {
+          "source": "switch-ssh-restore-1796172796416.json",
+          "sourceSha256": "e3d90d1a06a5fb83d2ff8be7c2ff8c54736d230d7f8afd3e0a1dde4c08d9f6c4"
+        }
+      ]
+    },
+    {
+      "path": "shutdown-summary.json",
+      "bytes": 575,
+      "sha256": "53aade9a5253963976e43620fb59dfd2fbe8e9f3f111ddbbcc72332b5a73c2ee",
+      "role": "Sanitized normal shutdown/ownership receipt; raw PIDs and absolute paths omitted",
+      "transform": "allowlist_summary",
+      "additionalSources": [
+        {
+          "source": "shutdown-receipt.json",
+          "sourceSha256": "62e050843d89190b71e551f8ba187ff08eda0c0d1f4c5965aa58bc7876c24ab8"
+        }
+      ]
+    },
+    {
+      "path": "local-phase-split.json",
+      "bytes": 3580,
+      "sha256": "545ef2a11ce8d81de888f5e03cf10fe4852698fabb8273f5e2c137b53884bb41",
+      "role": "Exact start/end based phase split with 11 allowlisted CLI records",
+      "transform": "allowlist_summary",
+      "additionalSources": [
+        {
+          "source": "switch-local-1796172954498.json",
+          "sourceSha256": "45ad652d2195b3686c749c12d000804b5e2e73ce099f4035b5830d9c27240712"
+        },
+        {
+          "source": "switch-local-restore-1796173076078.json",
+          "sourceSha256": "327098e912e4659dc0fef517e490b4f16f9c67f9167c09c32838c33464ae7a21"
+        },
+        {
+          "source": "reading-cache-final-recovery-local-cli.jsonl",
+          "sourceSha256": "f85f298389718049aed982b3caa99286face534fa825439ea7a34c135cb1abeb"
+        },
+        {
+          "source": "shutdown-receipt.json",
+          "sourceSha256": "62e050843d89190b71e551f8ba187ff08eda0c0d1f4c5965aa58bc7876c24ab8"
+        }
+      ]
+    }
+  ],
+  "limitations": [
+    "This bundle pins files and recomputes summaries; hashes do not establish source authorship.",
+    "Full trace/body/config/credential files are deliberately omitted. The input-corpus digest is retained but cannot be recomputed from summary digests alone.",
+    "Initial samples and old-host API evidence are not final latest-host acceptance."
+  ]
+}

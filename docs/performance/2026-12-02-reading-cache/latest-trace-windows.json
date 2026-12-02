@@ -1,0 +1,128 @@
+{
+  "method": "Half-open 120000ms windows by operation start: start<=startedAtEpochMs<end. Operations started earlier but not ended at start are retained separately as carry_in. Complete response/payload bytes belong to the operation cohort; boundary operations are not prorated. Source log rows are completion records, selected using start+duration. No pathname, connection name, credentials or raw machine PID is archived.",
+  "byteSemantics": "HTTP bytes are response body bytes recorded at res.write/end, excluding headers/TLS. SSH stdout/stderr and MCP result text bytes are separate layers and must not be added together. SMB numbers are instrumented fs operations on network-path kinds, not SMB packets/bytes. SFTP payload bytes come from the transfer hook local-file size. Missing transfer/local-cli streams mean no logged hook completion, not a NIC/system-wide proof.",
+  "instrumentationSourceSha256": "acd4d97309d66ed1d996ef304306f5814d1f43f45e62543d0f5b06858cfcfe32",
+  "windows": [
+    {
+      "side": "baseline",
+      "startEpochMs": 1796170431028.1,
+      "durationMs": 120000,
+      "archive": "latest-baseline-trace-window.jsonl.gz",
+      "missingLogStreams": [
+        "transfer",
+        "local-cli"
+      ],
+      "sourceSnapshots": [
+        {
+          "source": "reading-cache-final-baseline-v4-http.jsonl",
+          "sourceSha256AtExtraction": "38d2498b549b66e0aae24816aaa8ff0298224f8118c581e14d960638a79c0baa",
+          "sourceBytesAtExtraction": 640605,
+          "sourceLinesAtExtraction": 2170,
+          "retainedLines": 1068,
+          "loggerCapPerStream": 20000
+        },
+        {
+          "source": "reading-cache-final-baseline-v4-ssh.jsonl",
+          "sourceSha256AtExtraction": "ab8141b9e690a8baff4d1bce507dda52102d7ab4087b957837590401faad22ef",
+          "sourceBytesAtExtraction": 8396,
+          "sourceLinesAtExtraction": 21,
+          "retainedLines": 21,
+          "loggerCapPerStream": 20000
+        },
+        {
+          "source": "reading-cache-final-baseline-v4-mcp.jsonl",
+          "sourceSha256AtExtraction": "708a0a1d0cde711cab24675d2bd64e30d223e4a9584588fb75d6219d899057ed",
+          "sourceBytesAtExtraction": 9033,
+          "sourceLinesAtExtraction": 25,
+          "retainedLines": 21,
+          "loggerCapPerStream": 20000
+        },
+        {
+          "source": "reading-cache-final-baseline-v4-pool.jsonl",
+          "sourceSha256AtExtraction": "493f637e486da61e8957e50a310c917324c4257faf6d3e2e980e34d8405cd81f",
+          "sourceBytesAtExtraction": 7093,
+          "sourceLinesAtExtraction": 21,
+          "retainedLines": 21,
+          "loggerCapPerStream": 20000
+        },
+        {
+          "source": "reading-cache-final-baseline-v4-client.jsonl",
+          "sourceSha256AtExtraction": "a3cabe79ac3be3b5883c79333accb73f9615499df00bf94c6fcbf55d54fa04e7",
+          "sourceBytesAtExtraction": 6440,
+          "sourceLinesAtExtraction": 21,
+          "retainedLines": 21,
+          "loggerCapPerStream": 20000
+        },
+        {
+          "source": "reading-cache-final-baseline-v4-smb-fs.jsonl",
+          "sourceSha256AtExtraction": "a0560f03bebad344d75f25a9ddb7b8d3b9c1b1f14f26428e57027b6226d22bdd",
+          "sourceBytesAtExtraction": 36589,
+          "sourceLinesAtExtraction": 144,
+          "retainedLines": 113,
+          "loggerCapPerStream": 20000
+        }
+      ]
+    },
+    {
+      "side": "candidate",
+      "startEpochMs": 1796170664068.0,
+      "durationMs": 120000,
+      "archive": "latest-candidate-trace-window.jsonl.gz",
+      "missingLogStreams": [
+        "transfer",
+        "local-cli"
+      ],
+      "sourceSnapshots": [
+        {
+          "source": "reading-cache-final-candidate-v4-http.jsonl",
+          "sourceSha256AtExtraction": "52e9f65251afab12b565dce7efa583ccacab93bffbb1f15437032ba87e9de406",
+          "sourceBytesAtExtraction": 1760787,
+          "sourceLinesAtExtraction": 5898,
+          "retainedLines": 1067,
+          "loggerCapPerStream": 20000
+        },
+        {
+          "source": "reading-cache-final-candidate-v4-ssh.jsonl",
+          "sourceSha256AtExtraction": "e2afdc0ce08da6eb70838f3e4f0ce5832b689f1caa4236aa496244bd5258885b",
+          "sourceBytesAtExtraction": 26268,
+          "sourceLinesAtExtraction": 65,
+          "retainedLines": 12,
+          "loggerCapPerStream": 20000
+        },
+        {
+          "source": "reading-cache-final-candidate-v4-mcp.jsonl",
+          "sourceSha256AtExtraction": "d592d530981cba61080f605ee21d256fabfb32e790dcfdebe35b0fbd0bc3071b",
+          "sourceBytesAtExtraction": 26381,
+          "sourceLinesAtExtraction": 71,
+          "retainedLines": 12,
+          "loggerCapPerStream": 20000
+        },
+        {
+          "source": "reading-cache-final-candidate-v4-pool.jsonl",
+          "sourceSha256AtExtraction": "668ce608ecbc9313d5ee4f523333286c8892d6cd54477c361b8a178e1008e28c",
+          "sourceBytesAtExtraction": 22293,
+          "sourceLinesAtExtraction": 65,
+          "retainedLines": 12,
+          "loggerCapPerStream": 20000
+        },
+        {
+          "source": "reading-cache-final-candidate-v4-client.jsonl",
+          "sourceSha256AtExtraction": "2f413c586649f19a14289724e9a604b524ca963da9ebbfbdc1ff65f07bf8c63f",
+          "sourceBytesAtExtraction": 20215,
+          "sourceLinesAtExtraction": 65,
+          "retainedLines": 12,
+          "loggerCapPerStream": 20000
+        },
+        {
+          "source": "reading-cache-final-candidate-v4-smb-fs.jsonl",
+          "sourceSha256AtExtraction": "6ac2d60e43415a85eead6e2d0e1f6dd771e3880dd73c38c3711a568ab9ae0212",
+          "sourceBytesAtExtraction": 134526,
+          "sourceLinesAtExtraction": 522,
+          "retainedLines": 84,
+          "loggerCapPerStream": 20000
+        }
+      ]
+    }
+  ],
+  "httpOperationLabels": "HTTP method is verbatim; card-read labels match the page observer read cohort and published-view-probe correlations. raw-categories is identified by its correlated SSH command kind. Host configuration/intake polls remain separate from card-read/version confirmation."
+}

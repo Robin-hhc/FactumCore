@@ -1,0 +1,17 @@
+{
+  "finalCommit": "e4fbf6dbdd6d3ae40d2e165ac5c35c4a49f33d65",
+  "phase": "final-recovery",
+  "scope": "Latest production OpenFlow code, actual Windows browser and SSH MCP. Fixture arrangement uses the owned host API; content and recovery checked in UI.",
+  "warmPathSmoke": {"card":"perf-card-09991","repeatMs":[5.9,5.6,5.7,5.7,5.8],"firstBrowserReadMs":3149.7,"note":"First read before context and prefetch completion is excluded from cache-hit samples."},
+  "externalSshReload": {
+    "sameBindingTag": true,
+    "changedCacheIdentity": true,
+    "browserReloadBetweenHostReloadAndReopen": false,
+    "configurationRefetched": true,
+    "correctCardBodyAfterReload": "case09992",
+    "observerErrors": [],
+    "receipt": "safety-api-reload-ssh-2026-12-02T00-34-01-089Z.json",
+    "status": "passed"
+  },
+  "pending": ["source revision update", "same-id different library", "temporary SSH unavailable and restore", "long card and eviction", "narrow scroll restore", "local fixture regression"]
+}

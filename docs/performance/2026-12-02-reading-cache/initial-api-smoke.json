@@ -1,0 +1,485 @@
+{
+  "stage": "initial_old_host_before_latest_ssh_health_update",
+  "action": "smoke",
+  "at": "2026-12-02T00:10:36.193Z",
+  "scope": "48 real host/API calls on the old host. Service business logic was shared, but SSH health had not been upgraded. Not final latest-host acceptance; not browser cache/DOM/timing validation.",
+  "rows": [
+    {
+      "name": "saved-binding",
+      "route": "/api/knowledge/binding/configuration",
+      "method": "GET",
+      "status": 200,
+      "code": null,
+      "ms": 168.877,
+      "noStore": true
+    },
+    {
+      "name": "bind-a",
+      "route": "/api/knowledge/binding",
+      "method": "PUT",
+      "status": 200,
+      "code": null,
+      "ms": 4522.4193000000005,
+      "noStore": true
+    },
+    {
+      "name": "context-a",
+      "route": "/api/knowledge/read-context",
+      "method": "GET",
+      "status": 200,
+      "code": null,
+      "ms": 496.6939000000002,
+      "noStore": true
+    },
+    {
+      "name": "missing-precondition",
+      "route": "/api/knowledge/read-context",
+      "method": "GET",
+      "status": 400,
+      "code": "KNOWLEDGE_BINDING_TAG_REQUIRED",
+      "ms": 1.26299999999992,
+      "noStore": true
+    },
+    {
+      "name": "stale-precondition",
+      "route": "/api/knowledge/read-context",
+      "method": "GET",
+      "status": 409,
+      "code": "KNOWLEDGE_BINDING_CHANGED",
+      "ms": 0.9694999999992433,
+      "noStore": true
+    },
+    {
+      "name": "cross-origin-denied",
+      "route": "/api/knowledge/read-context",
+      "method": "GET",
+      "status": 403,
+      "code": "KNOWLEDGE_REQUEST_FORBIDDEN",
+      "ms": 0.818199999999706,
+      "noStore": true
+    },
+    {
+      "name": "read-a-first",
+      "route": "/api/knowledge/operation",
+      "method": "POST",
+      "status": 200,
+      "code": null,
+      "ms": 1999.8506000000007,
+      "noStore": true
+    },
+    {
+      "name": "read-a-repeat",
+      "route": "/api/knowledge/operation",
+      "method": "POST",
+      "status": 200,
+      "code": null,
+      "ms": 535.8903,
+      "noStore": true
+    },
+    {
+      "name": "read-missing",
+      "route": "/api/knowledge/operation",
+      "method": "POST",
+      "status": 404,
+      "code": "CARD_NOT_FOUND",
+      "ms": 1994.5064000000002,
+      "noStore": true
+    },
+    {
+      "name": "read-long",
+      "route": "/api/knowledge/operation",
+      "method": "POST",
+      "status": 200,
+      "code": null,
+      "ms": 2963.8667000000005,
+      "noStore": true
+    },
+    {
+      "name": "read-perf-card-00001",
+      "route": "/api/knowledge/operation",
+      "method": "POST",
+      "status": 200,
+      "code": null,
+      "ms": 544.9665000000005,
+      "noStore": true
+    },
+    {
+      "name": "read-perf-card-00002",
+      "route": "/api/knowledge/operation",
+      "method": "POST",
+      "status": 200,
+      "code": null,
+      "ms": 1975.0656,
+      "noStore": true
+    },
+    {
+      "name": "read-perf-card-00003",
+      "route": "/api/knowledge/operation",
+      "method": "POST",
+      "status": 200,
+      "code": null,
+      "ms": 2028.3841999999986,
+      "noStore": true
+    },
+    {
+      "name": "read-perf-card-00004",
+      "route": "/api/knowledge/operation",
+      "method": "POST",
+      "status": 200,
+      "code": null,
+      "ms": 2148.0721999999987,
+      "noStore": true
+    },
+    {
+      "name": "read-perf-card-00005",
+      "route": "/api/knowledge/operation",
+      "method": "POST",
+      "status": 200,
+      "code": null,
+      "ms": 1991.9743000000017,
+      "noStore": true
+    },
+    {
+      "name": "read-perf-card-00006",
+      "route": "/api/knowledge/operation",
+      "method": "POST",
+      "status": 200,
+      "code": null,
+      "ms": 1973.8352000000014,
+      "noStore": true
+    },
+    {
+      "name": "read-perf-card-00007",
+      "route": "/api/knowledge/operation",
+      "method": "POST",
+      "status": 200,
+      "code": null,
+      "ms": 2065.2590999999993,
+      "noStore": true
+    },
+    {
+      "name": "read-perf-card-00008",
+      "route": "/api/knowledge/operation",
+      "method": "POST",
+      "status": 200,
+      "code": null,
+      "ms": 2032.429699999997,
+      "noStore": true
+    },
+    {
+      "name": "read-perf-card-00009",
+      "route": "/api/knowledge/operation",
+      "method": "POST",
+      "status": 200,
+      "code": null,
+      "ms": 2180.914700000001,
+      "noStore": true
+    },
+    {
+      "name": "read-perf-card-00010",
+      "route": "/api/knowledge/operation",
+      "method": "POST",
+      "status": 200,
+      "code": null,
+      "ms": 1947.5328000000009,
+      "noStore": true
+    },
+    {
+      "name": "read-perf-card-00011",
+      "route": "/api/knowledge/operation",
+      "method": "POST",
+      "status": 200,
+      "code": null,
+      "ms": 2081.258600000001,
+      "noStore": true
+    },
+    {
+      "name": "read-perf-card-00012",
+      "route": "/api/knowledge/operation",
+      "method": "POST",
+      "status": 200,
+      "code": null,
+      "ms": 2039.6456000000035,
+      "noStore": true
+    },
+    {
+      "name": "read-perf-card-00013",
+      "route": "/api/knowledge/operation",
+      "method": "POST",
+      "status": 200,
+      "code": null,
+      "ms": 1975.9266999999963,
+      "noStore": true
+    },
+    {
+      "name": "read-perf-card-00014",
+      "route": "/api/knowledge/operation",
+      "method": "POST",
+      "status": 200,
+      "code": null,
+      "ms": 2056.5391999999993,
+      "noStore": true
+    },
+    {
+      "name": "read-perf-card-00015",
+      "route": "/api/knowledge/operation",
+      "method": "POST",
+      "status": 200,
+      "code": null,
+      "ms": 2111.2972999999984,
+      "noStore": true
+    },
+    {
+      "name": "read-perf-card-00016",
+      "route": "/api/knowledge/operation",
+      "method": "POST",
+      "status": 200,
+      "code": null,
+      "ms": 2030.177800000005,
+      "noStore": true
+    },
+    {
+      "name": "read-perf-card-00017",
+      "route": "/api/knowledge/operation",
+      "method": "POST",
+      "status": 200,
+      "code": null,
+      "ms": 2009.9298999999955,
+      "noStore": true
+    },
+    {
+      "name": "read-perf-card-00018",
+      "route": "/api/knowledge/operation",
+      "method": "POST",
+      "status": 200,
+      "code": null,
+      "ms": 2047.4068999999945,
+      "noStore": true
+    },
+    {
+      "name": "read-perf-card-00019",
+      "route": "/api/knowledge/operation",
+      "method": "POST",
+      "status": 200,
+      "code": null,
+      "ms": 2011.026899999997,
+      "noStore": true
+    },
+    {
+      "name": "read-perf-card-00020",
+      "route": "/api/knowledge/operation",
+      "method": "POST",
+      "status": 200,
+      "code": null,
+      "ms": 1933.3513999999996,
+      "noStore": true
+    },
+    {
+      "name": "read-perf-card-00021",
+      "route": "/api/knowledge/operation",
+      "method": "POST",
+      "status": 200,
+      "code": null,
+      "ms": 2256.236299999997,
+      "noStore": true
+    },
+    {
+      "name": "read-perf-card-00022",
+      "route": "/api/knowledge/operation",
+      "method": "POST",
+      "status": 200,
+      "code": null,
+      "ms": 2209.8295,
+      "noStore": true
+    },
+    {
+      "name": "read-perf-card-00023",
+      "route": "/api/knowledge/operation",
+      "method": "POST",
+      "status": 200,
+      "code": null,
+      "ms": 2052.751099999994,
+      "noStore": true
+    },
+    {
+      "name": "read-perf-card-00024",
+      "route": "/api/knowledge/operation",
+      "method": "POST",
+      "status": 200,
+      "code": null,
+      "ms": 2008.406799999997,
+      "noStore": true
+    },
+    {
+      "name": "read-perf-card-00025",
+      "route": "/api/knowledge/operation",
+      "method": "POST",
+      "status": 200,
+      "code": null,
+      "ms": 2046.546199999997,
+      "noStore": true
+    },
+    {
+      "name": "read-perf-card-00026",
+      "route": "/api/knowledge/operation",
+      "method": "POST",
+      "status": 200,
+      "code": null,
+      "ms": 2101.605500000005,
+      "noStore": true
+    },
+    {
+      "name": "read-perf-card-00027",
+      "route": "/api/knowledge/operation",
+      "method": "POST",
+      "status": 200,
+      "code": null,
+      "ms": 1973.2081000000035,
+      "noStore": true
+    },
+    {
+      "name": "read-perf-card-00028",
+      "route": "/api/knowledge/operation",
+      "method": "POST",
+      "status": 200,
+      "code": null,
+      "ms": 1995.3171000000002,
+      "noStore": true
+    },
+    {
+      "name": "read-perf-card-00029",
+      "route": "/api/knowledge/operation",
+      "method": "POST",
+      "status": 200,
+      "code": null,
+      "ms": 1995.7402000000002,
+      "noStore": true
+    },
+    {
+      "name": "read-perf-card-00030",
+      "route": "/api/knowledge/operation",
+      "method": "POST",
+      "status": 200,
+      "code": null,
+      "ms": 2043.6068000000087,
+      "noStore": true
+    },
+    {
+      "name": "read-perf-card-00031",
+      "route": "/api/knowledge/operation",
+      "method": "POST",
+      "status": 200,
+      "code": null,
+      "ms": 2042.9774999999936,
+      "noStore": true
+    },
+    {
+      "name": "read-perf-card-00032",
+      "route": "/api/knowledge/operation",
+      "method": "POST",
+      "status": 200,
+      "code": null,
+      "ms": 2062.1132999999973,
+      "noStore": true
+    },
+    {
+      "name": "bind-b",
+      "route": "/api/knowledge/binding",
+      "method": "PUT",
+      "status": 200,
+      "code": null,
+      "ms": 4762.107099999994,
+      "noStore": true
+    },
+    {
+      "name": "context-b",
+      "route": "/api/knowledge/read-context",
+      "method": "GET",
+      "status": 200,
+      "code": null,
+      "ms": 844.838699999993,
+      "noStore": true
+    },
+    {
+      "name": "read-b-same-id",
+      "route": "/api/knowledge/operation",
+      "method": "POST",
+      "status": 200,
+      "code": null,
+      "ms": 1935.5771999999997,
+      "noStore": true
+    },
+    {
+      "name": "old-target-precondition",
+      "route": "/api/knowledge/read-context",
+      "method": "GET",
+      "status": 409,
+      "code": "KNOWLEDGE_BINDING_CHANGED",
+      "ms": 0.9850000000005821,
+      "noStore": true
+    },
+    {
+      "name": "bind-a",
+      "route": "/api/knowledge/binding",
+      "method": "PUT",
+      "status": 200,
+      "code": null,
+      "ms": 4633.4331999999995,
+      "noStore": true
+    },
+    {
+      "name": "context-a",
+      "route": "/api/knowledge/read-context",
+      "method": "GET",
+      "status": 200,
+      "code": null,
+      "ms": 576.579700000002,
+      "noStore": true
+    }
+  ],
+  "result": {
+    "firstBodySha256": "31f2ef99428d9b9626d017cd8dd2a443c5f9f2d28c3a1dd149c08306b32529fc",
+    "otherBodySha256": "804ba6a751ba078ca49c7d9e2fb62854223d20d90228acb44532a234c416685e",
+    "longBodyBytes": 300031,
+    "longBodySha256": "e34ca9ab968f46830d3ec653bb35b4384cb3de54f2f41d65ac8d8fcfe4828fc3",
+    "cardHashes": {
+      "perf-card-00001": "31f2ef99428d9b9626d017cd8dd2a443c5f9f2d28c3a1dd149c08306b32529fc",
+      "perf-card-00002": "19e01898f2208fa379a3ad5bb2bd8766121d1df82b9fae970c2546c0d313837a",
+      "perf-card-00003": "34ad7659a800032d881a88fa3be9c01ebc7912e66f5c3ee50d67775ffe677e27",
+      "perf-card-00004": "48046a17405742b5e5cf76b9947e2b752565ff1b0f658b23c160c0c657dee69f",
+      "perf-card-00005": "f9f6429ebe8515b83f286168664bbd7e1c8a799d44a82c2b5f59c990ae11a8b4",
+      "perf-card-00006": "e8065d57862e086cb84dcabc7c9904865332e3f9cb936acbe2d826781f41b3be",
+      "perf-card-00007": "b7142cfc90f825c8ca8cc69d878d34acb110522e096f9b5731b7b9349b1c4072",
+      "perf-card-00008": "d9efc0aacdaa071bbf623670f0fde7b086bf3f17033724977902254989297678",
+      "perf-card-00009": "96641c929df77dc2721cbf5824723c3d889783d2d6e203f718c400d165dddadd",
+      "perf-card-00010": "fd2fd7b5b62267e92696aaaf200ace3436bc0bec50d3b9b54292e1955381bfd3",
+      "perf-card-00011": "f7c8004e32a4ad45ecdc42b3b50b39fd380ec394bd44953d672192c321cb8df0",
+      "perf-card-00012": "6b987fee0d7786076e81a03a54959755ca81ad0464ade1d88240e89ea7bb7322",
+      "perf-card-00013": "cb426b2487f09612b0d1b3c8f5da77f64b6a0a8d89bbb7983a24931b46d87a7c",
+      "perf-card-00014": "ec1b271e5115a8ea594adf67144c1bbb6d7be88aa7e422f0b04935785408769a",
+      "perf-card-00015": "d465c03d11a818bc81155e854cf5e9e72c34b5704520b77776a0aaa397b357f6",
+      "perf-card-00016": "61498eabd94fe3fe7043d486724c9836d6ac4c544ed4c30ce8ba0d62e1a422e5",
+      "perf-card-00017": "097b88c6f29feb94870c48a0f73c5687ce3da7fa291281af77029fb7c1e454dd",
+      "perf-card-00018": "9db817686157deb5103c42b235122e61094bae63ebfea2c7a03ae00a22acd463",
+      "perf-card-00019": "0a03c91dd98c674d7b8f9c4bec28c658775f7e8658eaf8dcf0f0ccdeb008a756",
+      "perf-card-00020": "94fd214a98c4ad32d0714e968b6ef841bbc78de6192e0bdcad11ebdf64f1c395",
+      "perf-card-00021": "1566d8a546730b7a15bc105402fcfa9c5eaa4f169f0bcfe81bdbe81f126ff304",
+      "perf-card-00022": "97fee6e9c47266993f495cd6d79d439c41038bb88eec19d01b617975ac924331",
+      "perf-card-00023": "2d2e00e9f141ac87ee7108f83aa938037298e034ae3bc8f8e0c9c73c32547981",
+      "perf-card-00024": "06ec5813cb363ad0fec109c6285848c37a89d8d31ddb2c2f50ddd93d6c6aaab5",
+      "perf-card-00025": "3500edaad4b663dfa238231da5ca61a1e493a6798a6fec85263e9c6e403029f8",
+      "perf-card-00026": "f4cdbccb0fca81279d1f9a5c5d28c7a293df1583a1248f1732a68fc3f3a414e1",
+      "perf-card-00027": "980fed17229ed8cc6b1a7cb112fa3506034e694150820267860b202ad21f9873",
+      "perf-card-00028": "a0f32d02950d7e576f766b0464813845caa48a185bde9b2d35a6b7ec6ef2e34a",
+      "perf-card-00029": "f2a6a8e2af41554a6447e838982753b7695ec36eb5a11e8a106a3f3711bf1332",
+      "perf-card-00030": "532aa00ce3d98093f311e2c44f1dfe55240a47d96cb81c783202c325bc7a7594",
+      "perf-card-00031": "de7367f61eaa96f2c60995136cdea76d84047eb8fb4357a1a47b5fbda128ddfe",
+      "perf-card-00032": "8ea0651e93dcfbc655df113130d486368c9e40d70c4ba50a4887b6a7161aab4c"
+    },
+    "scope": "Real SSH host/API only. Browser LRU, DOM and UI timing require separate page acceptance."
+  },
+  "revisions": {
+    "a": "5e284a3d0b51433c8ccd75db4525eaf8",
+    "b": "2ebee93e4e3844c3a6591d2b7b420c74"
+  }
+}

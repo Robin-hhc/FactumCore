@@ -45,6 +45,16 @@ def search(root, entry, query, **options):
 
 
 @pytest.mark.parametrize("entry", ENTRIES)
+@pytest.mark.parametrize(("term_count", "warned"), [(4, False), (5, True), (6, True)])
+def test_query_hint_starts_at_five_terms_for_every_entry(populated, entry, term_count, warned):
+    query = "Why " + " ".join(f"boundary_marker_{index}" for index in range(term_count - 1))
+    code, result = search(populated, entry, query)
+    assert code == 0 and result["status"] == "ok" and result["phase"] == "searched"
+    assert result["data"]["matches"] == []
+    assert result["diagnostics"] == ([HINT] if warned else [])
+
+
+@pytest.mark.parametrize("entry", ENTRIES)
 @pytest.mark.parametrize("query", [
     pytest.param(CHINESE_QUESTION, id="zh"),
     pytest.param(ENGLISH_QUESTION, id="en"),

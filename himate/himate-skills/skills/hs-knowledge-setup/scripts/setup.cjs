@@ -9,7 +9,7 @@ const path = require("node:path");
 
 const CLI = "@himate/knowledge-cli";
 const MODELS = "@himate/knowledge-models";
-const REGISTRY = "http://10.143.57.12:4873";
+const REGISTRY = "http://100.102.196.131:4873";
 const DISPATCHER = "distribution/npm/knowledge.js";
 const WINDOWS = process.platform === "win32";
 const CAPABILITIES = new Set(["documents", "ocr", "libreoffice"]);

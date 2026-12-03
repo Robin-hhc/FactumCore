@@ -10,7 +10,7 @@ const { runSetup } = require("../../skills/hs-knowledge-setup/scripts/setup.cjs"
 
 const CLI = "@himate/knowledge-cli";
 const MODELS = "@himate/knowledge-models";
-const REGISTRY = "http://10.143.57.12:4873";
+const REGISTRY = "http://100.102.196.131:4873";
 const VERSION = require("../../../himate-tools/package.json").version;
 const manifest = require("../../../himate-tools/distribution/models/manifest.json");
 

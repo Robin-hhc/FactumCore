@@ -62,7 +62,7 @@ sh ./deploy.sh
 已部署能力包时，可以让 Agent 在前面确认的执行端运行 [`hs-knowledge-setup`](../../himate-skills/skills/hs-knowledge-setup/README.md)。需要直接用终端安装时，用对应账户运行以下命令。`knowledge setup` 会安装并复查基础 Python 依赖。
 
 ```sh
-npm install -g @himate/knowledge-cli --registry http://10.143.57.12:4873 --allow-scripts=@himate/knowledge-cli
+npm install -g @himate/knowledge-cli --registry http://100.102.196.131:4873 --allow-scripts=@himate/knowledge-cli
 knowledge --version
 knowledge setup
 knowledge doctor --environment-only

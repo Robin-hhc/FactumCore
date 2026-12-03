@@ -66,7 +66,7 @@ class QualityFixtureTests(unittest.TestCase):
                         self.assertNotIn("/runs/ingest-quality-20261201", text)
 
     def test_all_seed_cards_references_and_real_source_history_match_current_contracts(self):
-        governance = Path(__file__).resolve().parents[2] / "himate/himate-tools/runtime/governance"
+        governance = Path(__file__).resolve().parents[2] / "himate/himate-tools/knowledge-cli/runtime/governance"
         sys.path.insert(0, str(governance))
         from contracts.cards_v3 import parse_card
         from contracts.code_evidence import resolve as resolve_evidence

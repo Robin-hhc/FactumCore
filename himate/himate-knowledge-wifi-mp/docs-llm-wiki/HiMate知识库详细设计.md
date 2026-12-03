@@ -358,7 +358,7 @@ Workflow 负责角色、顺序、分支与出口；Skill 说明当前节点目�
 
 Capture 在宿主中按用户明确要求生成分析稿，落到实际知识根的 `docs-raw/agent-notes/`。当前交付是原件文件路径。独立发布接口需由业务环境接入。绑定目录或巡检执行目录收到该原件后，L2 将它作为普通资料发现，知识增量和归卡仍由 P2 判断。
 
-Skill 包提供指引、参考和写作模板。Workflow 与 Skill 同在独立的 `himate-skills/` 分发，节点按名称加载 Skill 和随包文件。CLI 实现、格式适配、Schema 及机械校验由 `himate-tools/` 提供。知识根保存业务配置、原件、正式卡、来源登记和运行数据。节点直接交接实际 task、plan、cards、检查结果及简短说明。
+Skill 包提供指引、参考和写作模板。Workflow 与 Skill 同在独立的 `himate-skills/` 分发，节点按名称加载 Skill 和随包文件。CLI 实现、格式适配、Schema 及机械校验由 `himate-tools/knowledge-cli/` 提供。知识根保存业务配置、原件、正式卡、来源登记和运行数据。节点直接交接实际 task、plan、cards、检查结果及简短说明。
 
 ### 6.2 共用数据
 

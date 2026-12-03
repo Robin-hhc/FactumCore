@@ -4,7 +4,7 @@ CLI 和模型使用两个独立 npm 包。
 
 | 包 | 目录 | 内容 |
 |---|---|---|
-| `@himate/knowledge-cli` | 仓库根目录 | 全局命令和运行代码 |
+| `@himate/knowledge-cli` | `himate/himate-tools/knowledge-cli/` | 全局命令和运行代码 |
 | `@himate/knowledge-models` | `distribution/models/` | 本机 OCR 模型 |
 
 ## 1. Verdaccio 准备
@@ -26,11 +26,11 @@ npm adduser --registry http://10.143.57.12:4873
 
 ```bash
 # CLI
-cd <himate-tools>
+cd <himate-tools>/knowledge-cli
 npm publish --registry http://10.143.57.12:4873
 
 # 模型
-cd <himate-tools>/distribution/models
+cd <himate-tools>/knowledge-cli/distribution/models
 npm publish --registry http://10.143.57.12:4873
 ```
 
@@ -52,7 +52,7 @@ knowledge --version
 knowledge setup
 ```
 
-CLI 包注册 `knowledge`，`knowledge --version` 检查命令能否启动，`knowledge setup` 安装并复查基础 Python 依赖。Docling 和 OCR 模型可随首次转换准备，也可提前安装。随后从 `himate-skills` 目录运行 deploy 脚本安装 Skills 和 Workflows，再启动 OpenFlow。 [按需准备文档解析](DEPLOY.md#按需准备文档解析) · [能力安装步骤](../../himate-skills/README.md)
+CLI 包注册 `knowledge`，`knowledge --version` 检查命令能否启动，`knowledge setup` 安装并复查基础 Python 依赖。Docling 和 OCR 模型可随首次转换准备，也可提前安装。随后从 `himate-skills` 目录运行 deploy 脚本安装 Skills 和 Workflows，再启动 OpenFlow。 [按需准备文档解析](DEPLOY.md#按需准备文档解析) · [能力安装步骤](../../../himate-skills/README.md)
 
 安装后的内容位于当前账户的工具目录。
 

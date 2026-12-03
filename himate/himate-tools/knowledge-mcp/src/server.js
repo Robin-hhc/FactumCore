@@ -40,6 +40,17 @@ const outputSchema = z.object({ schema_version: z.literal('2.0'), record_kind: z
 
 export function isFailure(value) { return value.status !== 'ok' || ['blocked', 'failed'].includes(value.phase) || Boolean(value.cli_exit_code); }
 
+export function toolResponse(operation, result) {
+  const content = [{ type: 'text', text: JSON.stringify(result) }];
+  if (operation === 'published-search' && result.status === 'ok' && result.phase === 'searched'
+    && Array.isArray(result.data?.matches) && result.data.matches.length === 0) {
+    const hint = Array.isArray(result.diagnostics) && result.diagnostics.find(item =>
+      item?.code === 'SEARCH_QUERY_HINT' && item.severity === 'warning' && typeof item.message === 'string' && item.message.trim());
+    if (hint) content.push({ type: 'text', text: hint.message });
+  }
+  return { ...(isFailure(result) ? { isError: true } : {}), content, structuredContent: result };
+}
+
 async function controlledCard(root, requestedPath) {
   const target = path.isAbsolute(requestedPath) ? requestedPath : path.resolve(root, requestedPath);
   const relative = path.relative(root, target);
@@ -182,7 +193,7 @@ export function createKnowledgeServer(config, runner, packageVersion) {
           result = await runner.run(['library', action, ...(['search', 'read'].includes(action) ? ['--usage-origin', config.usage_origin] : [])], args, signal);
         }
       } catch (error) { result = failure('KNOWLEDGE_REQUEST_FAILED', error.message); }
-      return { ...(isFailure(result) ? { isError: true } : {}), content: [{ type: 'text', text: JSON.stringify(result) }], structuredContent: result };
+      return toolResponse(operation, result);
     });
   }
   return server;

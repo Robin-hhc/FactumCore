@@ -21,6 +21,7 @@ process.exit(result.status === null ? 1 : result.status);
   const session = await connect(root, { cli: { command: process.execPath, args: [wrapper] }, profile: 'host', allowed_operations });
   try {
     const tools = (await session.client.listTools()).tools, byName = Object.fromEntries(tools.map(tool => [tool.name, tool]));
+    assert.ok(byName.knowledge_search, 'Search rejection vectors must target the discovered search Schema');
     const call = (name, args) => session.client.callTool({ name: `knowledge_${name}`, arguments: args });
     const rows = async () => (await readFile(log, 'utf8')).trim().split('\n').map(JSON.parse);
     const info = (await call('system_info', {})).structuredContent.data;
@@ -39,24 +40,27 @@ process.exit(result.status === null ? 1 : result.status);
       ['repo_commit', {}], ['repo_commit', { approved: false }], ['repo_commit', { approved: true, message: ' \n' }],
       ['repo_commit', { approved: true, dts: '' }], ['repo_commit', { approved: true, upload: 'true' }],
       ['repo_commit', { approved: true, root: '/other' }], ['repo_commit', { approved: true, argv: ['git', 'push'] }],
+      ['repo_commit', { approved: true, knowledge_root: '/other' }],
       ['repo_commit', { approved: 'true' }], ['repo_commit', { approved: true, message: 1 }], ['repo_commit', { approved: true, dts: {} }],
       ['read', { card_id: 'shared', project_root: '/other-checkout' }],
       ...[{ query: '词'.repeat(161) }, { query: ' '.repeat(160) + '词' }, { query: '词\u0000' },
-        { query: '词', tags: Array.from({ length: 17 }, () => 'tag') }, { query: '词', tags: [' '] },
+        { query: '词', tags: Array.from({ length: 17 }, () => 'tag') }, { query: '词', tags: [' \t '] },
         { query: '词', tags: ['词'.repeat(161)] }, { query: '' }, { query: '词', top_k: 31 }].map(args => ['search', args]),
       ...[['source_list', { card_id: 'shared', referenced: true }], ['source_resolve', { source_id: 'doc-aster', snapshot_id: 'snap-2' }],
         ['source_extract', { source_id: 'doc-aster', page_start: 2, page_end: 4 }], ['source_renew', { read_id: 'a'.repeat(32) }],
         ['source_release', { read_id: 'a'.repeat(32) }]].map(([name, args]) => [name, { ...args, knowledge_root: 'elsewhere' }]),
       ['source_renew', { read_id: 'a'.repeat(32), ttl_seconds: 86401 }],
+      ['source_release', { read_id: 'a'.repeat(32), ttl_seconds: 86401 }],
       ['source_renew', { read_id: '../unstaged' }], ['source_release', { read_id: '../unstaged' }],
       ['raw_list', { path: '', limit: 101 }], ['intake_preflight', { files: [] }],
       ['ingest_scan', { source: 'docs-raw/specs/aster.md', cwd: '/other' }], ['ingest_scan', { argv: ['anything'] }],
       ['ingest_scan', { knowledge_root: '/other' }], ['ingest_scan', { review_page_budget: 1001 }],
       ['ingest_check', { formal: true }], ['doctor', { environment_only: true }], ['source_register', { kind: 'code' }],
       ['maintain_prepare', { source: '' }], ['patrol_sync', { argv: ['git', 'pull'] }], ['patrol_sync', { sync: { argv: ['git', 'pull'], cwd: 'repo' } }],
-    ]) assert.equal((await call(name, args)).isError, true, name);
+    ]) { assert.ok(byName[`knowledge_${name}`], `${name} must be discovered before testing invalid input`); assert.equal((await call(name, args)).isError, true, name); }
     assert.equal((await rows()).length, before, 'Rejected DTOs must not invoke the CLI');
     const requests = [
+      ['search', { query: ' ' + '词'.repeat(158) + ' ', tags: Array.from({ length: 16 }, (_, index) => ' ' + `标签${index}`.padEnd(158, '词') + ' '), top_k: 30 }],
       ['source_list', { card_id: 'shared', referenced: true }],
       ['source_resolve', { source_id: 'doc-aster', snapshot_id: 'missing-snapshot', hash: 'a'.repeat(64), commit: 'abcdef0', parser: { nested: { mode: 'original' } } }],
       ['source_extract', { source_id: 'doc-aster', page_start: 2, page_end: 4, page_range: [2, 4], page_preview: true, parser: { original: true } }],
@@ -65,7 +69,8 @@ process.exit(result.status === null ? 1 : result.status);
     ];
     for (const [name, args] of requests) {
       const result = await call(name, args), recorded = (await rows()).at(-1);
-      assert.deepEqual(recorded.args.slice(0, 2), name.split('_')); assert.deepEqual(recorded.input, args);
+      assert.deepEqual(recorded.args.slice(0, 2), name === 'search' ? ['library', 'search'] : name.split('_'));
+      assert.deepEqual(recorded.input, name === 'search' ? { ...args, query: args.query.trim() } : args);
       if (result.structuredContent.status !== 'ok') assert.equal(result.isError, true, 'Real CLI failures remain visible');
       assert.deepEqual(JSON.parse(result.content[0].text), result.structuredContent);
     }

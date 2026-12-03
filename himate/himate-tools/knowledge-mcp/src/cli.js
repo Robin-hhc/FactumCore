@@ -28,7 +28,7 @@ async function executable(command, forbiddenRoot) {
     for (const suffix of process.platform === 'win32' && !path.extname(command) ? ['.exe', '.cmd', ''] : ['']) {
       const candidate = dir ? path.join(dir, command + suffix) : command + suffix;
       if (forbiddenRoot && inside(forbiddenRoot, path.resolve(candidate))) throw new Error('CLI executable entries must be outside the knowledge root.');
-      try { await access(candidate, constants.X_OK); if ((await stat(candidate)).isFile()) return realpath(candidate); } catch { /* next PATH entry */ }
+      try { await access(candidate, constants.X_OK); if ((await stat(candidate)).isFile()) return path.resolve(candidate); } catch { /* next PATH entry */ }
     }
   }
   throw new Error(`CLI command is unavailable: ${command}. Install @himate/knowledge-cli or configure cli.command and cli.args.`);

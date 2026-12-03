@@ -19,7 +19,7 @@ max_body_size: 1gb
 首次发布前登录。
 
 ```bash
-npm adduser --registry http://10.143.57.12:4873
+npm adduser --registry http://100.102.196.131:4873
 ```
 
 ## 2. 发布
@@ -27,11 +27,11 @@ npm adduser --registry http://10.143.57.12:4873
 ```bash
 # CLI
 cd <himate-tools>/knowledge-cli
-npm publish --registry http://10.143.57.12:4873
+npm publish --registry http://100.102.196.131:4873
 
 # 模型
 cd <himate-tools>/knowledge-cli/distribution/models
-npm publish --registry http://10.143.57.12:4873
+npm publish --registry http://100.102.196.131:4873
 ```
 
 ## 3. 安装
@@ -39,7 +39,7 @@ npm publish --registry http://10.143.57.12:4873
 Windows 和 Linux 使用相同的命令。npm 11 默认执行安装脚本，可以直接安装。
 
 ```bash
-npm i -g @himate/knowledge-cli --registry http://10.143.57.12:4873
+npm i -g @himate/knowledge-cli --registry http://100.102.196.131:4873
 knowledge --version
 knowledge setup
 ```
@@ -47,7 +47,7 @@ knowledge setup
 npm 12 默认拦截未授权的安装脚本。全局安装时为各包授权执行其安装脚本。
 
 ```bash
-npm i -g @himate/knowledge-cli --registry http://10.143.57.12:4873 --allow-scripts=@himate/knowledge-cli
+npm i -g @himate/knowledge-cli --registry http://100.102.196.131:4873 --allow-scripts=@himate/knowledge-cli
 knowledge --version
 knowledge setup
 ```
@@ -104,9 +104,9 @@ export HIMATE_KNOWLEDGE_PYTHON=/usr/bin/python3.11
 
 ```bash
 # npm 11 默认策略
-npm i -g @himate/knowledge-cli@latest --registry http://10.143.57.12:4873
+npm i -g @himate/knowledge-cli@latest --registry http://100.102.196.131:4873
 # npm 12
-npm i -g @himate/knowledge-cli@latest --registry http://10.143.57.12:4873 --allow-scripts=@himate/knowledge-cli
+npm i -g @himate/knowledge-cli@latest --registry http://100.102.196.131:4873 --allow-scripts=@himate/knowledge-cli
 ```
 
 CLI 安装脚本保留 `logs/` 和 `tools/deploy/models/`。需要继续使用旧版本创建的 `.venv` 时，通过 `HIMATE_KNOWLEDGE_PYTHON` 显式指定其中的解释器。更新后运行 `knowledge doctor --environment-only`，如有新的依赖缺口再运行 `knowledge setup`。

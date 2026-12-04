@@ -9,7 +9,7 @@ const path = require("node:path");
 
 const CLI = "@himate/knowledge-cli";
 const MODELS = "@himate/knowledge-models";
-const REGISTRY = "http://10.143.57.12:4873";
+const REGISTRY = "http://100.102.196.131:4873";
 const DISPATCHER = "distribution/npm/knowledge.js";
 const WINDOWS = process.platform === "win32";
 const CAPABILITIES = new Set(["documents", "ocr", "libreoffice"]);
@@ -207,10 +207,37 @@ function diagnostics(payload) {
     : [];
 }
 
+function cliUpgradeCause(probe, report) {
+  if (probe.error || !Number.isInteger(probe.status) || probe.status === 0) return null;
+  const knownImport = /^(?:ModuleNotFoundError: )?No module named ['"](jsonschema|yaml)['"]$/u;
+  if (report) {
+    const gaps = diagnostics(report);
+    if (report.status !== "error" || report.phase !== "invalid" || !report.data
+        || typeof report.data !== "object" || Array.isArray(report.data)
+        || !Array.isArray(report.diagnostics) || report.diagnostics.length !== 1 || gaps.length !== 1) return null;
+    const [{ code, message }] = gaps;
+    if (code === "INVALID_ARGUMENT") {
+      return probe.status === 2 && /^unrecognized arguments: --usage-origin (?:background|tool)$/u.test(message) ? "usage-origin" : null;
+    }
+    return ["INVALID_INPUT", "RUNTIME_UNAVAILABLE"].includes(code) ? knownImport.exec(message)?.[1] || null : null;
+  }
+  if (typeof probe.stdout === "string" && probe.stdout.trim()) return null;
+  const lastLine = String(probe.stderr || "").trimEnd().split(/\r?\n/u).at(-1);
+  return /^ModuleNotFoundError: No module named ['"](jsonschema|yaml)['"]$/u.exec(lastLine)?.[1] || null;
+}
+
 function checkInstalled(knowledge, root, flags, find, execute, receipt) {
   const target = root ? ["--knowledge-root", root] : ["--environment-only", "--dependencies-only"];
-  const probe = execute(knowledge.argv, ["doctor", ...target, ...flags, "--json"]);
+  const probe = execute(knowledge.argv, ["doctor", ...target, ...flags, "--json", "--usage-origin", "background"]);
   const report = subprocessReport(probe);
+  const upgrade = cliUpgradeCause(probe, report);
+  if (upgrade) {
+    receipt.planned.push("install_cli");
+    receipt.diagnostics.push(upgrade === "usage-origin"
+      ? { code: "KNOWLEDGE_CLI_UPDATE_REQUIRED", message: "当前 knowledge CLI 版本过旧，请在安装会话中更新后重试。" }
+      : { code: "DEPENDENCY_UNAVAILABLE", message: `执行端缺少 Python 依赖 ${upgrade}，请在安装会话中补齐后重试。` });
+    return true;
+  }
   if (!report) {
     probePython(find, execute, false);
     fail("KNOWLEDGE_START_FAILED", "已安装的 knowledge 无法运行，请确认执行端的 Python 和 CLI。");

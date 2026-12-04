@@ -15,7 +15,7 @@ Knowledge MCP 是可选调用入口。本 Skill 为已确认的本机或 SSH 执
 
 ## 检查、修复与续办
 
-从宿主加载的本 Skill 目录定位 [安装器](scripts/setup.cjs)。确认实际执行端能调用 Node.js，然后运行只读检查并读取一条 JSON 回执。Node.js 不可用时报告缺项。通过 SSH 调用时，参数中的安装器和知识根都使用远端绝对路径。
+从宿主加载的本 Skill 目录定位 [安装器](scripts/setup.cjs)。确认实际执行端能调用 Node.js，然后运行只读检查并读取一条 JSON 回执。缺少 Node.js、npm、可用 Python 或受信任的安装器时，先确认实际缺项；已有环境修复授权时，在同一执行端、账户内补齐前置条件或修正启动路径，再继续检查与安装。需要系统权限且当前无法取得时，报告具体阻塞及已完成步骤。通过 SSH 调用时，参数中的安装器和知识根都使用远端绝对路径。
 
 ```text
 node "<已安装 Skill 目录>/scripts/setup.cjs" check --knowledge-root "<知识根绝对路径>" --json
@@ -36,7 +36,7 @@ node "<已安装 Skill 目录>/scripts/setup.cjs" install --knowledge-root "<知
 |---|---|
 | `ready` | 核对实际知识根、`capability`、`knowledge.argv` 和 `knowledge.version`。环境专用检查的知识根为空。 |
 | `needs_setup` | 根据 `planned` 告知实际主机、账户和缺项。用户已授权或宿主已有相应授权时，下一步直接运行 `install`。需要授权时合并确认一次。 |
-| `blocked` | 报告 `diagnostics`，例如缺 Node.js、npm、可用 Python，或知识根、网络、权限存在问题。按具体诊断续办。 |
+| `blocked` | 按 `diagnostics` 续办：环境缺项在已有授权内修复后重新 `check`；知识根不存在、不可访问或入口无效时说明具体路径问题，请用户重选；SSH 连接或映射失败时引导修复既有通道并测试，再检查原知识根。 |
 
 执行器返回 0、2、1 时分别对应 `ready`、`needs_setup`、`blocked`。安装器在实际账户按缺项执行 npm 安装和 `knowledge setup`，并复查。npm 安装使用团队内网 registry 和对应包的安装脚本授权。以 `install` 的回执判断 npm 是否可用，单独请求 registry 的结果不能替代安装回执。只缺执行端依赖时复用现有 npm 包。系统安装权限不足时，按回执提示由执行端管理员补齐。命令超时、会话断开或安装中途失败时，先核实原安装状态并重新 `check`，以实际已完成的步骤决定是否重试。
 

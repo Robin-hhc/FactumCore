@@ -5,7 +5,7 @@
 配置好内网 npm 源后，按以下顺序安装。执行机器需要 Node.js 18 或更新版本，以及带 pip 的 Python 3.10–3.12。 [npm 安装说明](docs/NPM-PUBLISH.md)
 
 ```sh
-npm install -g @himate/knowledge-cli --registry http://10.143.57.12:4873 --allow-scripts=@himate/knowledge-cli
+npm install -g @himate/knowledge-cli --registry http://100.102.196.131:4873 --allow-scripts=@himate/knowledge-cli
 knowledge --version
 knowledge setup
 ```

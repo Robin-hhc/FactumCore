@@ -10,7 +10,7 @@ const { runSetup } = require("../../skills/hs-knowledge-setup/scripts/setup.cjs"
 
 const CLI = "@himate/knowledge-cli";
 const MODELS = "@himate/knowledge-models";
-const REGISTRY = "http://10.143.57.12:4873";
+const REGISTRY = "http://100.102.196.131:4873";
 const VERSION = require("../../../himate-tools/package.json").version;
 const manifest = require("../../../himate-tools/distribution/models/manifest.json");
 
@@ -67,13 +67,20 @@ function fixture(t) {
       assert.deepEqual(args.slice(3), ["--registry", REGISTRY, "--allow-scripts=" + args[2]]);
       if (args[2] === MODELS) installModels();
       if (args[2] === CLI && state.cliInstallError) return respond("", 1);
-      if (args[2] === CLI) installCli();
+      if (args[2] === CLI) {
+        installCli();
+        if (!state.keepDoctorFailure) state.doctorFailure = null;
+      }
       return respond("");
     }
     assert.deepEqual(argv, [process.execPath, dispatcher]);
     const scope = args.includes("--capability") ? args[args.indexOf("--capability") + 1] : null;
     assert.ok([null, "documents", "libreoffice"].includes(scope));
     const flags = scope ? ["--capability", scope] : [];
+    if (args[0] === "doctor") {
+      assert.deepEqual(args.slice(-3), ["--json", "--usage-origin", "background"]);
+      if (state.doctorFailure && (!state.failureNeedsUsageOrigin || args.includes("--usage-origin"))) return state.doctorFailure;
+    }
     const report = { status: "ready", toolkit_version: VERSION, tool_root: toolRoot, python, diagnostics: [] };
     if (!state.dependencies) report.diagnostics.push({ code: "DEPENDENCY_UNAVAILABLE", message: "missing locked dependency" });
     if (scope && !state.documents) report.diagnostics.push({ code: "DEPENDENCY_UNAVAILABLE", message: "missing Docling" });
@@ -89,10 +96,10 @@ function fixture(t) {
       return respond({ ...report, status: "ready", python: state.setupPython, diagnostics: [] });
     }
     if (args.includes("--environment-only")) {
-      assert.deepEqual(args, ["doctor", "--environment-only", "--dependencies-only", ...flags, "--json"]);
+      assert.deepEqual(args, ["doctor", "--environment-only", "--dependencies-only", ...flags, "--json", "--usage-origin", "background"]);
       return respond(report);
     }
-    assert.deepEqual(args, ["doctor", "--knowledge-root", root, ...flags, "--json"]);
+    assert.deepEqual(args, ["doctor", "--knowledge-root", root, ...flags, "--json", "--usage-origin", "background"]);
     const valid = report.status === "ready" && !state.brokenConfig;
     return respond({
       status: valid ? "ok" : "blocked", phase: valid ? "ready" : "blocked",
@@ -168,7 +175,7 @@ test("documents install uses only the canonical CLI and checks the root once per
   f.state.libreOfficeGap = "LIBREOFFICE_MISSING";
   const ready = f.setup("install", "documents");
   const flags = ["--capability", "documents", "--json"];
-  const doctor = ["doctor", "--knowledge-root", f.root, ...flags];
+  const doctor = ["doctor", "--knowledge-root", f.root, ...flags, "--usage-origin", "background"];
   assert.equal(ready.status, "ready", JSON.stringify(ready));
   assert.equal(ready.models.status, "not_requested");
   assert.deepEqual(ready.performed, ["setup_python"]);
@@ -187,7 +194,7 @@ test("missing model alone installs the model package for OCR", (t) => {
   assert.equal(ready.status, "ready");
   assert.equal(ready.models.status, "ready");
   assert.deepEqual(ready.performed, ["install_models"]);
-  assert.deepEqual(f.probes[0], ["doctor", "--knowledge-root", f.root, "--capability", "documents", "--json"]);
+  assert.deepEqual(f.probes[0], ["doctor", "--knowledge-root", f.root, "--capability", "documents", "--json", "--usage-origin", "background"]);
 });
 
 test("explicit environment-only repair does not infer a knowledge root", (t) => {
@@ -292,4 +299,139 @@ test("does not report ready when Python changed during capability setup", (t) =>
   assert.equal(blocked.status, "blocked");
   assert.equal(blocked.diagnostics.at(-1).code, "DEPENDENCY_INSTALL_FAILED");
   assert.deepEqual(blocked.performed, []);
+});
+
+
+function doctorError(code, message, extras = {}) {
+  return { status: 2, stdout: JSON.stringify({ status: "error", phase: "invalid", data: {},
+    diagnostics: [{ code, message }], ...extras }) };
+}
+
+test("check probes the host usage-origin capability before declaring ready", (t) => {
+  const f = fixture(t);
+  f.installCli();
+  f.state.dependencies = true;
+  f.state.failureNeedsUsageOrigin = true;
+  f.state.doctorFailure = doctorError("INVALID_ARGUMENT", "unrecognized arguments: --usage-origin background");
+  const check = f.setup("check");
+  assert.equal(check.status, "needs_setup");
+  assert.deepEqual(check.planned, ["install_cli"]);
+  assert.deepEqual(f.changes(), []);
+});
+
+test("verified older CLI upgrades only known host capability or startup failures", async (t) => {
+  const cases = [
+    ["background usage argument", doctorError("INVALID_ARGUMENT", "unrecognized arguments: --usage-origin background")],
+    ["tool usage argument", doctorError("INVALID_ARGUMENT", "unrecognized arguments: --usage-origin tool")],
+    ["jsonschema structured import", doctorError("INVALID_INPUT", "No module named 'jsonschema'")],
+    ["yaml runtime import", doctorError("RUNTIME_UNAVAILABLE", "No module named 'yaml'")],
+    ["jsonschema traceback", { status: 1, stdout: "", stderr: "Traceback (most recent call last):\nprivate path must stay private\nModuleNotFoundError: No module named 'jsonschema'\n" }],
+    ["yaml traceback", { status: 1, stdout: "", stderr: 'Traceback (most recent call last):\nModuleNotFoundError: No module named "yaml"\n' }],
+  ];
+  for (const [name, failure] of cases) {
+    await t.test(name, (child) => {
+      const f = fixture(child);
+      f.installCli();
+      f.state.dependencies = true;
+      f.state.doctorFailure = failure;
+      const check = f.setup("check");
+      assert.equal(check.status, "needs_setup", JSON.stringify(check));
+      assert.deepEqual(check.planned, ["install_cli"]);
+      assert.deepEqual(f.changes(), []);
+      assert.deepEqual(check.diagnostics.map(({ code }) => code), [name.includes("usage argument")
+        ? "KNOWLEDGE_CLI_UPDATE_REQUIRED" : "DEPENDENCY_UNAVAILABLE"]);
+      if (name.includes("jsonschema")) assert.match(check.diagnostics[0].message, /jsonschema/u);
+      if (name.includes("yaml")) assert.match(check.diagnostics[0].message, /yaml/u);
+      assert.equal(JSON.stringify(check).includes("private path"), false);
+      const ready = f.setup("install");
+      assert.equal(ready.status, "ready", JSON.stringify(ready));
+      assert.deepEqual(ready.performed, ["install_cli"]);
+      assert.equal(f.probes.filter(([action]) => action === "doctor").length, 3);
+      assert.deepEqual(f.changes().map(([action]) => action), ["install"]);
+    });
+  }
+});
+
+test("environment-only check and upgrade use the same host capability probe", (t) => {
+  const f = fixture(t);
+  f.installCli();
+  f.state.dependencies = true;
+  f.state.doctorFailure = doctorError("INVALID_ARGUMENT", "unrecognized arguments: --usage-origin background");
+  const args = ["--environment-only", "--json"];
+  assert.equal(runSetup(["check", ...args], f.context).status, "needs_setup");
+  assert.deepEqual(f.changes(), []);
+  const ready = runSetup(["install", ...args], f.context);
+  assert.equal(ready.status, "ready", JSON.stringify(ready));
+  assert.deepEqual(ready.performed, ["install_cli"]);
+  assert.equal(ready.knowledge_root, null);
+});
+
+test("an upgrade can expose existing Python dependency setup without another npm install", (t) => {
+  const f = fixture(t);
+  f.installCli();
+  f.state.doctorFailure = doctorError("INVALID_ARGUMENT", "unrecognized arguments: --usage-origin background");
+  const ready = f.setup("install");
+  assert.equal(ready.status, "ready", JSON.stringify(ready));
+  assert.deepEqual(ready.performed, ["install_cli", "setup_python"]);
+  assert.deepEqual(f.changes().map(([action]) => action), ["install", "setup"]);
+});
+
+test("npm success cannot hide an unresolved CLI upgrade requirement", (t) => {
+  const f = fixture(t);
+  f.installCli();
+  f.state.dependencies = true;
+  f.state.keepDoctorFailure = true;
+  f.state.doctorFailure = doctorError("INVALID_ARGUMENT", "unrecognized arguments: --usage-origin background");
+  const blocked = f.setup("install");
+  assert.equal(blocked.status, "blocked");
+  assert.equal(blocked.diagnostics.at(-1).code, "NPM_INSTALL_INCOMPLETE");
+  assert.deepEqual(blocked.performed, ["install_cli"]);
+  assert.equal(f.changes().length, 1);
+});
+
+test("unrelated arguments, modules, output, and business errors never trigger upgrades", async (t) => {
+  const known = doctorError("INVALID_ARGUMENT", "unrecognized arguments: --usage-origin background");
+  const cases = [
+    ["another argument", doctorError("INVALID_ARGUMENT", "unrecognized arguments: --future-flag background")],
+    ["extra rejected argument", doctorError("INVALID_ARGUMENT", "unrecognized arguments: --usage-origin background --future-flag")],
+    ["unknown usage value", doctorError("INVALID_ARGUMENT", "unrecognized arguments: --usage-origin service")],
+    ["unknown structured module", doctorError("INVALID_INPUT", "No module named 'other_module'")],
+    ["unknown traceback module", { status: 1, stdout: "", stderr: "ModuleNotFoundError: No module named 'other_module'\n" }],
+    ["module subpackage", doctorError("INVALID_INPUT", "No module named 'jsonschema.validators'")],
+    ["business error", doctorError("CONFIG_INVALID", "No module named 'jsonschema'")],
+    ["wrong phase", doctorError("INVALID_ARGUMENT", "unrecognized arguments: --usage-origin background", { phase: "ready" })],
+    ["success exit", { ...known, status: 0 }],
+    ["wrong argparse exit", { ...known, status: 3 }],
+    ["spawn error", { ...known, error: new Error("spawn failed") }],
+    ["non JSON noise", { status: 1, stdout: "No module named 'jsonschema'", stderr: "" }],
+    ["noise with known stderr", { status: 1, stdout: "unexpected data", stderr: "ModuleNotFoundError: No module named 'yaml'\n" }],
+    ["stderr final line is unrelated", { status: 1, stdout: "", stderr: "ModuleNotFoundError: No module named 'yaml'\nsomething else\n" }],
+    ["multiple diagnostics", doctorError("INVALID_ARGUMENT", "unrecognized arguments: --usage-origin background", {
+      diagnostics: [{ code: "INVALID_ARGUMENT", message: "unrecognized arguments: --usage-origin background" },
+        { code: "CONFIG_INVALID", message: "invalid configuration" }] })],
+    ["invalid envelope", doctorError("INVALID_ARGUMENT", "unrecognized arguments: --usage-origin background", { data: [] })],
+  ];
+  for (const [name, failure] of cases) {
+    await t.test(name, (child) => {
+      const f = fixture(child);
+      f.installCli();
+      f.state.dependencies = true;
+      f.state.doctorFailure = failure;
+      const blocked = f.setup("install");
+      assert.equal(blocked.status, "blocked", JSON.stringify(blocked));
+      assert.equal(blocked.planned.includes("install_cli"), false);
+      assert.deepEqual(f.changes(), []);
+    });
+  }
+});
+
+test("an unverified tool cannot use an import failure to authorize upgrading", (t) => {
+  const f = fixture(t);
+  write(path.join(f.toolRoot, "knowledge.py"), "# unverified local tool");
+  f.state.doctorFailure = { status: 1, stdout: "", stderr: "ModuleNotFoundError: No module named 'jsonschema'\n" };
+  const blocked = f.setup("install");
+  assert.equal(blocked.status, "blocked");
+  assert.deepEqual(blocked.planned, []);
+  assert.equal(blocked.diagnostics[0].code, "KNOWLEDGE_INSTALL_UNVERIFIED");
+  assert.deepEqual(f.probes, []);
 });

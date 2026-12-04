@@ -9,7 +9,7 @@
 执行机器需要 Node.js 18 或更新版本，以及带 pip 的 Python 3.10–3.12。本地知识库使用 OpenFlow 启动账户。Windows 宿主通过 Samba 绑定共享目录时，使用现有 SSH MCP 所连接的 Linux 账户，在 Linux 对端执行以下命令。
 
 ```sh
-npm install -g @himate/knowledge-cli --registry http://10.143.57.12:4873 --allow-scripts=@himate/knowledge-cli
+npm install -g @himate/knowledge-cli --registry http://100.102.196.131:4873 --allow-scripts=@himate/knowledge-cli
 knowledge --version
 knowledge setup
 ```
@@ -23,7 +23,7 @@ npm 注册全局 `knowledge` 命令。`knowledge setup` 用选定的 Python 安�
 ```sh
 knowledge setup --capability documents
 # 准备默认离线 OCR 模型
-npm install -g @himate/knowledge-models --registry http://10.143.57.12:4873 --allow-scripts=@himate/knowledge-models
+npm install -g @himate/knowledge-models --registry http://100.102.196.131:4873 --allow-scripts=@himate/knowledge-models
 # 需要后备渲染 Office 矢量图时
 knowledge setup --capability libreoffice
 ```

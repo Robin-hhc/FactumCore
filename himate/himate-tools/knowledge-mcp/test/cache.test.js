@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { writeFile, readFile, appendFile, mkdir } from 'node:fs/promises';
+import { writeFile, readFile, appendFile, mkdir, rename, symlink, lstat, unlink } from 'node:fs/promises';
 import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { cli, python, testRoot, environment, fixture, connect, invoke, panelOperations } from '../test-support/stdio.js';
+import { ReadCache } from '../src/cache.js';
 
 async function counted(name) {
   const root = await fixture(name);
@@ -50,6 +51,94 @@ test('real CLI warm card reads avoid doctor overview and body subprocesses while
     assert.equal(summary.structuredContent.data.totals.reads, 4);
     assert.equal(summary.structuredContent.data.totals.citations, 0);
   } finally { await session.close(); }
+});
+
+async function replacePublishedDirectoryWithAlias(root) {
+  const artifacts = path.join(root, 'artifacts'), retained = path.join(root, 'artifacts-original');
+  await rename(artifacts, retained);
+  try {
+    await symlink(retained, artifacts, process.platform === 'win32' ? 'junction' : 'dir');
+    assert.ok((await lstat(artifacts)).isSymbolicLink(), 'The fixture must create an actual directory alias');
+  } catch (error) { await rename(retained, artifacts); throw error; }
+  return async () => { await unlink(artifacts); await rename(retained, artifacts); };
+}
+
+test('a parent directory junction rejects public context and warm card reads without altering the index', async () => {
+  const target = await counted('directory-alias');
+  const session = await connect(target.root, { ...target.config, profile: 'host', usage_context: { origin: 'background' } });
+  let restore;
+  try {
+    const first = await session.client.callTool({ name: 'knowledge_read', arguments: { card_id: 'shared' } });
+    assert.equal(first.isError, undefined, JSON.stringify(first));
+    const revision = first.structuredContent.data.view_revision;
+    const context = await session.client.callTool({ name: 'knowledge_read_context', arguments: {} });
+    assert.equal(context.structuredContent.data.view_revision, revision);
+    const index = path.join(target.root, 'artifacts/knowledge.sqlite');
+    const originalBytes = await readFile(index);
+    restore = await replacePublishedDirectoryWithAlias(target.root);
+    for (const [name, args] of [['knowledge_read_context', {}], ['knowledge_read', { card_id: 'shared', view_revision: revision }]]) {
+      const rejected = await session.client.callTool({ name, arguments: args });
+      assert.equal(rejected.isError, true, JSON.stringify(rejected));
+      assert.equal(rejected.structuredContent.diagnostics[0].code, 'UNSAFE_PATH');
+      assert.equal(rejected.structuredContent.data?.view_revision, undefined);
+    }
+    assert.deepEqual(await readFile(path.join(target.root, 'artifacts-original/knowledge.sqlite')), originalBytes);
+  } finally { await session.close(); if (restore) await restore(); }
+});
+
+test('a published index file symlink cannot return a cached revision', async t => {
+  const target = await counted('index-file-alias');
+  const session = await connect(target.root, { ...target.config, profile: 'host', usage_context: { origin: 'background' } });
+  const index = path.join(target.root, 'artifacts/knowledge.sqlite'), retained = path.join(target.root, 'artifacts/copied.sqlite');
+  let moved = false, linked = false;
+  try {
+    const first = await session.client.callTool({ name: 'knowledge_read_context', arguments: {} });
+    assert.ok(first.structuredContent.data.view_revision);
+    const originalBytes = await readFile(index);
+    await rename(index, retained); moved = true;
+    try { await symlink(retained, index, 'file'); linked = true; }
+    catch (error) {
+      if (['EPERM', 'EACCES', 'ENOTSUP'].includes(error.code)) { t.skip('The execution account cannot create file symlinks'); return; }
+      throw error;
+    }
+    assert.ok((await lstat(index)).isSymbolicLink());
+    const rejected = await session.client.callTool({ name: 'knowledge_read_context', arguments: {} });
+    assert.equal(rejected.isError, true, JSON.stringify(rejected));
+    assert.equal(rejected.structuredContent.diagnostics[0].code, 'UNSAFE_PATH');
+    assert.equal(rejected.structuredContent.data?.view_revision, undefined);
+    assert.deepEqual(await readFile(retained), originalBytes);
+  } finally { await session.close(); if (linked) await unlink(index); if (moved) await rename(retained, index); }
+});
+
+test('unrelated usage files in artifacts preserve warm context and card caching', async () => {
+  const target = await counted('directory-noise');
+  const session = await connect(target.root, { ...target.config, profile: 'host', usage_context: { origin: 'background' } });
+  try {
+    const read = () => session.client.callTool({ name: 'knowledge_read', arguments: { card_id: 'shared' } });
+    const first = await read();
+    const revision = first.structuredContent.data.view_revision;
+    const before = await target.calls();
+    await writeFile(path.join(target.root, 'artifacts/unrelated-usage-note.json'), '{"reads":1}\n');
+    const context = await session.client.callTool({ name: 'knowledge_read_context', arguments: {} });
+    assert.equal(context.structuredContent.data.view_revision, revision);
+    assert.match((await read()).structuredContent.data.body, /exactly 3 times/);
+    const after = await target.calls();
+    const reads = calls => calls.filter(call => call.argv[0] === 'doctor' || call.argv[0] === 'library');
+    assert.deepEqual(reads(after), reads(before), 'Unrelated directory entries must not start doctor, overview or body subprocesses');
+  } finally { await session.close(); }
+});
+
+test('an index ticket is invalid after its parent directory becomes a junction', async () => {
+  const root = await fixture('directory-alias-ticket');
+  const cache = new ReadCache({ root }, { run: async (words, request) => invoke(root, words, request) }, () => assert.fail('Health is outside this index-ticket case'));
+  assert.equal((await cache.publication()).status, 'ok');
+  cache.put('cached-card', { body: 'The previously read body' });
+  const ticket = cache.ticket();
+  const restore = await replacePublishedDirectoryWithAlias(root);
+  try {
+    assert.equal(await cache.valid(ticket), false, 'Directory identity changes must invalidate in-flight published reads');
+    assert.equal(cache.summary().entries, 0);
+  } finally { await restore(); }
 });
 
 test('external reindex invalidates warm reads and keeps old-revision rejection authoritative', async () => {

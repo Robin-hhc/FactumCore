@@ -1,4 +1,4 @@
-import { stat, readFile } from 'node:fs/promises';
+import { stat, lstat, readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
 import { parse as parseYaml } from 'yaml';
@@ -13,6 +13,21 @@ async function stamp(paths) {
     catch (error) { return [file, error.code]; }
   }));
   return createHash('sha256').update(JSON.stringify(values)).digest('hex');
+}
+
+async function indexStamp(paths) {
+  const directories = new Set(paths.map(file => path.dirname(file)));
+  const values = await Promise.all([...new Set([...paths, ...directories])].sort().map(async file => {
+    try {
+      const value = await lstat(file, { bigint: true });
+      const identity = [file, value.dev, value.ino, value.mode, value.isSymbolicLink()];
+      // Directory contents (usage files, journals, etc.) are not publication
+      // changes. Watch directory identity without following a symlink/junction.
+      return { identity: (directories.has(file) ? identity : [...identity, value.size, value.mtimeNs, value.ctimeNs]).map(String), linked: value.isSymbolicLink() };
+    } catch (error) { return { identity: [file, error.code], linked: false }; }
+  }));
+  return { stamp: createHash('sha256').update(JSON.stringify(values.map(value => value.identity))).digest('hex'),
+    linked: values.some(value => value.linked) };
 }
 
 function relativeFile(root, value) {
@@ -88,20 +103,24 @@ export class ReadCache {
   }
 
   async publication(signal, force = false) {
-    const before = await stamp(this.indexPaths);
-    if (!force && this.published?.stamp === before) return this.published.result;
+    const before = await indexStamp(this.indexPaths);
+    if (before.linked) { this.invalidate(); return failure('UNSAFE_PATH', 'Published index files and their direct directory must not be symbolic links or junctions.'); }
+    if (!force && this.published?.stamp === before.stamp) return this.published.result;
     this.invalidate();
     const result = await this.runner.run(['library', 'overview'], {}, signal);
-    if (before !== await stamp(this.indexPaths)) return failure('KNOWLEDGE_CONTEXT_CHANGED', 'The published view changed while being read. Retry.');
+    const after = await indexStamp(this.indexPaths);
+    if (after.linked) { this.invalidate(); return failure('UNSAFE_PATH', 'Published index files and their direct directory must not be symbolic links or junctions.'); }
+    if (before.stamp !== after.stamp) return failure('KNOWLEDGE_CONTEXT_CHANGED', 'The published view changed while being read. Retry.');
     if (ok(result) && (typeof result.data.view_revision !== 'string' || !result.data.view_revision)) return failure('KNOWLEDGE_CLI_PROTOCOL_ERROR', 'Published overview did not provide a view_revision.');
-    if (ok(result)) this.published = { stamp: before, result };
+    if (ok(result)) this.published = { stamp: before.stamp, result };
     return result;
   }
 
   ticket() { return { generation: this.generation, index: this.published?.stamp, health: this.healthy?.stamp }; }
 
   async valid(ticket) {
-    const valid = ticket.generation === this.generation && ticket.index === await stamp(this.indexPaths)
+    const index = await indexStamp(this.indexPaths);
+    const valid = !index.linked && ticket.generation === this.generation && ticket.index === index.stamp
       && (!ticket.health || ticket.health === await stamp(this.healthPaths));
     if (!valid) this.invalidate();
     return valid;

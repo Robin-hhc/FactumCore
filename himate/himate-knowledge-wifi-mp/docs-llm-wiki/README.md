@@ -9,4 +9,4 @@
 
 LLM Wiki 的基本机制、外部实现试用及 HiMate 对照见[LLM Wiki 实现调研](research/知识库实现调研.md)。
 
-环境安装参数、面板 CLI 契约和验收入口由工具包提供。[工具文档](../../himate-tools/docs/README.md)
+环境安装参数、面板 CLI 契约和验收入口由工具包提供。[工具文档](../../himate-tools/knowledge-cli/docs/README.md)

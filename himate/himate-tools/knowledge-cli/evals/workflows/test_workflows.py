@@ -28,14 +28,14 @@ def distribution(tmp_path):
     for relative in ("knowledge.py", "runtime/manifest.json",
                      "runtime/requirements.lock.txt", "runtime/himate_knowledge/__init__.py",
                      "runtime/himate_knowledge/cli.py"):
-        path = tmp_path / "himate-tools" / relative
+        path = tmp_path / "himate-tools/knowledge-cli" / relative
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text("synthetic runtime placeholder\n", encoding="utf-8")
     return capabilities
 
 
 def validate_distribution(capabilities):
-    return validator_module().validate(capabilities.with_name("himate-tools"))
+    return validator_module().validate(capabilities.with_name("himate-tools") / "knowledge-cli")
 
 
 def workflow_nodes(workflow):
@@ -54,6 +54,10 @@ def follow(nodes, start, exits):
 
 def test_current_distribution_is_structurally_valid():
     assert validator_module().validate(TOOL_ROOT, CAPABILITIES_ROOT) == []
+
+
+def test_nested_cli_distribution_finds_default_capabilities(distribution):
+    assert validate_distribution(distribution) == []
 
 
 @pytest.mark.parametrize("skill,operation", [

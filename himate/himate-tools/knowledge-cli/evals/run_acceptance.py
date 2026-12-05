@@ -164,16 +164,16 @@ def main(argv=None):
     parser.add_argument("--groups", nargs="+", help="Exact group names; default includes every group available to the profile")
     parser.add_argument("--baseline", type=Path, help="Previous summary.json; comparison is advisory only")
     parser.add_argument("--capabilities-root", type=Path,
-                        help="Source containing skills and workflows; defaults to adjacent himate-skills")
+                        help="Source containing skills and workflows; defaults to himate-skills beside himate-tools")
     args = parser.parse_args(argv)
     try:
         groups = select_groups(ROOT, args.profile, args.groups)
     except ValueError as exc:
         parser.error(str(exc))
-    capabilities = args.capabilities_root or ROOT.parent / "himate-skills"
+    capabilities = args.capabilities_root or ROOT.parent.parent / "himate-skills"
     try:
         storage = RunStorage(args.output_dir, args.temp_dir, args.cleanup_temp,
-                             [ROOT, capabilities, ROOT.parent.parent / "main"])
+                             [ROOT, capabilities, ROOT.parent.parent.parent / "main"])
     except (ValueError, OSError) as exc:
         parser.error(str(exc))
     output = storage.output

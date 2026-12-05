@@ -1,8 +1,8 @@
 # 安装与部署
 
-在宿主部署 Skills 和 Workflows，在实际运行 `knowledge` 的机器上准备 CLI 和基础 Python 依赖。文档解析工具和模型可在使用前按需补齐。[HiMate 知识库使用指南](../../himate-knowledge-wifi-mp/docs-llm-wiki/HiMate知识库使用指南.md)
+在宿主部署 Skills 和 Workflows，在实际运行 `knowledge` 的机器上准备 CLI 和基础 Python 依赖。文档解析工具和模型可在使用前按需补齐。[HiMate 知识库使用指南](../../../himate-knowledge-wifi-mp/docs-llm-wiki/HiMate知识库使用指南.md)
 
-能力包已经安装时，可以让 Agent 使用 [`hs-knowledge-setup`](../../himate-skills/skills/hs-knowledge-setup/README.md) 检查指定知识库的环境，按诊断补齐缺项并复查。查询、入库或巡检的自检发现缺少工具时，也会加载该 Skill。终端安装命令如下。
+能力包已经安装时，可以让 Agent 使用 [`hs-knowledge-setup`](../../../himate-skills/skills/hs-knowledge-setup/README.md) 检查指定知识库的环境，按诊断补齐缺项并复查。查询、入库或巡检的自检发现缺少工具时，也会加载该 Skill。终端安装命令如下。
 
 ## 安装基础环境
 
@@ -34,7 +34,7 @@ knowledge setup --capability libreoffice
 
 能力安装器由 `himate-skills` 维护。进入该目录，Windows 运行 `.\deploy.ps1`，Linux 运行 `sh ./deploy.sh`，按提示选择宿主的能力目录。脚本从自身的 `skills/` 和 `workflows/` 安装包，安装完成后输出各目标的数量。
 
-自定义目标目录、无人值守安装和安装测试见[能力仓安装说明](../../himate-skills/README.md)。
+自定义目标目录、无人值守安装和安装测试见[能力仓安装说明](../../../himate-skills/README.md)。
 
 ## 启动 OpenFlow
 

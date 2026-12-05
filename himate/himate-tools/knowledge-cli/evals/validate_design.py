@@ -123,7 +123,7 @@ def load(path):
 def validate(root, capabilities_root=None):
     root = Path(root).resolve()
     capabilities_root = (Path(capabilities_root).resolve() if capabilities_root is not None
-                         else root.parent / "himate-skills")
+                         else root.parent.parent / "himate-skills")
     errors = []
     for ref in ("knowledge.py", "runtime/manifest.json",
                 "runtime/requirements.lock.txt", "runtime/himate_knowledge/__init__.py",
@@ -256,7 +256,7 @@ def main():
         help="Tool source root containing the runtime",
     )
     parser.add_argument("--capabilities-root", type=Path,
-                        help="Source containing skills and workflows; defaults to adjacent himate-skills")
+                        help="Source containing skills and workflows; defaults to himate-skills beside himate-tools")
     args = parser.parse_args()
     errors = validate(args.source_root, args.capabilities_root)
     report = {

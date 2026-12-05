@@ -17,7 +17,7 @@ import sys
 
 sys.dont_write_bytecode = True
 PROJECT = Path(__file__).resolve().parents[2]
-GOVERNANCE = PROJECT / "himate/himate-tools/runtime/governance"
+GOVERNANCE = PROJECT / "himate/himate-tools/knowledge-cli/runtime/governance"
 sys.path.insert(0, str(GOVERNANCE))
 import yaml
 from contracts.cards_v3 import parse_card

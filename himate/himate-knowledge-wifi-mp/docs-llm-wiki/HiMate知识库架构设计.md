@@ -1,6 +1,6 @@
 # HiMate 知识库架构设计
 
-实现基线为 HiMate 工具包 `0.26.0` 和 OpenFlow 知识库工作台。日常操作、入库节点和页面接口见[使用指南](HiMate知识库使用指南.md)、[详细设计](HiMate知识库详细设计.md)和[面板 CLI 契约](../../himate-tools/docs/面板CLI契约.md)。
+实现基线为 HiMate 工具包 `0.26.0` 和 OpenFlow 知识库工作台。日常操作、入库节点和页面接口见[使用指南](HiMate知识库使用指南.md)、[详细设计](HiMate知识库详细设计.md)和[面板 CLI 契约](../../himate-tools/knowledge-cli/docs/面板CLI契约.md)。
 
 ## 1. 系统目标
 
@@ -172,13 +172,14 @@ repo/                                      业务 manifest 工作区示例
     │   ├── evals/deploy/                    能力安装验证
     │   ├── skills/                         步骤指引、参考与写作模板
     │   └── workflows/                      节点、角色、交接、出口与画布
-    └── himate-tools/                       独立工具包
-        ├── README.md / AGENTS.md           用户入口与维护指引
-        ├── package.json / knowledge.py     npm 元数据与源码入口
-        ├── docs/                          安装、发布和面板接口说明
-        ├── runtime/                       CLI、规则、发行清单与依赖锁
-        ├── distribution/                  npm、宿主环境入口和独立 OCR 模型包
-        └── evals/                         开发测试和验收
+    └── himate-tools/                       独立工具集合
+        ├── README.md / AGENTS.md           集合入口与维护指引
+        └── knowledge-cli/                 @himate/knowledge-cli 发行包
+            ├── package.json / knowledge.py npm 元数据与源码入口
+            ├── docs/                      安装、发布和面板接口说明
+            ├── runtime/                   CLI、规则、发行清单与依赖锁
+            ├── distribution/              npm、宿主环境入口和独立 OCR 模型包
+            └── evals/                     开发测试和验收
 ```
 
 目录图给出默认领域布局，实际知识根由配置选择。七类卡片沿用 `knowledge/index.md` 的类型目录；导航按需维护，卡片查询和来源关系由数据库提供。

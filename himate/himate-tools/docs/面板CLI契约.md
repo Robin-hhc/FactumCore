@@ -12,6 +12,8 @@ printf '%s' '{"limit":20}' | python -B /absolute/tool/root/knowledge.py library 
 
 ## 本地使用统计
 
+CLI 0.26.23 将用户端统计上报部署纳入 `setup --knowledge-root ROOT --input setup.json`；输入仅接受 `{"usage_reporting":{...}}`，内层沿用下述上报配置契约。rooted doctor 可传同一输入做只读预期配置检查，普通 doctor 检查已保存配置；environment-only 检查账户共享每日任务。回执新增 `usage_reporting`，含 `status`、`required`、`configured`、诊断和安全任务摘要，不返回 token。未配置时为可选 `not_configured`，本地缺项通过 setup 修复；doctor 不访问接收端。环境专用回执继续使用 `ready/needs_cli/needs_install`，`environment_status` 保留基础依赖/launcher状态，避免统计任务缺失触发无关 pip 安装。安装后首次上传失败时 `initial_upload.status=deferred`，本地就绪状态保留。详见[每日统计上报](USAGE-COLLECTION.md)。
+
 CLI 在实际执行端自动统计成功的检索和读卡：`search`、`read`、`query` 及 `library/panel search/read` 沿用同一口径。每次成功检索计一次，成功返回零张卡另计一次无结果；失败、超时和参数错误不算无结果。统计不改变原业务响应，也不需要 Skill 增加操作。
 
 | 动作 | 请求 | 成功结果 |

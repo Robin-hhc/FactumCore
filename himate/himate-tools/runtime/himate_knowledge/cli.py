@@ -50,10 +50,12 @@ COMMAND_HELP = {
     "query": ("[TEXT | search TEXT | read CARD_ID]", "Search the knowledge base or read a card."),
     "search": ("[TEXT]", "Search knowledge cards by text and optional tags."),
     "read": ("[CARD_ID]", "Read a full knowledge card."),
-    "usage": ("{summary,sync}", "Read or supplement account-local knowledge usage counts.\n\n"
+    "usage": ("{summary,sync,export,configure,upload,upload-status,run,schedule,collector}", "Read, supplement or explicitly report knowledge usage counts.\n\n"
               "JSON accepts days (1, 7 or 30), limit (1..100) and include_card_counts.\n"
               "sync also accepts up to 500 cache_read/citation events with stable IDs.\n"
-              "Usage data is stored locally and is never uploaded by this command."),
+              "summary/sync stay local. Configure an optional receiver before upload.\n"
+              "run executes saved daily reporting profiles; schedule manages the account's daily task.\n"
+              "collector init/serve/status manages a separate receiver and local dashboard."),
     "patrol": ("{sync,plan,reindex,complete}", "Plan and track knowledge maintenance."),
     "maintain": ("[{audit,lint,reindex,prepare,check,commit}]", "Maintain the knowledge base.\n\n"
                  "  audit    Audit source references. This is the default.\n"
@@ -275,11 +277,15 @@ def execute(args, root, tool_root, manifest_digest):
     action = args.action or (words.pop(0) if words and args.command not in {"search", "read", "query"} else None)
     command = args.command
     if command == "usage":
-        if words or action not in {"summary", "sync"}:
-            raise CommandError("INVALID_ACTION", "Use usage summary or sync")
-        from . import usage
-        run = usage.summary if action == "summary" else usage.sync
-        return envelope("ok", "listed" if action == "summary" else "synced", run(root, tool_root, request)), 0
+        if words:
+            raise CommandError("INVALID_ACTION", "Usage parameters belong in --input")
+        if action in {"summary", "sync"}:
+            from . import usage
+            run = usage.summary if action == "summary" else usage.sync
+            return envelope("ok", "listed" if action == "summary" else "synced", run(root, tool_root, request)), 0
+        from .usage_reporting import dispatch
+        data, phase = dispatch(action, root, tool_root, request)
+        return envelope("failed" if phase == "failed" else "ok", phase, data), int(phase == "failed")
     if command == "repo":
         if words:
             raise CommandError("INVALID_ARGUMENT", "Repository parameters belong in --input")
@@ -426,7 +432,11 @@ def main(argv=None, *, tool_root, manifest):
             return run_environment(tool_root, manifest, action, bin_dir=args.bin_dir, output=output_mode,
                                    dependencies_only=args.dependencies_only, capability=args.capability)
         root = None
-        if args.command != "install-command" or args.knowledge_root is not None:
+        usage_action = args.action or next(iter(args.arguments), None)
+        rootless_usage = args.command == "usage" and usage_action in {"run", "schedule", "collector"}
+        if rootless_usage and args.knowledge_root is not None:
+            raise CommandError("INVALID_ARGUMENT", "This account-level usage action accepts no knowledge root")
+        if not rootless_usage and (args.command != "install-command" or args.knowledge_root is not None):
             root = _knowledge_root(args.knowledge_root, tool_root, diagnostic=args.command == "doctor")
         output = _output_path(root, tool_root, args.output, args.command) if args.output else None
         if args.command == "doctor":

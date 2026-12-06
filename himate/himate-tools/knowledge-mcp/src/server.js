@@ -100,6 +100,28 @@ export function createKnowledgeServer(config, runner, packageVersion) {
   const usage = new UsageQueue(runner, config.usage_origin);
   server.stopUsage = () => usage.stop();
 
+  async function prepareUsageReporting(signal) {
+    const pending = () => failure('USAGE_PENDING', 'Usage synchronization is pending; retry reporting.', 'blocked');
+    let state = usage.status();
+    // The queue holds at most 1000 events; bound even concurrent producers or
+    // partial ACKs so a manual report cannot wait forever to catch up.
+    for (let batch = 0; state.pending_events && batch < 4; batch++) {
+      const before = state.pending_events;
+      try { await usage.flush(signal); } catch { return pending(); }
+      state = usage.status();
+      if (state.pending_events && state.pending_events >= before) return pending();
+    }
+    if (state.pending_events) return pending();
+    if (state.dropped_events || state.state === 'incomplete') {
+      let result;
+      try { result = await runner.run(['usage', 'sync'], { events: [], incomplete: true }, signal); }
+      catch { return pending(); }
+      if (isFailure(result) || result.data.acknowledged_incomplete !== true
+          || !Array.isArray(result.data.acknowledged_event_ids) || result.data.acknowledged_event_ids.length) return pending();
+    }
+    return usage.status().pending_events ? pending() : null;
+  }
+
   async function readPublished(args, signal, expectedPath) {
     const publication = await cache.publication(signal);
     if (isFailure(publication)) return publication;
@@ -174,7 +196,7 @@ export function createKnowledgeServer(config, runner, packageVersion) {
           result = await runner.run(['usage', operation === 'usage-sync' && Object.hasOwn(request, 'events') ? 'sync' : 'summary'], request, signal);
           if (!isFailure(result)) result.data = { ...result.data, coverage: { ...result.data.coverage, incomplete: result.data.coverage?.incomplete || usage.status().state !== 'complete' }, pending_sync: usage.status() };
         } else if (extraDefinitions.some(([known]) => known === operation)) {
-          if (operation === 'usage-export' || operation === 'usage-upload') await usage.flush(signal);
+          if (operation === 'usage-export' || operation === 'usage-upload') result = await prepareUsageReporting(signal);
           const request = { ...args };
           if (operation === 'raw-path' && request.path_base === undefined) request.path_base = request.path.startsWith('docs-raw/') ? 'knowledge-root' : 'docs-raw';
           if (operation === 'ingest-scan' && request.reprocess && !request.code_review && request.source && !request.source.startsWith('docs-raw/')) {

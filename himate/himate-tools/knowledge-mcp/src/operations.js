@@ -9,6 +9,9 @@ const publication = { defer: z.boolean().optional(), reason: text.optional() };
 const stagedFile = saving => z.strictObject({ path: text, staged_path: text,
   [saving ? 'expected_size' : 'size']: z.int().min(0).max(134217728), [saving ? 'expected_sha256' : 'sha256']: sha });
 export const extraDefinitions = [
+  ['usage-export', 'knowledge_usage_export', { knowledge_base_id: z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/), knowledge_base_name: z.string().min(1).max(256).optional(), environment: z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$/).optional() }, 'Export complete daily usage counters from this execution endpoint. Requires CLI 0.26.22+. Does not export query, answer or card text, or configure a collector.'],
+  ['usage-upload', 'knowledge_usage_upload', {}, 'When a user requests a manual report, upload pending usage counters to the collector already configured for this execution account. Requires CLI 0.26.22+. The OS daily task uses the same CLI; this tool does not install a task or change collector settings.'],
+  ['usage-upload-status', 'knowledge_usage_upload_status', {}, 'Read the configured usage reporting status, last attempt/success and errors without uploading. Requires CLI 0.26.22+. Credentials are never returned.'],
   ['source-list', 'knowledge_source_list', { kind: z.enum(['doc', 'code']).optional(), referenced: z.boolean().optional(), card_id: id.optional(), source_id: id.optional() }, 'List registered document or code sources, optionally those cited by a card.'],
   ['source-resolve', 'knowledge_source_resolve', { source_id: id, snapshot_id: id.optional(), hash: sha.optional(), commit: z.string().regex(/^[a-f0-9]{7,64}$/).optional(), parser }, 'Read hs-knowledge-query Skill when checking evidence. Resolve a registered document or code source. Read returned relative refs with native file/SSH tools on data.context.knowledge_root and its endpoint; do not use the conversation cwd.'],
   ['source-extract', 'knowledge_source_extract', { source_id: id, page_start: z.int().positive().optional(), page_end: z.int().positive().optional(), page_range: z.tuple([z.int().positive(), z.int().positive()]).optional(), page_preview: z.boolean().optional(), parser }, 'Read hs-knowledge-query Skill when checking evidence. Extract a registered document. Use native file/image tools at data.context.knowledge_root to read the returned materials; renew or release its read_id when appropriate.'],
@@ -38,9 +41,11 @@ export const extraDefinitions = [
   ['patrol-reindex', 'knowledge_patrol_reindex', { full: z.boolean().optional() }, 'Rebuild the derived index with the original CLI.'],
   ['patrol-complete', 'knowledge_patrol_complete', {}, 'Record original patrol completion and receipt.'],
 ];
-export const ordinaryOperations = new Set(['published-search', 'published-read', 'source-list', 'source-resolve', 'source-extract', 'source-renew', 'source-release', 'repo-status', 'repo-commit', 'usage-summary', 'usage-sync']);
+export const reportingOperations = new Set(['usage-export', 'usage-upload', 'usage-upload-status']);
+export const ordinaryOperations = new Set(['published-search', 'published-read', 'source-list', 'source-resolve', 'source-extract', 'source-renew', 'source-release', 'repo-status', 'repo-commit', 'usage-summary', 'usage-sync', ...reportingOperations]);
 export const writers = new Set(['repo-commit', 'raw-mkdir', 'raw-rmdir', 'raw-save', 'intake-save', 'source-register', 'ingest-scan', 'ingest-check', 'ingest-commit', 'maintain-prepare', 'maintain-check', 'maintain-commit', 'patrol-sync', 'patrol-plan', 'patrol-reindex', 'patrol-complete']);
-export const commands = operation => operation.startsWith('intake-') ? ['raw', { 'intake-categories': 'categories', 'intake-preflight': 'preflight', 'intake-save': 'save-package' }[operation]] : operation.split('-');
+export const commands = operation => operation === 'usage-upload-status' ? ['usage', 'upload-status']
+  : operation.startsWith('intake-') ? ['raw', { 'intake-categories': 'categories', 'intake-preflight': 'preflight', 'intake-save': 'save-package' }[operation]] : operation.split('-');
 export const operationTimeout = operation => ['source-resolve', 'source-extract', 'repo-commit', 'ingest-scan', 'maintain-prepare', 'patrol-sync'].includes(operation) ? 630000
   : operation === 'environment-install' ? 900000 : operation === 'refresh' || operation === 'patrol-reindex' ? 120000
     : extraDefinitions.some(([known]) => known === operation) ? 120000 : 30000;

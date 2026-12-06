@@ -10,6 +10,8 @@ knowledge-mcp --knowledge-root /absolute/native/knowledge-root
 
 Requires Node.js 20 or newer and a compatible CLI (`>=0.26.21 <0.27.0`). CLI dependencies and workspace configuration must pass `knowledge doctor --knowledge-root <root> --json`. Missing CLI installations remain discoverable through `knowledge_system_info`, which returns an explicit blocked result.
 
+Version 0.4.1 adds manual `knowledge_usage_export`, `knowledge_usage_upload` and `knowledge_usage_upload_status` tools. These require CLI 0.26.22 or newer; ordinary reading remains compatible with 0.26.21. Upload uses the execution account's existing collector configuration, never a caller-supplied URL or token. Configure and register daily reporting with the CLI on the actual execution endpoint; the MCP does not own a daily timer or install the collector. `knowledge_system_info.capabilities.usage_reporting` reports whether an allowed reporting operation is supported by the current CLI.
+
 Any MCP harness can launch the server using its usual `command`/`args` configuration:
 
 ```json
@@ -78,7 +80,7 @@ For tool reads, a cache miss is counted by the CLI; a hit queues one adapter-gen
 
 If the queue overflows, `dropped_events` records the loss and this instance remains incomplete even after all retained events are acknowledged. Successful synchronization cannot prove that a dropped event was saved.
 
-A trusted host may submit CLI-compatible `cache_read` and `citation` events through `knowledge_usage_sync`, with `days`, `limit` and `include_card_counts`. A host must retain unacknowledged events and retry the same event payload. Emit citations only for completed answers; tool responses and prefetch do not establish completed-answer citations. The CLI provides the persistent ledger and deduplication.
+A trusted host may submit CLI-compatible `cache_read` and `citation` events through `knowledge_usage_sync`, with `days`, `limit` and `include_card_counts`. With CLI 0.26.22+, a host can also send `incomplete: true` to persist a known collection gap, even with no events; it must require `acknowledged_incomplete: true` before treating that gap as confirmed. The flag is monotonic: false is omitted, never clears an existing gap, and legacy event-only synchronization still works with 0.26.21. Models cannot supply the flag. A host must retain unacknowledged events and retry the same event payload. Emit citations only for completed answers; tool responses and prefetch do not establish completed-answer citations. The CLI provides the persistent ledger and deduplication.
 
 `knowledge_environment_check` calls public `doctor --environment-only`, optionally with `capability: "documents"` or `"libreoffice"`. It preserves the actual readiness stage and dependency details. `knowledge_environment_install` additionally requires `profile: "host"` and explicit inclusion of `environment-install` in `allowed_operations`; it calls public `setup --dependencies-only`. It prepares the chosen Python dependencies without installing the CLI package or registering a new command. Check the MCP/Node package installation and Python document capabilities separately. Missing CLI packages require the operator's ordinary package installation and reconnection. Installation has the advertised bounded environment timeout and supports normal request cancellation.
 

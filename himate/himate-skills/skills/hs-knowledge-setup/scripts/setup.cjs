@@ -16,6 +16,7 @@ const CAPABILITIES = new Set(["documents", "ocr", "libreoffice"]);
 const DEPENDENCY_GAPS = new Set([
   "DEPENDENCY_UNAVAILABLE", "YAML_PARSER_UNAVAILABLE", "LIBREOFFICE_MISSING",
 ]);
+const REPORTING_GAP = "USAGE_REPORTING_SETUP_REQUIRED";
 const MODEL_FILES = [
   "docling-project--docling-layout-heron/config.json",
   "docling-project--docling-layout-heron/preprocessor_config.json",
@@ -56,15 +57,19 @@ function parseArgs(args) {
   const root = rootIndex > 0 ? args[rootIndex + 1] : null;
   const capabilityIndex = args.indexOf("--capability");
   const capability = capabilityIndex > 0 ? args[capabilityIndex + 1] : null;
+  const inputIndex = args.indexOf("--input");
+  const input = inputIndex > 0 ? args[inputIndex + 1] : null;
   const target = rootIndex > 0 ? ["--knowledge-root", root] : ["--environment-only"];
-  const expected = [action, ...target, ...(capabilityIndex > 0 ? ["--capability", capability] : []), "--json"];
+  const expected = [action, ...target, ...(capabilityIndex > 0 ? ["--capability", capability] : []),
+    ...(inputIndex > 0 ? ["--input", input] : []), "--json"];
   if (!["check", "install"].includes(action) || args.length !== expected.length
       || expected.some((value) => !value || args.filter((arg) => arg === value).length !== 1)
       || (capabilityIndex > 0 && !CAPABILITIES.has(capability))
+      || (inputIndex > 0 && (!root || !path.isAbsolute(input || "") || /[\r\n\0]/.test(input)))
       || (rootIndex > 0 && (!path.isAbsolute(root) || /[\r\n\0]/.test(root)))) {
-    fail("INVALID_ARGUMENT", "用法：setup.cjs check|install (--knowledge-root <绝对路径> | --environment-only) [--capability documents|ocr|libreoffice] --json");
+    fail("INVALID_ARGUMENT", "用法：setup.cjs check|install (--knowledge-root <绝对路径> [--input <私有配置绝对路径>] | --environment-only) [--capability documents|ocr|libreoffice] --json");
   }
-  return { action, root, capability };
+  return { action, root, capability, input };
 }
 
 function samePath(a, b) {
@@ -91,6 +96,19 @@ function confirmRoot(root, toolRoot) {
       || inside(toolRoot, actual) || inside(actual, toolRoot)) {
     fail("KNOWLEDGE_ROOT_UNAVAILABLE", "请选择含 config.yml、docs-raw 和 knowledge 的独立知识根。");
   }
+  return actual;
+}
+
+function confirmInput(input) {
+  if (windowsShare(input)) fail("REMOTE_EXECUTION_REQUIRED", "请在已确认的 Linux 对端提供私有上报配置并运行 Setup。");
+  let actual;
+  try {
+    if (ordinaryFile(input)) actual = fs.realpathSync.native(input);
+  } catch {
+    // Keep private configuration content and filesystem exception text local.
+  }
+  if (!actual) fail("SETUP_INPUT_UNAVAILABLE", "无法读取普通私有配置文件，请确认执行端的文件路径和权限。");
+  if (windowsShare(actual)) fail("REMOTE_EXECUTION_REQUIRED", "请在已确认的 Linux 对端提供私有上报配置并运行 Setup。");
   return actual;
 }
 
@@ -207,6 +225,34 @@ function diagnostics(payload) {
     : [];
 }
 
+function uploadSummary(value) {
+  if (!value || typeof value.status !== "string") return null;
+  const summary = { status: value.status };
+  if (typeof value.knowledge_base_id === "string") summary.knowledge_base_id = value.knowledge_base_id;
+  for (const key of ["uploaded_days", "skipped_days"]) {
+    if (Number.isInteger(value[key]) && value[key] >= 0) summary[key] = value[key];
+  }
+  if (typeof value.error === "string" && /^[A-Z][A-Z0-9_]+$/u.test(value.error)) summary.error = value.error;
+  return summary;
+}
+
+function reportingSummary(value) {
+  if (!value || !["not_configured", "disabled", "manual", "ready", "needs_setup", "blocked"].includes(value.status)) return null;
+  const summary = { status: value.status, diagnostics: diagnostics(value) };
+  for (const key of ["configured", "required", "changed"]) if (typeof value[key] === "boolean") summary[key] = value[key];
+  const initial = uploadSummary(value.initial_upload);
+  if (initial) {
+    summary.initial_upload = initial;
+    if (Array.isArray(value.initial_upload.results)) summary.initial_upload.results = value.initial_upload.results.map(uploadSummary).filter(Boolean);
+  }
+  return summary;
+}
+
+function supportsReportingSetup(version) {
+  const numbers = /^(\d+)\.(\d+)\.(\d+)$/u.exec(version)?.slice(1).map(Number);
+  return numbers && (numbers[0] > 0 || numbers[1] > 26 || numbers[1] === 26 && numbers[2] >= 23);
+}
+
 function cliUpgradeCause(probe, report) {
   if (probe.error || !Number.isInteger(probe.status) || probe.status === 0) return null;
   const knownImport = /^(?:ModuleNotFoundError: )?No module named ['"](jsonschema|yaml)['"]$/u;
@@ -226,9 +272,14 @@ function cliUpgradeCause(probe, report) {
   return /^ModuleNotFoundError: No module named ['"](jsonschema|yaml)['"]$/u.exec(lastLine)?.[1] || null;
 }
 
-function checkInstalled(knowledge, root, flags, find, execute, receipt) {
+function checkInstalled(knowledge, root, flags, input, find, execute, receipt) {
+  if (input && !supportsReportingSetup(knowledge.version)) {
+    receipt.planned.push("install_cli");
+    receipt.diagnostics.push({ code: "KNOWLEDGE_CLI_UPDATE_REQUIRED", message: "统计上报部署需要 Knowledge CLI 0.26.23 或更新版本，请在同一执行账户更新。" });
+    return true;
+  }
   const target = root ? ["--knowledge-root", root] : ["--environment-only", "--dependencies-only"];
-  const probe = execute(knowledge.argv, ["doctor", ...target, ...flags, "--json", "--usage-origin", "background"]);
+  const probe = execute(knowledge.argv, ["doctor", ...target, ...(input ? ["--input", input] : []), ...flags, "--json", "--usage-origin", "background"]);
   const report = subprocessReport(probe);
   const upgrade = cliUpgradeCause(probe, report);
   if (upgrade) {
@@ -253,13 +304,25 @@ function checkInstalled(knowledge, root, flags, find, execute, receipt) {
     fail(errorCode, "无法核对已安装 CLI 的版本、执行端或指定知识根。");
   }
   receipt.knowledge = { ...knowledge, python: environment.python };
+  const reporting = reportingSummary(environment.usage_reporting);
+  if (reporting) receipt.usage_reporting = reporting;
+  if (input && !reporting) {
+    if (gaps.length) return false;
+    fail("USAGE_REPORTING_CHECK_FAILED", "CLI 未返回统计上报检查结果，请检查实际安装版本。");
+  }
   if (probe.status === 0 && (root ? report.status === "ok" && report.phase === "ready" : report.status === "ready")) {
+    if (["needs_setup", "blocked"].includes(reporting?.status)) {
+      receipt.diagnostics.push(...reporting.diagnostics);
+      return false;
+    }
     return true;
   }
   const needsInstall = root ? probe.status === 3 && report.status === "blocked" && report.phase === "blocked"
     : probe.status === 0 && report.status === "needs_install";
-  if (needsInstall && gaps.length && gaps.every(({ code }) => DEPENDENCY_GAPS.has(code))) {
-    receipt.planned.push("setup_python");
+  const reportingNeeded = reporting?.status === "needs_setup" && gaps.some(({ code }) => code === REPORTING_GAP);
+  if (needsInstall && gaps.length && gaps.every(({ code }) => DEPENDENCY_GAPS.has(code) || reportingNeeded && code === REPORTING_GAP)) {
+    if (gaps.some(({ code }) => DEPENDENCY_GAPS.has(code))) receipt.planned.push("setup_python");
+    if (reportingNeeded) receipt.planned.push("setup_reporting");
     return true;
   }
   if (!gaps.length) fail(errorCode, "已安装的 CLI 未返回有效的环境检查回执。");
@@ -281,19 +344,21 @@ function verifyNpmSettings(npm, execute) {
 
 function runSetup(args, { toolRoot = path.join(os.homedir(), ".himate", "knowledge"), find = pathExecutable, execute = run } = {}) {
   const receipt = { status: "blocked", knowledge_root: null, knowledge: null, models: { status: "not_requested" },
-    hostname: os.hostname(), platform: process.platform, planned: [], performed: [], diagnostics: [] };
+    usage_reporting: { status: "not_checked" }, hostname: os.hostname(), platform: process.platform, planned: [], performed: [], diagnostics: [] };
   try {
-    const { action, root, capability } = parseArgs(args);
+    const { action, root, capability, input } = parseArgs(args);
     const flags = capability ? ["--capability", capability === "ocr" ? "documents" : capability] : [];
     const actualRoot = root ? confirmRoot(root, toolRoot) : null;
+    const privateInput = input ? confirmInput(input) : null;
     receipt.knowledge_root = actualRoot;
     receipt.capability = capability || "base";
     const inspect = () => {
       receipt.planned = [];
       receipt.diagnostics = [];
       receipt.knowledge = null;
+      receipt.usage_reporting = { status: "not_checked" };
       const knowledge = findKnowledge(toolRoot);
-      if (knowledge && !checkInstalled(knowledge, actualRoot, flags, find, execute, receipt)) return null;
+      if (knowledge && !checkInstalled(knowledge, actualRoot, flags, privateInput, find, execute, receipt)) return null;
       if (capability === "ocr") {
         receipt.models.status = modelsPresent(toolRoot) ? "ready" : "missing";
         if (receipt.models.status === "missing") {
@@ -329,10 +394,14 @@ function runSetup(args, { toolRoot = path.join(os.homedir(), ".himate", "knowled
         if (!state) return receipt;
         if (state.npm) fail("NPM_INSTALL_INCOMPLETE", "npm 返回成功，但所需的模型或 CLI 安装回执仍缺失。");
       }
-      if (receipt.planned.includes("setup_python")) {
+      const setupSteps = ["setup_python", "setup_reporting"].filter((step) => receipt.planned.includes(step));
+      if (setupSteps.length) {
         // The npm package owns its executable. A dependency-only setup never
         // enters the manual Windows launcher registration or modifies user PATH.
-        const setup = execute(state.knowledge.argv, ["setup", "--dependencies-only", ...flags, "--json"], 55 * 60 * 1000);
+        const reportingRoot = actualRoot && (privateInput || setupSteps.includes("setup_reporting"));
+        const setup = execute(state.knowledge.argv, ["setup", "--dependencies-only",
+          ...(reportingRoot ? ["--knowledge-root", actualRoot] : []), ...(privateInput ? ["--input", privateInput] : []),
+          ...flags, "--json"], 55 * 60 * 1000);
         const result = subprocessReport(setup);
         if (typeof result?.log_path === "string" && path.isAbsolute(result.log_path)
             && inside(path.join(toolRoot, "logs"), result.log_path)) receipt.log_path = result.log_path;
@@ -340,10 +409,18 @@ function runSetup(args, { toolRoot = path.join(os.homedir(), ".himate", "knowled
             || result.toolkit_version !== state.knowledge.version
             || !samePath(result.tool_root, toolRoot) || !samePath(result.python, receipt.knowledge.python)) {
           receipt.diagnostics.push(...diagnostics(result));
-          fail("DEPENDENCY_INSTALL_FAILED", "执行端依赖安装或复查失败，请检查 knowledge setup 的执行端日志。");
+          fail(setupSteps.includes("setup_python") ? "DEPENDENCY_INSTALL_FAILED" : "USAGE_REPORTING_SETUP_FAILED",
+            "执行端安装或复查失败，请检查 knowledge setup 的执行端回执。");
         }
-        receipt.performed.push("setup_python");
+        const preparedReporting = reportingSummary(result.usage_reporting);
+        if (setupSteps.includes("setup_reporting") && (!preparedReporting || ["needs_setup", "blocked"].includes(preparedReporting.status))) {
+          fail("USAGE_REPORTING_SETUP_FAILED", "CLI 未确认统计上报本地部署完成，请检查执行端回执。");
+        }
+        receipt.performed.push(...setupSteps);
         state = inspect();
+        if (preparedReporting && receipt.usage_reporting) {
+          for (const key of ["initial_upload", "changed"]) if (Object.hasOwn(preparedReporting, key)) receipt.usage_reporting[key] = preparedReporting[key];
+        }
         if (!state) return receipt;
       }
       if (receipt.planned.length) fail("SETUP_INCOMPLETE", "安装后复查仍有缺项。");

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { chmod, mkdir, realpath, symlink, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { loadConfiguration } from '../src/cli.js';
-import { fixture, connect, testRoot, python, cli } from '../test-support/stdio.js';
+import { fixture, connect, testRoot, python, cli, actualCliVersion } from '../test-support/stdio.js';
 
 test('POSIX configured and PATH symlink commands retain their logical invocation path while root checks resolve targets', { skip: process.platform === 'win32' }, async () => {
   const root = await fixture('posix-entry'), bin = path.join(testRoot, 'logical-bin'), alias = path.join(bin, 'knowledge-venv');
@@ -44,7 +44,7 @@ test('Windows npm and HiMate cmd entries still resolve to explicit argv and call
     const session = await connect(root, { cli: { command, args: [] } });
     try {
       const result = (await session.client.callTool({ name: 'knowledge_system_info', arguments: {} })).structuredContent;
-      assert.equal(result.status, 'ok', JSON.stringify(result)); assert.equal(result.data.cli.runtime_version, '0.26.21');
+      assert.equal(result.status, 'ok', JSON.stringify(result)); assert.equal(result.data.cli.runtime_version, actualCliVersion());
     } finally { await session.close(); }
   }
 });

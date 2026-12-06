@@ -2,6 +2,8 @@
 
 本目录维护独立发行的知识工具，供本机、SSH 执行端和不同宿主使用。
 
+可选启用[每日统计上报与团队看板](knowledge-cli/docs/USAGE-COLLECTION.md)：本地计数、每天批量上报、离线补传，接收电脑独立提供统计网页。
+
 | 目录 | 交付 |
 |---|---|
 | [knowledge-cli/](knowledge-cli/README.md) | `@himate/knowledge-cli`、全局 `knowledge` 命令、治理运行时及独立 OCR 模型包 |

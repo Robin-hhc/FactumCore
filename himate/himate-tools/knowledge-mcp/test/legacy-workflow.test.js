@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import { readFile, lstat } from 'node:fs/promises';
-import { fixture, connect } from '../test-support/stdio.js';
+import { fixture, connect, actualCliVersion } from '../test-support/stdio.js';
 
 test('trusted legacy workflow calls retain raw prefixes relative reprocess selection and original CLI publication phases', async () => {
   const root = await fixture('legacy-workflow');
@@ -13,7 +13,7 @@ test('trusted legacy workflow calls retain raw prefixes relative reprocess selec
     const call = async (name, args = {}) => (await session.client.callTool({ name: `knowledge_${name}`, arguments: args })).structuredContent;
     const info = await call('system_info');
     assert.deepEqual(Object.keys(info.data.operations).sort(), [...allowed_operations, 'system-info'].sort());
-    assert.equal(info.data.cli.runtime_version, '0.26.21');
+    assert.equal(info.data.cli.runtime_version, actualCliVersion());
     const raw = await call('raw_path', { path: 'docs-raw/specs/aster.md' }); assert.equal(raw.status, 'ok', JSON.stringify(raw));
     assert.equal(raw.data.path, 'specs/aster.md');
     const scanned = await call('ingest_scan', { source: 'specs/aster.md', reprocess: true }); assert.equal(scanned.status, 'ok', JSON.stringify(scanned));

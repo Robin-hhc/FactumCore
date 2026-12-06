@@ -12,7 +12,7 @@ import { StdioClientTransport as LegacyTransport } from '@modelcontextprotocol/s
 import { createHash } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
 
-import { packageRoot, cli, python, testRoot, environment, invoke, fixture, connect, panelOperations } from '../test-support/stdio.js';
+import { packageRoot, cli, python, testRoot, environment, invoke, fixture, connect, panelOperations, actualCliVersion } from '../test-support/stdio.js';
 
 test('independent stdio discovery searches and reads actual CLI published facts', async () => {
   const root = await fixture('first');
@@ -27,7 +27,7 @@ test('independent stdio discovery searches and reads actual CLI published facts'
     const info = await call('knowledge_system_info');
     assert.equal(info.status, 'ok', JSON.stringify(info));
     assert.equal(info.data.contract, 'knowledge/1');
-    assert.equal(info.data.cli.runtime_version, '0.26.21');
+    assert.equal(info.data.cli.runtime_version, actualCliVersion());
     assert.match(info.data.cli.rules_digest, /^[a-f0-9]{64}$/);
     assert.equal(info.data.context.knowledge_root, root);
     assert.equal(info.data.context.execution_id, 'local:test');

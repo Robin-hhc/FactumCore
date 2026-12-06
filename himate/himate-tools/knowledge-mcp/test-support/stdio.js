@@ -19,6 +19,19 @@ export const environment = { ...process.env, HOME: path.join(testRoot, 'account'
   PYTHONUTF8: '1', PYTHONIOENCODING: 'utf-8', PYTHONDONTWRITEBYTECODE: '1' };
 delete environment.PYTHONPATH;
 
+let discoveredCliVersion;
+export function actualCliVersion() {
+  if (discoveredCliVersion) return discoveredCliVersion;
+  const result = spawnSync(python, ['-B', cli, '--version'], {
+    encoding: 'utf8', env: environment, timeout: 30000, windowsHide: true,
+  });
+  assert.equal(result.status, 0, result.stderr + result.stdout);
+  const matched = /^knowledge (\d+\.\d+\.\d+(?:[-+][A-Za-z0-9.-]+)?)$/u.exec(result.stdout.trim());
+  assert.ok(matched, 'The configured real CLI must report its version');
+  discoveredCliVersion = matched[1];
+  return discoveredCliVersion;
+}
+
 export function invoke(root, words, request = {}) {
   const result = spawnSync(python, ['-B', cli, ...words, '--knowledge-root', root, '--json', '--input', '-'], {
     input: JSON.stringify(request), encoding: 'utf8', env: environment, timeout: 30000,

@@ -43,6 +43,7 @@ def _path(tool_root):
 def mark_incomplete(root, tool_root):
     """Preserve a best-effort gap flag when the database is temporarily locked."""
     marker = _path(tool_root).with_name("usage-gap-" + root_key(root))
+    marker.parent.mkdir(parents=True, exist_ok=True)
     try:
         marker.touch(exist_ok=False)
     except FileExistsError:
@@ -157,8 +158,11 @@ def _events(value):
 
 
 def sync(root, tool_root, request, *, now=None):
-    options = {key: value for key, value in request.items() if key != "events"}
+    options = {key: value for key, value in request.items() if key not in {"events", "incomplete"}}
     _options(options)
+    incomplete = request.get("incomplete", False)
+    if type(incomplete) is not bool:
+        raise NodeError("INVALID_USAGE_REQUEST", "incomplete must be boolean")
     events = _events(request.get("events"))
     key = root_key(root)
     try:
@@ -175,10 +179,26 @@ def sync(root, tool_root, request, *, now=None):
                                (key, identity, digest, event["type"], event["occurred_at"]))
                     operation = "read" if event["type"] == "cache_read" else "citation"
                     _increment(db, key, operation, event, timestamp)
+        if incomplete:
+            # A host can lose an event before it reaches this CLI store. Keep
+            # that known gap even after its surviving event queue is empty.
+            mark_incomplete(root, tool_root)
+            # A cache-only host may have lost its first events. Register a
+            # zero-count, explicitly incomplete source so it is reportable;
+            # this does not manufacture a successful operation or revision.
+            timestamp = (now or datetime.now(timezone.utc)).astimezone(timezone.utc)
+            with _writer(tool_root) as db:
+                created = db.execute('INSERT OR IGNORE INTO usage_roots VALUES(?,?,0)',
+                                     (key, timestamp.isoformat())).rowcount
+                if created:
+                    day = timestamp.astimezone(DAY_ZONE).date().isoformat()
+                    db.execute('INSERT OR IGNORE INTO usage_days VALUES(?,?,0,0,0,0)', (key, day))
         result = summary(root, tool_root, options, now=now)
     except (sqlite3.Error, OSError) as error:
         raise NodeError("USAGE_UNAVAILABLE", "Account-local usage events could not be saved") from error
     result["acknowledged_event_ids"] = list(events)
+    if incomplete:
+        result["acknowledged_incomplete"] = True
     return result
 
 

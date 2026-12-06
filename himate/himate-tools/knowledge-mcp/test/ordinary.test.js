@@ -3,9 +3,9 @@ import assert from 'node:assert/strict';
 import { writeFile, readFile, lstat } from 'node:fs/promises';
 import { spawnSync } from 'node:child_process';
 import path from 'node:path';
-import { fixture, connect, environment } from '../test-support/stdio.js';
+import { fixture, connect, environment, actualCliVersion } from '../test-support/stdio.js';
 
-test('ordinary approved repository commit uses the unchanged CLI 0.26.21 without execution reservations', async () => {
+test('ordinary approved repository commit uses the configured CLI without execution reservations', async () => {
   const root = await fixture('ordinary-commit');
   const git = args => { const value = spawnSync('git', ['-C', root, ...args], { env: environment, encoding: 'utf8' }); assert.equal(value.status, 0, value.stderr); return value.stdout.trim(); };
   git(['init', '-b', 'master']); git(['config', 'user.name', 'Isolated MCP A']); git(['config', 'user.email', 'mcp-a@example.invalid']);
@@ -17,7 +17,7 @@ test('ordinary approved repository commit uses the unchanged CLI 0.26.21 without
     const tools = (await session.client.listTools()).tools;
     assert.ok(tools.some(tool => tool.name === 'knowledge_repo_commit'), 'Old ordinary repository tool remains discoverable');
     const call = async (name, args = {}) => (await session.client.callTool({ name: `knowledge_${name}`, arguments: args })).structuredContent;
-    assert.equal((await call('system_info')).data.cli.runtime_version, '0.26.21');
+    assert.equal((await call('system_info')).data.cli.runtime_version, actualCliVersion());
     assert.equal((await call('repo_status')).status, 'ok');
     assert.equal((await session.client.callTool({ name: 'knowledge_repo_commit', arguments: { approved: false } })).isError, true);
     const committed = await call('repo_commit', { approved: true, message: 'Ordinary explicitly approved update.', upload: false });

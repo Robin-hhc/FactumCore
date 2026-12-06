@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import { writeFile, readFile, appendFile, mkdir, rename, symlink, lstat, unlink } from 'node:fs/promises';
 import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
-import { cli, python, testRoot, environment, fixture, connect, invoke, panelOperations } from '../test-support/stdio.js';
+import { cli, python, testRoot, environment, fixture, connect, invoke, panelOperations, actualCliVersion } from '../test-support/stdio.js';
 import { ReadCache } from '../src/cache.js';
 
 async function counted(name) {
@@ -308,7 +308,7 @@ test('environment tools retain actual CLI readiness and restrict installation to
     const checked = await session.client.callTool({ name: 'knowledge_environment_check', arguments: {} });
     assert.equal(checked.structuredContent.phase, 'needs_cli');
     assert.equal(checked.structuredContent.data.status, 'needs_cli');
-    assert.equal(checked.structuredContent.data.toolkit_version, '0.26.21');
+    assert.equal(checked.structuredContent.data.toolkit_version, actualCliVersion());
     assert.ok(checked.structuredContent.data.dependencies.every(dependency => dependency.status === 'ready'));
     assert.ok(checked.structuredContent.data.command.path.startsWith(environment.LOCALAPPDATA));
   } finally { await session.close(); }

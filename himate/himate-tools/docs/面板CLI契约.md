@@ -17,7 +17,7 @@ CLI 在实际执行端自动统计成功的检索和读卡：`search`、`read`�
 | 动作 | 请求 | 成功结果 |
 | --- | --- | --- |
 | `usage summary` | `{days?,limit?,include_card_counts?}` | `phase: "listed"`；只读本地统计 |
-| `usage sync` | `{days?,limit?,include_card_counts?,events:[event]}` | `phase: "synced"`；原子补记缓存读取/最终引用并返回统计及 `acknowledged_event_ids` |
+| `usage sync` | `{days?,limit?,include_card_counts?,events:[event],incomplete?}` | `phase: "synced"`；原子补记缓存读取/最终引用并返回统计及 `acknowledged_event_ids` |
 
 `days` 为 1、7、30，默认7，按北京时间自然日计算，包含今日；`limit` 为1至100，默认5；`include_card_counts` 为布尔值，默认false。统计结果 `data` 含：
 
@@ -34,6 +34,18 @@ CLI 在实际执行端自动统计成功的检索和读卡：`search`、`read`�
 统计保存在执行账户的工具状态目录 `state/usage.sqlite`，与知识库的 `artifacts/knowledge.sqlite` 分开；源码启动使用该账户的 `~/.himate/knowledge/state/usage.sqlite`。Windows绑定Samba时，通过既有SSH链路在Linux执行并读写统计，不从Windows打开Samba上的统计库。统计未启用过时 `summary` 不创建目录或索引；存储不可用时显式报 `USAGE_UNAVAILABLE`，不返回伪零。自动计数写入失败仅向stderr给出 `USAGE_RECORD_FAILED`，不影响知识查询结果；可保存时会留下保守的缺口标记。
 
 `usage sync` 仅向当前本机或SSH执行端保存补充事件；两个命令均不连接汇总平台、不创建上传任务，不保存查询文本、回答正文或源码内容。
+
+### 显式团队上报（CLI 0.26.22）
+
+`sync` 可选 `incomplete` 必须是布尔值；`true` 将宿主已知漏采单调保存在同一 CLI 来源，事件为空也可补报。持久成功才返回 `acknowledged_incomplete: true`；`false` 不清除历史缺口。宿主只在收到该确认后停止当前执行目标的空队列缺口重报，重启或目标变化可幂等续办。
+
+如果尚未留存任何成功操作，首次缺口通知会创建零计数、`revision: 0` 且 `incomplete: true` 的来源/当日快照，使中心能展示“未完整采集”；这不增加检索、读取或引用次数。此时 `recorded_since` 为最早已收到的缺口通知时间，后续真实操作或历史事件仍可将它前移。
+
+`usage configure/export/upload/upload-status` 使用同一实际知识根；`usage run/schedule/collector` 为账户级命令，不接受知识根。新能力默认关闭，启用后由系统每日任务上传，summary/sync 的本地职责保持不变。完整请求、部署和离线/幂等语义见[每日统计与团队看板](USAGE-COLLECTION.md)。
+
+导出请求为 `{knowledge_base_id,knowledge_base_name?,environment?}`，返回所有已记录日期的完整累计快照；不会仅返回前几张卡。配置请求支持 `{collector_url,token,knowledge_base_id,knowledge_base_name?,environment?,enabled?,schedule?,time?}`；首次必须给地址、token 和稳定库 ID，之后可只传变更字段。`upload` 和 `upload-status` 接受空请求；上传失败返回非零退出及 `failed` 回执，已确认日期保留，未确认日期下次补传。`run` 遵守每库每日尝试一次，手动 upload 可立即补传。
+
+接收端对每来源/日期的累计值做版本覆盖，不直接累加上传次数。引用覆盖和采集缺口一同上传，上传不包含查询/回答/卡片正文、源码或本地绝对知识根。用户端及接收端状态均与 `artifacts/knowledge.sqlite` 分开。
 
 ## 知识仓 Git 上库
 

@@ -1,5 +1,7 @@
 # HiMate 知识库工具包
 
+可选启用[每日统计上报与团队看板](docs/USAGE-COLLECTION.md)：本地计数、每天批量上报、离线补传，接收电脑独立提供统计网页。
+
 `himate-tools/` 提供 Windows 和 Linux 安装入口、知识 CLI、共用治理规则、依赖清单和离线 OCR 模型。一套工具可服务多个知识仓。`himate-skills/` 单独交付 Skill（含指引、参考和模板）以及 Workflow（节点、角色、出口和画布）。
 
 配置好内网 npm 源后，按以下顺序安装。执行机器需要 Node.js 18 或更新版本，以及带 pip 的 Python 3.10–3.12。 [npm 安装说明](docs/NPM-PUBLISH.md)

@@ -6,6 +6,7 @@
 | [安装与部署](DEPLOY.md) | Python 依赖、宿主 PATH、能力安装目录和 OCR 模型 |
 | [npm 发布与安装](NPM-PUBLISH.md) | CLI 和模型包的打包、安装与升级 |
 | [面板 CLI 契约](面板CLI契约.md) | OpenFlow 宿主配置、环境进度、发布视图、引用和原件归档 |
+| [每日统计与团队看板](USAGE-COLLECTION.md) | 显式启用每日上报、离线补传、接收端与去重口径 |
 | [治理规则](../runtime/governance/index.md) | 知识卡字段、来源、生命周期与固定检查 |
 | [测试与验收](../evals/README.md) | 回归入口、测试分组和验收范围 |
 

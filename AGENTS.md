@@ -1,6 +1,6 @@
 # FactumCore 开发规范
 
-本文件是 Agent 进入本仓后的开发入口，适用于开发、验证、环境管理和 Git 发布。按任务读取下级 `AGENTS.md`；环境与场景细节见[开发和验证指南](docs/DEVELOPMENT.md)，产品安装见 [HiMate 工具文档](himate/himate-tools/docs/README.md)。开发规范不随业务 Skill 部署到领域知识库。
+本文件是 Agent 进入本仓后的开发入口，适用于开发、验证、环境管理和 Git 发布。按任务读取下级 `AGENTS.md`；环境与场景细节见[开发和验证指南](docs/DEVELOPMENT.md)，产品安装见 [HiMate 工具文档](himate/himate-tools/knowledge-cli/docs/README.md)。开发规范不随业务 Skill 部署到领域知识库。
 
 ## 开始前
 
@@ -34,7 +34,7 @@ WiFi 知识根位于 `himate/himate-knowledge-wifi-mp/`。
 
 ### 在 main 开发和自测
 
-按上述场景完成自测。统一入口将报告放入测试根的 `reports/<run-id>`，临时状态放入 `runs/<run-id>/work`；需要直接调用底层 runner 时，显式分开 `--output-dir` 和 `--temp-dir`。[验收命令](himate/himate-tools/evals/README.md#执行)
+按上述场景完成自测。统一入口将报告放入测试根的 `reports/<run-id>`，临时状态放入 `runs/<run-id>/work`；需要直接调用底层 runner 时，显式分开 `--output-dir` 和 `--temp-dir`。[验收命令](himate/himate-tools/knowledge-cli/evals/README.md#执行)
 
 自测通过后检查 `git diff --cached` 和 `git diff --cached --check`。开发代码、相关测试、文档及受影响的发行锁随提交更新，确认原件目录、卡片目录和来源登记仍是空库模板。提交、推送和合入均以本轮用户授权为准；获得发布授权后执行对应步骤，不能把自测通过当作发布授权。
 
@@ -70,7 +70,7 @@ git pull --ff-only origin test
 git rev-parse HEAD
 ```
 
-在实际宿主或 SSH 执行端更新需要验证的 CLI 和能力包。验收尚未发布到 npm 的 CLI 时，从本次检出打包，能力包从同一份 `himate-skills` 部署。以 `knowledge --version` 和 `knowledge doctor --knowledge-root "<验收知识根>" --json` 核对实际版本、知识根和依赖。验收 OpenFlow 时重启宿主，绑定这份检出的知识根，运行环境检查并记录宿主版本。[安装与部署](himate/himate-tools/docs/DEPLOY.md)
+在实际宿主或 SSH 执行端更新需要验证的 CLI 和能力包。验收尚未发布到 npm 的 CLI 时，从本次检出打包，能力包从同一份 `himate-skills` 部署。以 `knowledge --version` 和 `knowledge doctor --knowledge-root "<验收知识根>" --json` 核对实际版本、知识根和依赖。验收 OpenFlow 时重启宿主，绑定这份检出的知识根，运行环境检查并记录宿主版本。[安装与部署](himate/himate-tools/knowledge-cli/docs/DEPLOY.md)
 
 用实际样本验证受影响的场景，记录 `main` 和 `test` 提交、执行端、运行版本、步骤和结果。代码、Skill 或 Workflow 有问题时回 `main` 修复，从自测、推送和同步重新走一轮。环境问题在对应执行端修复后复测同一版本。
 

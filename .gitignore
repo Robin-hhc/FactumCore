@@ -17,10 +17,15 @@ config.local.yml
 /himate/himate-tools/.setup.lock
 /himate/himate-tools/logs/
 /himate/himate-tools/evals/.scratch/
+/himate/himate-tools/knowledge-cli/.setup.lock
+/himate/himate-tools/knowledge-cli/logs/
+/himate/himate-tools/knowledge-cli/evals/.scratch/
 
 # Legacy local development paths.
 /himate/himate-tools/docs/sdd/
 /himate/himate-tools/docs/task.md
+/himate/himate-tools/knowledge-cli/docs/sdd/
+/himate/himate-tools/knowledge-cli/docs/task.md
 
 # Business sources are registered separately; keep the explanatory README only.
 /main/*

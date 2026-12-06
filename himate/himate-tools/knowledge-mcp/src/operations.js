@@ -1,0 +1,46 @@
+import { z } from 'zod';
+
+const text = z.string().min(1).max(65536).regex(/^[^\u0000]*$/u).refine(value => Boolean(value.trim()));
+const id = z.string().min(1).max(256);
+const sha = z.string().regex(/^[a-f0-9]{64}$/);
+const readId = z.string().regex(/^[a-f0-9]{32}$/);
+const parser = z.record(z.string(), z.json()).optional();
+const publication = { defer: z.boolean().optional(), reason: text.optional() };
+const stagedFile = saving => z.strictObject({ path: text, staged_path: text,
+  [saving ? 'expected_size' : 'size']: z.int().min(0).max(134217728), [saving ? 'expected_sha256' : 'sha256']: sha });
+export const extraDefinitions = [
+  ['source-list', 'knowledge_source_list', { kind: z.enum(['doc', 'code']).optional(), referenced: z.boolean().optional(), card_id: id.optional(), source_id: id.optional() }, 'List registered document or code sources, optionally those cited by a card.'],
+  ['source-resolve', 'knowledge_source_resolve', { source_id: id, snapshot_id: id.optional(), hash: sha.optional(), commit: z.string().regex(/^[a-f0-9]{7,64}$/).optional(), parser }, 'Read hs-knowledge-query Skill when checking evidence. Resolve a registered document or code source. Read returned relative refs with native file/SSH tools on data.context.knowledge_root and its endpoint; do not use the conversation cwd.'],
+  ['source-extract', 'knowledge_source_extract', { source_id: id, page_start: z.int().positive().optional(), page_end: z.int().positive().optional(), page_range: z.tuple([z.int().positive(), z.int().positive()]).optional(), page_preview: z.boolean().optional(), parser }, 'Read hs-knowledge-query Skill when checking evidence. Extract a registered document. Use native file/image tools at data.context.knowledge_root to read the returned materials; renew or release its read_id when appropriate.'],
+  ['source-renew', 'knowledge_source_renew', { read_id: readId, ttl_seconds: z.int().positive().max(86400).optional() }, 'Renew a still-needed source-reading lease.'],
+  ['source-release', 'knowledge_source_release', { read_id: readId }, 'Release source-reading materials after finishing.'],
+  ['repo-status', 'knowledge_repo_status', {}, 'Read hs-knowledge-commit Skill. Inspect the repository before preparing an explicitly approved commit.'],
+  ['repo-commit', 'knowledge_repo_commit', { approved: z.literal(true), message: text.optional(), dts: text.optional(), upload: z.boolean().optional() }, 'Read hs-knowledge-commit Skill. Explain the complete commit/amend and upload scope and obtain explicit user approval before approved=true.'],
+  ['raw-path', 'knowledge_raw_path', { path: text, path_base: z.enum(['knowledge-root', 'docs-raw']).optional() }, 'Resolve an original. Accept docs-raw/specs/example.md or legacy specs/example.md; path_base distinguishes a category named docs-raw.'],
+  ['raw-list', 'knowledge_raw_list', { path: z.string().max(1024), cursor: text.optional(), limit: z.int().min(1).max(100).optional() }, 'List original files through the existing CLI.'],
+  ['raw-mkdir', 'knowledge_raw_mkdir', { path: text }, 'Create an original-file category through the CLI.'],
+  ['raw-rmdir', 'knowledge_raw_rmdir', { path: text }, 'Remove an empty original-file category through the CLI.'],
+  ['raw-save', 'knowledge_raw_save', { path: text, staged_path: text, expected_size: z.int().min(0).max(134217728), expected_sha256: sha }, 'Save an original staged by the trusted caller using existing CLI validation.'],
+  ['intake-categories', 'knowledge_intake_categories', {}, 'List existing original-file categories.'],
+  ['intake-preflight', 'knowledge_intake_preflight', { files: z.array(stagedFile(false)).min(1).max(100) }, 'Inspect originals staged by the trusted caller with existing title/excerpt semantics.'],
+  ['intake-save', 'knowledge_intake_save', { category: text, document_path: text, files: z.array(stagedFile(true)).min(1).max(100) }, 'Save a staged original and attachments through the existing CLI.'],
+  ['source-register', 'knowledge_source_register', { kind: z.enum(['code', 'doc']), path: text, repo_id: text.optional(), encoding: z.enum(['utf-8', 'gb18030']).optional() }, 'Read hs-knowledge-view-materialize Skill. Register the selected source using original CLI checks.'],
+  ['ingest-scan', 'knowledge_ingest_scan', { source: text.optional(), reprocess: z.boolean().optional(), code_review: z.boolean().optional(), parser, review_page_budget: z.int().positive().max(1000).optional(), review_text_budget: z.int().positive().max(4000000).optional() }, 'Read hs-knowledge-source Skill. Prepare the selected source; use native file/SSH tools for materials, plans and drafts.'],
+  ['ingest-status', 'knowledge_ingest_status', {}, 'Read the existing ingestion task or latest receipt.'],
+  ['ingest-check', 'knowledge_ingest_check', {}, 'Read hs-knowledge-review Skill. Run the original candidate and evidence checks after independent review.'],
+  ['ingest-commit', 'knowledge_ingest_commit', publication, 'Read hs-knowledge-apply Skill. Publish the reviewed batch using original decisions, or defer with a reason.'],
+  ['maintain-audit', 'knowledge_maintain_audit', {}, 'Audit source availability with the original CLI; this is not a content-support review.'],
+  ['maintain-prepare', 'knowledge_maintain_prepare', { source: text }, 'Read hs-knowledge-maintain Skill. Prepare a registered source; read its materials with native file tools.'],
+  ['maintain-check', 'knowledge_maintain_check', {}, 'Run the original maintenance evidence and candidate checks.'],
+  ['maintain-commit', 'knowledge_maintain_commit', publication, 'Publish the independently reviewed maintenance batch through the original CLI.'],
+  ['patrol-sync', 'knowledge_patrol_sync', {}, 'Record the original patrol sync step; use native execution-end tools for separate repository synchronization.'],
+  ['patrol-plan', 'knowledge_patrol_plan', {}, 'Read the original patrol plan.'],
+  ['patrol-reindex', 'knowledge_patrol_reindex', { full: z.boolean().optional() }, 'Rebuild the derived index with the original CLI.'],
+  ['patrol-complete', 'knowledge_patrol_complete', {}, 'Record original patrol completion and receipt.'],
+];
+export const ordinaryOperations = new Set(['published-search', 'published-read', 'source-list', 'source-resolve', 'source-extract', 'source-renew', 'source-release', 'repo-status', 'repo-commit', 'usage-summary', 'usage-sync']);
+export const writers = new Set(['repo-commit', 'raw-mkdir', 'raw-rmdir', 'raw-save', 'intake-save', 'source-register', 'ingest-scan', 'ingest-check', 'ingest-commit', 'maintain-prepare', 'maintain-check', 'maintain-commit', 'patrol-sync', 'patrol-plan', 'patrol-reindex', 'patrol-complete']);
+export const commands = operation => operation.startsWith('intake-') ? ['raw', { 'intake-categories': 'categories', 'intake-preflight': 'preflight', 'intake-save': 'save-package' }[operation]] : operation.split('-');
+export const operationTimeout = operation => ['source-resolve', 'source-extract', 'repo-commit', 'ingest-scan', 'maintain-prepare', 'patrol-sync'].includes(operation) ? 630000
+  : operation === 'environment-install' ? 900000 : operation === 'refresh' || operation === 'patrol-reindex' ? 120000
+    : extraDefinitions.some(([known]) => known === operation) ? 120000 : 30000;

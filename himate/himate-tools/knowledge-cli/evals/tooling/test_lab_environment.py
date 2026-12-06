@@ -13,7 +13,7 @@ import pytest
 
 @pytest.fixture
 def lab_source():
-    source = Path(__file__).resolve().parents[4] / "dev/lab.py"
+    source = Path(__file__).resolve().parents[5] / "dev/lab.py"
     if not source.is_file():
         pytest.skip("Repository development tooling is not part of the standalone CLI package")
     spec = importlib.util.spec_from_file_location("factum_lab_under_test", source)

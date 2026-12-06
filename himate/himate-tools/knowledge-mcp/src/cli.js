@@ -9,6 +9,7 @@ export const CONTRACT = 'knowledge/1';
 export const PROJECTION = 'reading-v1';
 export const CLI_RANGE = '>=0.26.21 <0.27.0';
 export function supportsCliVersion(version) { return /^0\.26\.(\d+)$/.test(version) && Number(version.split('.')[2]) >= 21; }
+export function supportsUsageReporting(version) { return supportsCliVersion(version) && Number(version.split('.')[2]) >= 22; }
 export const TIMEOUTS = Object.freeze({ read_ms: 30000, refresh_ms: 120000, environment_ms: 900000, shutdown_ms: 10000 });
 const MAX_OUTPUT_BYTES = 8 * 1024 * 1024;
 

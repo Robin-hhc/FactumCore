@@ -15,8 +15,8 @@ import yaml
 
 
 TOOL_ROOT = Path(__file__).resolve().parents[2]
-CAPABILITIES_ROOT = Path(os.environ.get("HIMATE_TEST_CAPABILITIES_ROOT") or TOOL_ROOT.parent / "himate-skills").resolve()
-ROOT = TOOL_ROOT.parent.parent
+CAPABILITIES_ROOT = Path(os.environ.get("HIMATE_TEST_CAPABILITIES_ROOT") or TOOL_ROOT.parent.parent / "himate-skills").resolve()
+ROOT = TOOL_ROOT.parent.parent.parent
 KNOWLEDGE_ROOT = ROOT / "himate/himate-knowledge-wifi-mp"
 
 

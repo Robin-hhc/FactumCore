@@ -68,7 +68,7 @@ knowledge setup
 knowledge doctor --environment-only
 ```
 
-首次解析 PDF、Word、Excel 等来源遇到缺项时，Agent 会在实际执行端准备对应依赖后重试同一份原件。可提前准备 Docling、离线 OCR 模型和用于 Office 矢量图的后备渲染程序。 [按需准备文档解析](../../himate-tools/docs/DEPLOY.md#按需准备文档解析)
+首次解析 PDF、Word、Excel 等来源遇到缺项时，Agent 会在实际执行端准备对应依赖后重试同一份原件。可提前准备 Docling、离线 OCR 模型和用于 Office 矢量图的后备渲染程序。 [按需准备文档解析](../../himate-tools/knowledge-cli/docs/DEPLOY.md#按需准备文档解析)
 
 ## 6. 文件上传与入库
 
@@ -111,4 +111,4 @@ Agent 会检索并阅读知识卡，回答时给出来源和适用条件。
 - 需要批量核对来源和已引用代码的变化时，运行「知识治理巡检」。
 - 需要把聊天结论整理为资料时，让 Agent 使用 `hs-knowledge-capture`，确认生成的原件后再入库。
 - 更新工具时，重新执行 npm 安装命令、`knowledge --version` 和 `knowledge setup`。能力包更新后再运行 deploy 脚本，随后重启 OpenFlow。
-- 安装或运行异常时，先在终端执行 `knowledge doctor --environment-only`，也可以从页面打开「环境检查」。更多安装参数和排查方式见工具包的[部署说明](../../himate-tools/docs/DEPLOY.md)。
+- 安装或运行异常时，先在终端执行 `knowledge doctor --environment-only`，也可以从页面打开「环境检查」。更多安装参数和排查方式见工具包的[部署说明](../../himate-tools/knowledge-cli/docs/DEPLOY.md)。

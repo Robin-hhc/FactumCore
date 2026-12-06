@@ -43,7 +43,7 @@ python dev/lab.py --root <测试根> status
 
 ### Python
 
-日常使用 Python 3.12；兼容性与发行验证按影响覆盖 3.10、3.11、3.12。每个平台和依赖锁各保留必要解释器，避免每个测试案例建立一套环境。安装依赖使用 [runtime/requirements.lock.txt](../himate/himate-tools/runtime/requirements.lock.txt)。
+日常使用 Python 3.12；兼容性与发行验证按影响覆盖 3.10、3.11、3.12。每个平台和依赖锁各保留必要解释器，避免每个测试案例建立一套环境。安装依赖使用 [runtime/requirements.lock.txt](../himate/himate-tools/knowledge-cli/runtime/requirements.lock.txt)。
 
 准备好解释器后登记：
 
@@ -63,7 +63,7 @@ python dev/lab.py register-node --site <OpenFlow检出绝对路径> --executable
 
 源码以固定 Git SHA 定位。Git worktree 共用对象库，但仍会展开 tracked vendor 和模型文件，不能无限创建。机制测试直接使用当前源码和小夹具；真实整包验收才使用完整发布物。不要每轮复制完整 OpenFlow、文档、vendor 或模型分发包。
 
-OCR 模型按实际测试执行账户安装一次。普通宿主使用固定执行账户 `HOME`/`USERPROFILE`；各宿主独立使用 `OPENFLOW_HOME`、`DATA_DIR` 和平台状态目录，避免位置记录或运行 claim 互相覆盖。当前模型安装契约拒绝模型目录链接，不能用 junction 冒充已支持的模型共享。真实 OCR 机制用例可按[验收说明](../himate/himate-tools/evals/README.md#文档转换样本)使用模型输入。
+OCR 模型按实际测试执行账户安装一次。普通宿主使用固定执行账户 `HOME`/`USERPROFILE`；各宿主独立使用 `OPENFLOW_HOME`、`DATA_DIR` 和平台状态目录，避免位置记录或运行 claim 互相覆盖。当前模型安装契约拒绝模型目录链接，不能用 junction 冒充已支持的模型共享。真实 OCR 机制用例可按[验收说明](../himate/himate-tools/knowledge-cli/evals/README.md#文档转换样本)使用模型输入。
 
 ## 验证场景
 
@@ -110,7 +110,7 @@ python dev/lab.py pin --run <run-id>
 适用于调试 runner、仅有工具包或调用方已负责环境登记的场景。使用准备好的 Python，报告和临时根都传本次尚不存在的绝对目录：
 
 ```text
-python himate/himate-tools/evals/run_acceptance.py --groups query --output-dir <新报告目录> --temp-dir <新临时目录> --cleanup-temp on-success
+python himate/himate-tools/knowledge-cli/evals/run_acceptance.py --groups query --output-dir <新报告目录> --temp-dir <新临时目录> --cleanup-temp on-success
 ```
 
 `--cleanup-temp` 默认为 `never`，兼容原有取证调用。启用 `on-success` 必须显式传 `--temp-dir`。JUnit、stdout/stderr、summary 保留在 output；pytest basetemp/cache/unittest tmp 写入 temp。失败、超时或退出未确认时保留临时根。查看 `summary.storage` 中的路径、策略和回收结果，不能将测试通过等同于磁盘回收成功。
@@ -140,7 +140,7 @@ node dev/openflow_host.cjs <launch.json绝对路径>
 
 `codexHome` 沿用本机既有认证入口，不复制或展示凭据。启动器不重置数据或绑定。创建配置中的 `stopFile` 可请求正常关闭；重新启动前移除该控制标记。需要后台启动时使用对应执行端的隐藏后台方式，并记录 PID、端口和状态文件。
 
-宿主预备 CLI 与能力包沿用[正式安装与部署](../himate/himate-tools/docs/DEPLOY.md)。未发布版本从实际验收检出打包；CLI、Skills、Workflow 必须来自同一版来源。检查 `knowledge --version`、实际知识根 doctor 及宿主环境检查，不把源码 CLI 的成功冒充实际安装就绪。
+宿主预备 CLI 与能力包沿用[正式安装与部署](../himate/himate-tools/knowledge-cli/docs/DEPLOY.md)。未发布版本从实际验收检出打包；CLI、Skills、Workflow 必须来自同一版来源。检查 `knowledge --version`、实际知识根 doctor 及宿主环境检查，不把源码 CLI 的成功冒充实际安装就绪。
 
 `hosts/cold` 用户体验数据默认保留。准备新体验时新建或采用已确认的数据根，不直接清空旧数据库。普通会话、上传入库工作流和环境面板的行为分别验证。
 

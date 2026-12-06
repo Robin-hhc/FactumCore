@@ -2,7 +2,7 @@
 
 日期：2026-12-06。范围：现状核对与方案调研，未修改产品代码、部署接收服务或读取用户业务统计库。
 
-> 以上为设计阶段的冻结范围。用户随后批准实施，当前已交付 CLI 0.26.22、Knowledge MCP 0.4.1 配套能力、每日系统任务和接收网页；实际用法见[部署指南](../../himate/himate-tools/docs/USAGE-COLLECTION.md)。下文“当前实现”保留调研时基线，最终取舍见文末。
+> 以上为设计阶段的冻结范围。用户随后批准实施，当前已交付 CLI 0.26.22、Knowledge MCP 0.4.1 配套能力、每日系统任务和接收网页；实际用法见[部署指南](../../himate/himate-tools/knowledge-cli/docs/USAGE-COLLECTION.md)。下文“当前实现”保留调研时基线，最终取舍见文末。
 
 ## 结论与本轮约束
 
@@ -14,13 +14,13 @@
 
 知识仓基线：`cc9afeb88edc46b7eec64cc393ffe9fbde25c516`，已执行 main 的 ff-only 更新检查。OpenFlow 使用最新远端 main `ff1092b8f1a5f80dbecb849a3dfeae1ed1e5b32d`；只更新远端引用，通过 git show 审计，保留主目录旧检出不变。
 
-1. CLI 统计保存在实际执行账户工具状态目录的 `state/usage.sqlite`，与知识库索引分离。Windows/Samba 绑定时，统计仍在 Linux 执行端，不从 Windows 打开共享盘 SQLite。[状态路径](../../himate/himate-tools/runtime/himate_knowledge/usage.py#L29)、[契约](../../himate/himate-tools/docs/面板CLI契约.md#L34)。
-2. 现有四项是成功检索、空检索、读卡、最终引用。数据库已有按日的 `usage_days`，以及按日/卡片的 `usage_cards`；没有查询文本、回答正文或卡片正文。[表结构](../../himate/himate-tools/runtime/himate_knowledge/usage.py#L71)、[计数](../../himate/himate-tools/runtime/himate_knowledge/usage.py#L93)。
-3. CLI 成功查询/读卡直接累加聚合表，不保存完整原始事件。补报去重表仅存 event_id、digest、类型和时间，不能用来重建全部事件。因此首版适合上报累计快照，而非假设已有完整事件日志。[记录路径](../../himate/himate-tools/runtime/himate_knowledge/usage.py#L118)、[补报去重](../../himate/himate-tools/runtime/himate_knowledge/usage.py#L159)。
-4. 已有 `store_id`、`root_key`、`revision` 和 `recorded_since`，可用于识别来源及新旧快照。root_key 是实际路径的 hash，不是跨电脑统一的知识库 ID。[来源标识](../../himate/himate-tools/runtime/himate_knowledge/usage.py#L24)、[统计输出](../../himate/himate-tools/runtime/himate_knowledge/usage.py#L255)。
-5. 当前只有 `usage summary` / `usage sync`。sync 指宿主补记至 CLI，不指上传公司平台。summary 只支持 1/7/30 天；card_counts 是整个窗口的卡片累计，不是逐日明细。仅定时抓最近30天或前几名榜单会漏掉长期离线历史和长尾卡片。[现有契约](../../himate/himate-tools/docs/面板CLI契约.md#L14)、[参数范围](../../himate/himate-tools/runtime/himate_knowledge/usage.py#L185)。
+1. CLI 统计保存在实际执行账户工具状态目录的 `state/usage.sqlite`，与知识库索引分离。Windows/Samba 绑定时，统计仍在 Linux 执行端，不从 Windows 打开共享盘 SQLite。[状态路径](../../himate/himate-tools/knowledge-cli/runtime/himate_knowledge/usage.py#L29)、[契约](../../himate/himate-tools/knowledge-cli/docs/面板CLI契约.md#L34)。
+2. 现有四项是成功检索、空检索、读卡、最终引用。数据库已有按日的 `usage_days`，以及按日/卡片的 `usage_cards`；没有查询文本、回答正文或卡片正文。[表结构](../../himate/himate-tools/knowledge-cli/runtime/himate_knowledge/usage.py#L71)、[计数](../../himate/himate-tools/knowledge-cli/runtime/himate_knowledge/usage.py#L93)。
+3. CLI 成功查询/读卡直接累加聚合表，不保存完整原始事件。补报去重表仅存 event_id、digest、类型和时间，不能用来重建全部事件。因此首版适合上报累计快照，而非假设已有完整事件日志。[记录路径](../../himate/himate-tools/knowledge-cli/runtime/himate_knowledge/usage.py#L118)、[补报去重](../../himate/himate-tools/knowledge-cli/runtime/himate_knowledge/usage.py#L159)。
+4. 已有 `store_id`、`root_key`、`revision` 和 `recorded_since`，可用于识别来源及新旧快照。root_key 是实际路径的 hash，不是跨电脑统一的知识库 ID。[来源标识](../../himate/himate-tools/knowledge-cli/runtime/himate_knowledge/usage.py#L24)、[统计输出](../../himate/himate-tools/knowledge-cli/runtime/himate_knowledge/usage.py#L255)。
+5. 当前只有 `usage summary` / `usage sync`。sync 指宿主补记至 CLI，不指上传公司平台。summary 只支持 1/7/30 天；card_counts 是整个窗口的卡片累计，不是逐日明细。仅定时抓最近30天或前几名榜单会漏掉长期离线历史和长尾卡片。[现有契约](../../himate/himate-tools/knowledge-cli/docs/面板CLI契约.md#L14)、[参数范围](../../himate/himate-tools/knowledge-cli/runtime/himate_knowledge/usage.py#L185)。
 6. **OpenFlow 中还有待补到 CLI 的缓存读取/最终引用。** 目前主要由概览统计请求或显式 usage-sync 触发，一次最多500条；普通聊天完成不自动发起补报。关闭仅排空宿主本地写入队列，不向 CLI 补报。用户从不看概览时，中心只抓 CLI 会少算这两项。[最新服务同步](https://github.com/xmkid/OpenFlow/blob/ff1092b8f1a5f80dbecb849a3dfeae1ed1e5b32d/src/services/knowledge-service.js#L1245)、[本地关闭语义](https://github.com/xmkid/OpenFlow/blob/ff1092b8f1a5f80dbecb849a3dfeae1ed1e5b32d/src/services/knowledge-usage-service.js#L248)。
-7. 多个用户共用同一 Linux 账户/知识根时，当前统计已合并，不能还原每人用量。未观测到的引用、未上传与已知缺口也不能解释成零使用。[采集范围](../../himate/himate-tools/runtime/himate_knowledge/cli.py#L369)、[覆盖标记](../../himate/himate-tools/runtime/himate_knowledge/usage.py#L214)。
+7. 多个用户共用同一 Linux 账户/知识根时，当前统计已合并，不能还原每人用量。未观测到的引用、未上传与已知缺口也不能解释成零使用。[采集范围](../../himate/himate-tools/knowledge-cli/runtime/himate_knowledge/cli.py#L369)、[覆盖标记](../../himate/himate-tools/knowledge-cli/runtime/himate_knowledge/usage.py#L214)。
 
 ## 可借鉴的成熟实现
 

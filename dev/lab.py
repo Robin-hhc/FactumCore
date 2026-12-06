@@ -15,8 +15,8 @@ import sys
 from uuid import uuid4
 
 SOURCE = Path(__file__).resolve().parents[1]
-REQUIREMENTS = SOURCE / "himate/himate-tools/runtime/requirements.lock.txt"
-RUNNER = SOURCE / "himate/himate-tools/evals/run_acceptance.py"
+REQUIREMENTS = SOURCE / "himate/himate-tools/knowledge-cli/runtime/requirements.lock.txt"
+RUNNER = SOURCE / "himate/himate-tools/knowledge-cli/evals/run_acceptance.py"
 SCHEMA = 1
 DIRECTORIES = ("envs", "fixtures", "hosts", "runs", "reports")
 RUN_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,79}\Z")

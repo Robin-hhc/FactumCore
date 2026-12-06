@@ -29,7 +29,8 @@ process.exit(result.status === null ? 1 : result.status);
     assert.deepEqual(Object.keys(info.timeouts.operations_ms).sort(), Object.keys(info.operations).sort());
     for (const [op, name] of extraDefinitions) {
       assert.equal(info.operations[op], name); assert.equal(info.timeouts.operations_ms[op], operationTimeout(op));
-      assert.deepEqual(commands(op), op.startsWith('intake-') ? ['raw', { 'intake-categories': 'categories', 'intake-preflight': 'preflight', 'intake-save': 'save-package' }[op]] : op.split('-'));
+      assert.deepEqual(commands(op), op === 'usage-upload-status' ? ['usage', 'upload-status']
+        : op.startsWith('intake-') ? ['raw', { 'intake-categories': 'categories', 'intake-preflight': 'preflight', 'intake-save': 'save-package' }[op]] : op.split('-'));
       assert.equal(byName[name].inputSchema.additionalProperties, false);
     }
     assert.equal(byName.knowledge_repo_status.annotations.readOnlyHint, true);

@@ -3,11 +3,11 @@ import { z } from 'zod';
 import { readFile, lstat, realpath } from 'node:fs/promises';
 import path from 'node:path';
 import { parse as parseYaml } from 'yaml';
-import { CONTRACT, PROJECTION, TIMEOUTS, CLI_RANGE, supportsCliVersion, failure } from './cli.js';
+import { CONTRACT, PROJECTION, TIMEOUTS, CLI_RANGE, supportsCliVersion, supportsUsageReporting, failure } from './cli.js';
 import { withCitations } from './references.js';
 import { ReadCache } from './cache.js';
 import { UsageQueue } from './usage.js';
-import { extraDefinitions, ordinaryOperations, writers, commands, operationTimeout } from './operations.js';
+import { extraDefinitions, ordinaryOperations, reportingOperations, writers, commands, operationTimeout } from './operations.js';
 
 const revision = z.string().min(1).max(128).optional();
 const id = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._:-]{0,159}$/);
@@ -29,7 +29,7 @@ const definitions = [
   ['refresh', 'knowledge_refresh', {}, 'Refresh the derived published view with the existing CLI reindex operation.'],
   ['doctor', 'knowledge_doctor', {}, 'Check the actual CLI, locked rules, dependencies and knowledge-root configuration.'],
   ['usage-summary', 'knowledge_usage_summary', usageFields, 'Read account-local usage counts. Tool reads and completed-answer citations are counted separately.'],
-  ['usage-sync', 'knowledge_usage_sync', { ...usageFields, events: z.array(event).max(500).optional() }, 'Trusted host only: synchronize stable cache-read and completed-answer citation events. Retry with the same event_id and occurred_at.'],
+  ['usage-sync', 'knowledge_usage_sync', { ...usageFields, events: z.array(event).max(500).optional(), incomplete: z.boolean().optional() }, 'Trusted host only: synchronize stable cache-read and completed-answer citation events. Retry with the same event_id and occurred_at. incomplete=true durably reports a known host collection gap and requires CLI 0.26.22+.'],
   ['environment-check', 'knowledge_environment_check', { capability: z.enum(['documents', 'libreoffice']).optional() }, 'Check CLI environment readiness and optional document capabilities without modifying the environment.'],
   ['environment-install', 'knowledge_environment_install', { capability: z.enum(['documents', 'libreoffice']).optional() }, 'Explicitly authorized trusted host only: prepare locked Python dependencies through CLI setup. Does not install or replace the CLI package.'],
 ];
@@ -100,6 +100,28 @@ export function createKnowledgeServer(config, runner, packageVersion) {
   const usage = new UsageQueue(runner, config.usage_origin);
   server.stopUsage = () => usage.stop();
 
+  async function prepareUsageReporting(signal) {
+    const pending = () => failure('USAGE_PENDING', 'Usage synchronization is pending; retry reporting.', 'blocked');
+    let state = usage.status();
+    // The queue holds at most 1000 events; bound even concurrent producers or
+    // partial ACKs so a manual report cannot wait forever to catch up.
+    for (let batch = 0; state.pending_events && batch < 4; batch++) {
+      const before = state.pending_events;
+      try { await usage.flush(signal); } catch { return pending(); }
+      state = usage.status();
+      if (state.pending_events && state.pending_events >= before) return pending();
+    }
+    if (state.pending_events) return pending();
+    if (state.dropped_events || state.state === 'incomplete') {
+      let result;
+      try { result = await runner.run(['usage', 'sync'], { events: [], incomplete: true }, signal); }
+      catch { return pending(); }
+      if (isFailure(result) || result.data.acknowledged_incomplete !== true
+          || !Array.isArray(result.data.acknowledged_event_ids) || result.data.acknowledged_event_ids.length) return pending();
+    }
+    return usage.status().pending_events ? pending() : null;
+  }
+
   async function readPublished(args, signal, expectedPath) {
     const publication = await cache.publication(signal);
     if (isFailure(publication)) return publication;
@@ -126,7 +148,7 @@ export function createKnowledgeServer(config, runner, packageVersion) {
     if (!allowed.has(operation)) continue;
     const visibleFields = operation === 'usage-sync' && config.profile !== 'host' ? usageFields : fields;
     server.registerTool(name, { description: operation === 'usage-sync' && config.profile !== 'host' ? 'Flush pending adapter reads and return usage counts. Caller-supplied events are unavailable in this profile.' : description, inputSchema: z.strictObject(visibleFields), outputSchema,
-      annotations: { readOnlyHint: !writers.has(operation) && !['source-resolve', 'source-extract', 'source-renew', 'source-release', 'refresh', 'usage-sync', 'environment-install'].includes(operation), destructiveHint: false, openWorldHint: false } }, async (args, ctx) => {
+      annotations: { readOnlyHint: !writers.has(operation) && !['source-resolve', 'source-extract', 'source-renew', 'source-release', 'refresh', 'usage-sync', 'usage-upload', 'environment-install'].includes(operation), destructiveHint: false, openWorldHint: operation === 'usage-upload' } }, async (args, ctx) => {
       const signal = ctx.mcpReq.signal;
       let result;
       try {
@@ -151,8 +173,12 @@ export function createKnowledgeServer(config, runner, packageVersion) {
           result = { ...health, data: { contract: CONTRACT, package_version: packageVersion,
             cli: { runtime_version: health.data.runtime_version ?? null, rules_digest: health.data.rules_digest ?? null, supported_range: CLI_RANGE },
             context: current, operations, profile: config.profile, cache: cache.summary(), usage: usage.status(),
-            capabilities: { published_reads: true, generic_citations: true, read_cache: true, usage_sync: allowed.has('usage-sync'), environment_check: allowed.has('environment-check'), environment_install: allowed.has('environment-install') }, timeouts: { ...TIMEOUTS, operations_ms: Object.fromEntries(Object.keys(operations).map(operation => [operation, operationTimeout(operation)])) } } };
+            capabilities: { published_reads: true, generic_citations: true, read_cache: true, usage_sync: allowed.has('usage-sync'), usage_reporting: supportsUsageReporting(health.data.runtime_version) && [...reportingOperations].some(value => allowed.has(value)), environment_check: allowed.has('environment-check'), environment_install: allowed.has('environment-install') }, timeouts: { ...TIMEOUTS, operations_ms: Object.fromEntries(Object.keys(operations).map(operation => [operation, operationTimeout(operation)])) } } };
         } else if (isFailure(health)) result = health;
+        else if ((reportingOperations.has(operation) || operation === 'usage-sync' && args.incomplete === true)
+          && !supportsUsageReporting(health.data.runtime_version)) {
+          result = failure('KNOWLEDGE_CLI_UPDATE_REQUIRED', 'Usage reporting requires CLI 0.26.22 or newer in the supported 0.26 release line.', 'blocked');
+        }
         else if (operation === 'read-context') {
           const overview = await cache.publication(signal);
           if (!isFailure(overview)) result = ok(context(overview.data.view_revision));
@@ -164,9 +190,13 @@ export function createKnowledgeServer(config, runner, packageVersion) {
           if (!isFailure(result)) result = await cache.publication(signal, true);
         } else if (operation === 'usage-summary' || operation === 'usage-sync') {
           await usage.flush(signal);
-          result = await runner.run(['usage', operation === 'usage-sync' && Object.hasOwn(args, 'events') ? 'sync' : 'summary'], args, signal);
+          const request = { ...args };
+          if (request.incomplete !== true) delete request.incomplete;
+          else request.events ??= [];
+          result = await runner.run(['usage', operation === 'usage-sync' && Object.hasOwn(request, 'events') ? 'sync' : 'summary'], request, signal);
           if (!isFailure(result)) result.data = { ...result.data, coverage: { ...result.data.coverage, incomplete: result.data.coverage?.incomplete || usage.status().state !== 'complete' }, pending_sync: usage.status() };
         } else if (extraDefinitions.some(([known]) => known === operation)) {
+          if (operation === 'usage-export' || operation === 'usage-upload') result = await prepareUsageReporting(signal);
           const request = { ...args };
           if (operation === 'raw-path' && request.path_base === undefined) request.path_base = request.path.startsWith('docs-raw/') ? 'knowledge-root' : 'docs-raw';
           if (operation === 'ingest-scan' && request.reprocess && !request.code_review && request.source && !request.source.startsWith('docs-raw/')) {

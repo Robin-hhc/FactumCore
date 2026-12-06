@@ -34,7 +34,8 @@ test('ordinary discovery preserves the eleven legacy business tools and native s
     const tools = (await session.client.listTools()).tools;
     assert.deepEqual(tools.map(tool => tool.name).sort(), ['knowledge_system_info', 'knowledge_search', 'knowledge_read',
       'knowledge_source_list', 'knowledge_source_resolve', 'knowledge_source_extract', 'knowledge_source_renew', 'knowledge_source_release',
-      'knowledge_repo_status', 'knowledge_repo_commit', 'knowledge_usage_summary', 'knowledge_usage_sync'].sort());
+      'knowledge_repo_status', 'knowledge_repo_commit', 'knowledge_usage_summary', 'knowledge_usage_sync',
+      'knowledge_usage_export', 'knowledge_usage_upload', 'knowledge_usage_upload_status'].sort());
     const call = async (name, args = {}) => (await session.client.callTool({ name: `knowledge_${name}`, arguments: args })).structuredContent;
     const info = await call('system_info');
     assert.deepEqual(Object.values(info.data.operations).sort(), tools.map(tool => tool.name).sort());

@@ -22,7 +22,11 @@ def schedule(tmp_path, monkeypatch):
     account.mkdir()
     monkeypatch.setenv("HOME", str(account))
     monkeypatch.setenv("USERPROFILE", str(account))
-    return importlib.import_module("himate_knowledge.usage_schedule")
+    module = importlib.import_module("himate_knowledge.usage_schedule")
+    monkeypatch.setattr(module, "_windows_identity", lambda: "s-1-5-21-1000")
+    monkeypatch.setattr(module, "_windows_user_sid", lambda name:
+        name.casefold() if name and name.upper().startswith("S-1-") else "s-1-5-21-1000" if name else None)
+    return module
 
 
 @pytest.fixture
@@ -257,3 +261,69 @@ def test_relative_or_secret_bearing_action_is_rejected(schedule, tool):
     with pytest.raises(ValueError):
         schedule.run("install", tool, argv=argv(tool) + ["--token", "secret"], runner=tasks, platform="win32")
     assert tasks.calls == []
+
+
+@pytest.mark.parametrize("change,field", [("settings-disabled", "enabled"), ("trigger-disabled", "enabled"),
+    ("interval", "daily"), ("clock", "matches_time"), ("action", "matches_registration")])
+def test_windows_read_only_status_detects_owned_task_drift(schedule, tool, change, field):
+    tasks, command = WindowsTasks(), argv(tool)
+    first = schedule.run("install", tool, argv=command, runner=tasks, platform="win32")
+    xml = ET.fromstring(tasks.tasks[first["task_name"]])
+    if change == "settings-disabled": xml.find('.//{*}Settings/{*}Enabled').text = "false"
+    if change == "trigger-disabled": xml.find('.//{*}CalendarTrigger/{*}Enabled').text = "false"
+    if change == "interval": xml.find('.//{*}DaysInterval').text = "2"
+    if change == "clock": xml.find('.//{*}StartBoundary').text = "2026-12-06T09:00:00"
+    if change == "action": xml.find('.//{*}Arguments').text += " --unexpected"
+    tasks.tasks[first["task_name"]] = ET.tostring(xml, encoding="unicode")
+    calls = len(tasks.calls)
+    status = schedule.run("status", tool, argv=command, runner=tasks, platform="win32")
+    assert status["installed"] is True and status[field] is False
+    assert len(tasks.calls) == calls + 1 and tasks.calls[-1][0][1] == "/Query"
+    repaired = schedule.run("install", tool, argv=command, runner=tasks, platform="win32")
+    assert repaired["installed"] is True
+    status = schedule.run("status", tool, argv=command, runner=tasks, platform="win32")
+    assert all(status[key] for key in ("enabled", "daily", "matches_time", "matches_registration", "current_entry"))
+
+
+def test_status_compares_current_interpreter_without_rewriting_receipt(schedule, tool):
+    tasks, command = CronTasks(), argv(tool)
+    schedule.run("install", tool, argv=command, runner=tasks, platform="linux")
+    current = tasks.current
+    other = argv(tool)
+    other[0] = str(tool / "upgraded-python")
+    Path(other[0]).write_bytes(b"test executable")
+    status = schedule.run("status", tool, argv=other, runner=tasks, platform="linux")
+    assert status["installed"] is True and status["current_entry"] is False
+    assert status["matches_registration"] is True and tasks.current == current
+
+
+@pytest.mark.parametrize("omit", ["Settings", "CalendarTrigger", "both"])
+def test_native_default_enabled_fields_may_be_omitted(schedule, tool, omit):
+    tasks, command = WindowsTasks(), argv(tool)
+    first = schedule.run("install", tool, argv=command, runner=tasks, platform="win32")
+    xml = ET.fromstring(tasks.tasks[first["task_name"]])
+    for parent in ("Settings", "CalendarTrigger"):
+        if omit in {parent, "both"}:
+            node = xml.find('.//{*}' + parent)
+            node.remove(node.find('{*}Enabled'))
+    tasks.tasks[first["task_name"]] = ET.tostring(xml, encoding="unicode")
+    status = schedule.run("status", tool, argv=command, runner=tasks, platform="win32")
+    assert all(status[key] for key in ("enabled", "daily", "matches_time", "matches_registration"))
+
+
+@pytest.mark.parametrize("sid,logon,expected", [
+    ("S-1-5-21-1000", "InteractiveToken", True),
+    ("S-1-5-18", "ServiceAccount", False),
+    ("S-1-5-21-2000", "InteractiveToken", False),
+    ("S-1-5-21-1000", "Password", False),
+])
+def test_task_account_and_logon_must_match_actual_execution_account(schedule, tool, sid, logon, expected):
+    tasks, command = WindowsTasks(), argv(tool)
+    first = schedule.run("install", tool, argv=command, runner=tasks, platform="win32")
+    xml = ET.fromstring(tasks.tasks[first["task_name"]])
+    xml.find('.//{*}Principal/{*}UserId').text = sid
+    xml.find('.//{*}Principal/{*}LogonType').text = logon
+    tasks.tasks[first["task_name"]] = ET.tostring(xml, encoding="unicode")
+    status = schedule.run("status", tool, argv=command, runner=tasks, platform="win32")
+    assert status["matches_account"] is expected
+    assert status["matches_registration"] is expected

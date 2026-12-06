@@ -77,12 +77,13 @@ COMMAND_HELP = {
     "lint": ("", "Validate published knowledge cards."),
     "apply": ("", "Publish the checked changes."),
     "status": ("", "Show the current ingest task or latest receipt."),
-    "doctor": ("[--environment-only [--bin-dir DIR | --dependencies-only]] [--capability {documents,libreoffice}]",
+    "doctor": ("[--environment-only [--bin-dir DIR | --dependencies-only]] [--capability {documents,libreoffice}] [--input setup.json]",
                "Check the runtime, dependencies, configuration and rules.\n\n"
                "Use --environment-only to check dependencies and the launcher without a knowledge root."),
-    "setup": ("[--bin-dir DIR | --dependencies-only] [--capability {documents,libreoffice}] [--json | --jsonl]",
+    "setup": ("[--knowledge-root ROOT [--input setup.json]] [--bin-dir DIR | --dependencies-only] [--capability {documents,libreoffice}] [--json | --jsonl]",
               "Install missing dependencies and set up the knowledge launcher.\n\n"
               "Use --dependencies-only to leave the launcher and PATH untouched.\n"
+              'At a selected root, --input accepts {"usage_reporting": {...}} to configure daily reporting.\n'
               "Use --json for the final result or --jsonl for progress events and the final result."),
     "install-command": ("[--bin-dir DIR] [--add-path]", "Install the knowledge command launcher."),
 }
@@ -185,6 +186,17 @@ def _request(args):
                 raise CommandError("ARGUMENT_CONFLICT", name)
             value[name] = item
     return value
+
+
+def _reporting_request(args):
+    if not args.input:
+        return None
+    if args.knowledge_root is None:
+        raise CommandError("INVALID_ARGUMENT", "Reporting setup input requires an explicit --knowledge-root")
+    value = _request(args)
+    if set(value) != {"usage_reporting"} or not isinstance(value["usage_reporting"], dict):
+        raise CommandError("INVALID_INPUT", "Setup input must contain a usage_reporting object only")
+    return value["usage_reporting"]
 
 
 def _linked(path):
@@ -423,14 +435,22 @@ def main(argv=None, *, tool_root, manifest):
             raise CommandError("INVALID_ARGUMENT", "--dependencies-only cannot be combined with --bin-dir")
         if args.environment_only or args.command == "setup":
             if args.arguments or args.add_path or any(option is not None for option in (
-                    args.action, args.input, args.output, args.knowledge_root, args.rules_digest,
+                    args.action, args.output, args.rules_digest,
                     args.source, args.path, args.receipt, args.purpose, args.top_k, args.include_deprecated)):
                 raise CommandError("INVALID_ACTION", "This environment command accepts no knowledge request")
+            if args.environment_only and (args.input is not None or args.knowledge_root is not None):
+                raise CommandError("INVALID_ACTION", "An environment-only check accepts no knowledge root or input")
+            reporting_request = _reporting_request(args)
+            knowledge_root = _knowledge_root(args.knowledge_root, tool_root) if args.knowledge_root else None
+            if knowledge_root is not None:
+                from .usage_reporting import _root
+                _root(knowledge_root)
             from .environment import run_environment
             action = "check" if args.environment_only else "install"
             output_mode = "jsonl" if args.jsonl else "json" if args.json else "text"
             return run_environment(tool_root, manifest, action, bin_dir=args.bin_dir, output=output_mode,
-                                   dependencies_only=args.dependencies_only, capability=args.capability)
+                                   dependencies_only=args.dependencies_only, capability=args.capability,
+                                   knowledge_root=knowledge_root, reporting_request=reporting_request)
         root = None
         usage_action = args.action or next(iter(args.arguments), None)
         rootless_usage = args.command == "usage" and usage_action in {"run", "schedule", "collector"}
@@ -440,10 +460,12 @@ def main(argv=None, *, tool_root, manifest):
             root = _knowledge_root(args.knowledge_root, tool_root, diagnostic=args.command == "doctor")
         output = _output_path(root, tool_root, args.output, args.command) if args.output else None
         if args.command == "doctor":
-            if args.arguments or args.input or args.action:
+            if args.arguments or args.action:
                 raise CommandError("INVALID_ACTION", "doctor accepts no business request")
+            reporting_request = _reporting_request(args)
             from .doctor import doctor
-            value, code = doctor(tool_root, root, manifest, capability=args.capability)
+            value, code = doctor(tool_root, root, manifest, capability=args.capability,
+                                 reporting_request=reporting_request)
         elif args.command == "install-command":
             from .command_install import install_command
             value, code = install_command(args, tool_root, root)

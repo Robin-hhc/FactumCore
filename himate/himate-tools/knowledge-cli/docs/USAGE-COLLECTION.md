@@ -1,6 +1,6 @@
 # 每日统计上报与团队看板
 
-CLI 0.26.22 支持显式启用团队上报。日常检索仍只在实际执行端本地记账，查询不等待上传网络。用户电脑或 Linux 执行端每天尝试一次；接收电脑不在线时，下一次每日任务补传积压，也可手动触发。
+CLI 0.26.23 在统一 `setup` 中部署团队上报，由 `doctor` 检查。日常检索仍只在实际执行端本地记账，查询不等待上传网络。用户电脑或 Linux 执行端每天尝试一次；接收电脑不在线时，下一次每日任务补传积压，也可手动触发。
 
 ## 接收电脑
 
@@ -36,26 +36,36 @@ knowledge usage collector --input receiver-serve.json --json
 
 每个逻辑知识库统一约定 `knowledge_base_id`；同一库的各用户使用同值，正式/测试/开发使用环境字段区分。配置在实际 CLI 执行账户中保存，独立 CLI、Knowledge MCP 及不同 harness 共用该统计源。
 
-将下列配置写入知识仓外的本机私有 JSON 文件，替换接收地址和 token：
+使用已安装的 `hs-knowledge-setup` 时，将团队私有配置文件交给 Agent，由同一安装流程检查、安装和复查。配置文件须在实际执行端可读；Windows/Samba 场景通过已授权 SSH 通道传到 Linux 私有目录。工具不会从原件或卡片中寻找凭据，也不将其写入业务 `config.yml`。
+
+终端部署时，将下列配置写入知识仓外的本机私有 `setup.json`，替换接收地址和 token：
 
 ```json
 {
-  "collector_url":"http://192.168.1.20:58980",
-  "token":"<接收电脑生成的上传凭据>",
-  "knowledge_base_id":"wifi-prod",
-  "knowledge_base_name":"WiFi 知识库",
-  "environment":"production",
-  "schedule":true,
-  "time":"16:00"
+  "usage_reporting": {
+    "collector_url":"http://192.168.1.20:58980",
+    "token":"<接收电脑生成的上传凭据>",
+    "knowledge_base_id":"wifi-prod",
+    "knowledge_base_name":"WiFi 知识库",
+    "environment":"production",
+    "schedule":true,
+    "time":"16:00"
+  }
 }
 ```
 
 ```text
-knowledge usage configure --knowledge-root "<本机或Linux实际知识根>" --input reporting.json --json
-knowledge usage upload-status --knowledge-root "<同一知识根>" --json
+knowledge setup --knowledge-root "<本机或Linux实际知识根>" --input setup.json --json
+knowledge doctor --knowledge-root "<同一知识根>" --json
 ```
 
-启用时注册一个账户/工具状态目录所属的每日任务：Windows 使用任务计划程序与同一 Python 安装的 pythonw.exe；Linux 使用当前账户 crontab。时间为执行端系统当地时间。任务使用当前工具的绝对入口，凭据不放在任务命令行中。注册失败会明确报错，不将未启用的 profile 当成已经启用；Linux 缺少 crontab 时按诊断补齐系统调度能力。
+`setup` 先补齐基础依赖，再保存上报配置并注册账户/工具状态目录所属的每日任务：Windows 使用任务计划程序与同一 Python 安装的 pythonw.exe；Linux 使用当前账户 crontab。时间为执行端系统当地时间。任务使用当前工具的绝对入口，凭据不放在任务命令行中。注册失败会明确报错，不将未启用的 profile 当成已经启用；Linux 缺少 crontab 时按诊断补齐系统调度能力。
+
+首次配置或实际修复后，setup 尝试上传已有统计；接收端离线时 `initial_upload` 明确返回 `deferred`，保留本地部署及每日补传。没有实际使用数据时返回 `no_data`，不制造计数，也不宣称接收端的网络或凭据已经验证。健康配置重复 setup 不重复注册任务。
+
+`doctor` 的 `usage_reporting` 区分未配置、停用、仅手动、就绪及需修复，并检查已登记任务的归属、每日触发、启用状态、时间及实际入口。它只做本地检查，不联系接收电脑，也不创建数据库或任务。未启用上报时明确显示 `not_configured`；接收电脑离线不阻塞日常知识任务。
+
+已有配置后，`knowledge setup --knowledge-root "<知识根>" --json` 修复该库；不带知识根的 `knowledge setup --json` 修复当前账户已启用的上报部署。`doctor --environment-only --json` 检查当前账户的配置和共享每日任务。可以给指定知识根的 doctor 传同一 `--input setup.json`，只读判断预期配置是否已部署。`--dependencies-only` 保留不修改 launcher/PATH 的含义，上报部署仍会处理。
 
 同一执行账户多个库共用一份每日任务，后一次配置的调度时间作用于该任务。每个库独立检查当天是否已经尝试，失败也不会在当天自动反复重试。正常任务运行后退出。Windows 错过触发时间可由系统在用户登录可用后补执行；Linux cron 在下一个计划时间执行。
 
@@ -73,7 +83,7 @@ knowledge usage run --json
 
 `upload` 手动补传，不受当天已经尝试过的限制；`run` 执行账户内启用每日调度的 profile，并遵循每日一次。`upload-status` 输出配置、最后尝试/成功时间和失败代码，不返回 token。
 
-修改单库配置时可只传变更字段，例如 `{"schedule":false}` 改为仅手动上传，`{"enabled":false}` 停用该库上报。仍用 `usage configure --knowledge-root ... --input ... --json`。最后一个自动 profile 停用时移除本工具登记的每日任务；本地统计继续保留。账户级检查或移除系统任务可使用：
+修改单库配置时只传变更字段，例如 `{"usage_reporting":{"schedule":false}}` 改为仅手动上传，`{"usage_reporting":{"enabled":false}}` 停用该库上报，仍使用 `setup --knowledge-root ... --input ... --json`。最后一个自动 profile 停用时移除本工具登记的每日任务；本地统计继续保留。已有 `usage configure` 低层接口继续兼容，常规部署统一使用 setup。账户级检查或移除系统任务可使用：
 
 ```text
 knowledge usage schedule --input schedule-status.json --json

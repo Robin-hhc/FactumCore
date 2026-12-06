@@ -195,7 +195,7 @@ def inspect_runtime_dependencies(requirements, capability=None):
     return dependencies, gaps
 
 
-def doctor(tool_root, knowledge_root, manifest, *, capability=None):
+def doctor(tool_root, knowledge_root, manifest, *, capability=None, reporting_request=None):
     requirements = dependency_lock(tool_root, capability)
     reports, gaps = inspect_runtime_dependencies(requirements, capability)
     yaml_available = any(row["name"].casefold() == "pyyaml" and row["status"] == "ready"
@@ -209,6 +209,10 @@ def doctor(tool_root, knowledge_root, manifest, *, capability=None):
     rules = verified.report
     gaps.extend(rules["gaps"])
     configuration = _doctor_configuration(tool_root, knowledge_root, gaps, verified)
+    from .usage_setup import inspect_reporting
+    reporting = inspect_reporting(tool_root, knowledge_root, reporting_request) if configuration["status"] == "verified" else {
+        "status": "not_checked", "required": reporting_request is not None, "diagnostics": []}
+    gaps.extend(reporting["diagnostics"])
     data = {"executor": "knowledge-cli", "knowledge_root": str(knowledge_root), "tool_root": str(tool_root),
             "hostname": socket.gethostname(),
             "platform": platform.system(), "python": sys.executable, "python_version": platform.python_version(),
@@ -216,6 +220,7 @@ def doctor(tool_root, knowledge_root, manifest, *, capability=None):
             "rules_lock": str(tool_root / FRAMEWORK_LOCK),
             "rules": rules, "rules_digest": rules["digest"], "rules_version": rules["tool_version"],
             "configuration": configuration,
+            "usage_reporting": reporting,
             "execution_location": "current_host", "content_checked": False,
             "next_step": "Resolve the reported dependency, rule or workspace configuration gaps on this execution host and rerun doctor"
                          if gaps else "Choose a knowledge task"}

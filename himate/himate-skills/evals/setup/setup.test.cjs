@@ -435,3 +435,214 @@ test("an unverified tool cannot use an import failure to authorize upgrading", (
   assert.equal(blocked.diagnostics[0].code, "KNOWLEDGE_INSTALL_UNVERIFIED");
   assert.deepEqual(f.probes, []);
 });
+
+function reportingFixture(t, version = "0.26.23") {
+  const f = fixture(t);
+  const setVersion = (selected) => {
+    const markerPath = path.join(f.toolRoot, ".install.json");
+    const marker = JSON.parse(fs.readFileSync(markerPath, "utf8"));
+    write(markerPath, { ...marker, version: selected });
+    write(path.join(marker.packageRoot, "package.json"), { name: CLI, version: selected, bin: { knowledge: "distribution/npm/knowledge.js" } });
+    write(path.join(f.toolRoot, "runtime/manifest.json"), { version: selected });
+    f.state.version = selected;
+  };
+  f.installCli(); setVersion(version);
+  f.state.dependencies = true;
+  f.state.reporting = "needs_setup";
+  const input = path.join(path.dirname(f.root), "private reporting.json");
+  const privateToken = "fixture-private-token-never-in-receipts";
+  write(input, { usage_reporting: { collector_url: "http://collector.test:58980", token: privateToken,
+    knowledge_base_id: "wifi", schedule: true, time: "16:00" } });
+  const original = f.context.execute;
+  f.context.execute = (argv, args) => {
+    if (args[0] === "install" && args[2] === CLI) {
+      f.probes.push(args);
+      f.installCli();
+      setVersion("0.26.23");
+      return { status: 0, stdout: "" };
+    }
+    if (!["doctor", "setup"].includes(args[0])) return original(argv, args);
+    f.probes.push(args);
+    assert.deepEqual(argv, [process.execPath, f.dispatcher]);
+    const hasRoot = args.includes("--knowledge-root");
+    if (hasRoot) assert.equal(args[args.indexOf("--knowledge-root") + 1], f.root);
+    const suppliedInput = args.includes("--input");
+    if (suppliedInput) assert.equal(args[args.indexOf("--input") + 1], input);
+    const gap = { code: f.state.reportingConflict ? "USAGE_SCHEDULE_CONFLICT" : "USAGE_REPORTING_SETUP_REQUIRED",
+      message: "Usage reporting needs local setup" };
+    const reporting = () => ({ status: f.state.reporting,
+      ...(f.state.reportingExtras || {}),
+      diagnostics: f.state.reporting === "ready" || f.state.reporting === "not_configured" ? [] : [gap] });
+    const data = () => ({ knowledge_root: hasRoot ? f.state.reportedRoot : null, tool_root: f.toolRoot,
+      python: f.state.setupPython, runtime_version: f.state.version, toolkit_version: f.state.version,
+      ...(f.state.omitReporting ? {} : { usage_reporting: reporting() }) });
+    if (args[0] === "setup") {
+      assert.ok(args.includes("--dependencies-only"));
+      if (f.state.reporting === "needs_setup" || suppliedInput) {
+        assert.equal(hasRoot || !suppliedInput, true);
+        f.state.reporting = "ready";
+      }
+      f.state.dependencies = true;
+      const upload = f.state.offline ? { status: "deferred", results: [{ knowledge_base_id: "wifi", status: "deferred",
+        error: "USAGE_UPLOAD_UNREACHABLE", token: privateToken }] } : { status: "uploaded", uploaded_days: 1 };
+      return { status: 0, stdout: JSON.stringify({ ...data(), status: "ready", diagnostics: [],
+        usage_reporting: { ...reporting(), changed: true, initial_upload: upload } }) };
+    }
+    const gaps = [...(!f.state.dependencies ? [{ code: "DEPENDENCY_UNAVAILABLE", message: "missing dependency" }] : []),
+      ...(f.state.brokenConfig ? [{ code: "CONFIG_INVALID", message: "invalid config" }] : []),
+      ...reporting().diagnostics];
+    const ready = gaps.length === 0;
+    return { status: hasRoot && !ready ? 3 : 0, stdout: JSON.stringify(hasRoot
+      ? { status: ready ? "ok" : "blocked", phase: ready ? "ready" : "blocked", data: data(), diagnostics: gaps }
+      : { ...data(), status: ready ? "ready" : "needs_install", diagnostics: gaps }) };
+  };
+  const invoke = (action, { withInput = true, environmentOnly = false, capability } = {}) => runSetup([action,
+    ...(environmentOnly ? ["--environment-only"] : ["--knowledge-root", f.root]),
+    ...(withInput ? ["--input", input] : []), ...(capability ? ["--capability", capability] : []), "--json"], f.context);
+  return { ...f, invoke, input, privateToken, setVersion };
+}
+
+test("reporting check is read-only and install configures once through the selected root setup", (t) => {
+  const f = reportingFixture(t);
+  const check = f.invoke("check");
+  assert.equal(check.status, "needs_setup", JSON.stringify(check));
+  assert.deepEqual(check.planned, ["setup_reporting"]);
+  assert.equal(check.usage_reporting.status, "needs_setup");
+  assert.deepEqual(f.changes(), []);
+  const installed = f.invoke("install");
+  assert.equal(installed.status, "ready", JSON.stringify(installed));
+  assert.deepEqual(installed.performed, ["setup_reporting"]);
+  assert.deepEqual(f.changes(), [["setup", "--dependencies-only", "--knowledge-root", f.root, "--input", f.input, "--json"]]);
+  assert.equal(installed.usage_reporting.status, "ready");
+  assert.deepEqual(f.invoke("install").performed, []);
+  assert.equal(f.changes().length, 1);
+  assert.equal(JSON.stringify(installed).includes(f.privateToken), false);
+});
+
+test("mixed reporting and Python gaps use one setup instead of separate installers", (t) => {
+  const f = reportingFixture(t);
+  f.state.dependencies = false;
+  const result = f.invoke("install", { capability: "documents" });
+  assert.equal(result.status, "ready", JSON.stringify(result));
+  assert.deepEqual(result.performed, ["setup_python", "setup_reporting"]);
+  assert.equal(f.changes().length, 1);
+  assert.ok(f.changes()[0].includes("documents"));
+});
+
+test("saved reporting-only repairs work without a private input or guessed root", (t) => {
+  const f = reportingFixture(t);
+  const result = f.invoke("install", { withInput: false, environmentOnly: true });
+  assert.equal(result.status, "ready", JSON.stringify(result));
+  assert.deepEqual(result.performed, ["setup_reporting"]);
+  assert.deepEqual(f.changes(), [["setup", "--dependencies-only", "--json"]]);
+  assert.equal(result.knowledge_root, null);
+});
+
+test("old verified CLI upgrades before receiving an explicit reporting request", (t) => {
+  const f = reportingFixture(t, "0.26.22");
+  const check = f.invoke("check");
+  assert.equal(check.status, "needs_setup", JSON.stringify(check));
+  assert.deepEqual(check.planned, ["install_cli"]);
+  assert.deepEqual(f.probes, []);
+  const result = f.invoke("install");
+  assert.equal(result.status, "ready", JSON.stringify(result));
+  assert.deepEqual(result.performed, ["install_cli", "setup_reporting"]);
+  assert.deepEqual(f.changes().map(([action]) => action), ["install", "setup"]);
+});
+
+test("cold installation carries the private input through the first verified CLI setup", (t) => {
+  const f = reportingFixture(t);
+  for (const name of ["knowledge.py", ".install.json", "runtime/manifest.json"]) fs.unlinkSync(path.join(f.toolRoot, name));
+  f.state.dependencies = false;
+  const result = f.invoke("install");
+  assert.equal(result.status, "ready", JSON.stringify(result));
+  assert.deepEqual(result.performed, ["install_cli", "setup_python", "setup_reporting"]);
+  assert.deepEqual(f.changes().map(([action]) => action), ["install", "setup"]);
+  assert.ok(f.changes()[1].includes(f.input));
+});
+
+test("ordinary use does not upgrade an old CLI merely to enable optional reporting", (t) => {
+  const f = reportingFixture(t, "0.26.22");
+  f.state.reporting = "not_configured";
+  const result = f.invoke("install", { withInput: false });
+  assert.equal(result.status, "ready", JSON.stringify(result));
+  assert.deepEqual(f.changes(), []);
+  assert.equal(result.usage_reporting.status, "not_configured");
+});
+
+test("offline first upload preserves local setup and its deferred receipt", (t) => {
+  const f = reportingFixture(t);
+  f.state.offline = true;
+  const result = f.invoke("install");
+  assert.equal(result.status, "ready", JSON.stringify(result));
+  assert.equal(result.usage_reporting.initial_upload.status, "deferred");
+  assert.deepEqual(result.usage_reporting.initial_upload.results, [{ knowledge_base_id: "wifi", status: "deferred", error: "USAGE_UPLOAD_UNREACHABLE" }]);
+  assert.equal(JSON.stringify(result).includes(f.privateToken), false);
+});
+
+test("reporting conflicts remain blocked and cannot reach setup or npm", (t) => {
+  const f = reportingFixture(t);
+  f.state.reporting = "blocked";
+  f.state.reportingConflict = true;
+  const result = f.invoke("install");
+  assert.equal(result.status, "blocked", JSON.stringify(result));
+  assert.deepEqual(result.diagnostics.map(({ code }) => code), ["USAGE_SCHEDULE_CONFLICT"]);
+  assert.deepEqual(f.changes(), []);
+});
+
+test("a repair code without a repairable reporting state cannot authorize setup", (t) => {
+  const f = reportingFixture(t);
+  f.state.reporting = "blocked";
+  const result = f.invoke("install");
+  assert.equal(result.status, "blocked", JSON.stringify(result));
+  assert.deepEqual(result.planned, []);
+  assert.deepEqual(f.changes(), []);
+});
+
+test("private reporting data returned outside the typed summary is excluded from receipts", (t) => {
+  const f = reportingFixture(t);
+  f.state.reportingExtras = { token: f.privateToken, configuration: { token: f.privateToken } };
+  const result = f.invoke("install");
+  assert.equal(result.status, "ready", JSON.stringify(result));
+  assert.equal(JSON.stringify(result).includes(f.privateToken), false);
+  assert.equal(Object.hasOwn(result.usage_reporting, "configuration"), false);
+});
+
+test("reporting setup keeps the previously verified root check authoritative", (t) => {
+  const f = reportingFixture(t);
+  f.state.reportedRoot = path.join(f.root, "another root");
+  const result = f.invoke("install");
+  assert.equal(result.status, "blocked", JSON.stringify(result));
+  assert.equal(result.diagnostics.at(-1).code, "KNOWLEDGE_ROOT_CHECK_FAILED");
+  assert.deepEqual(f.changes(), []);
+});
+
+test("an explicit input requires a reporting receipt without hiding existing path diagnostics", (t) => {
+  const f = reportingFixture(t);
+  f.state.reporting = "ready";
+  f.state.omitReporting = true;
+  const unavailable = f.invoke("install");
+  assert.equal(unavailable.status, "blocked", JSON.stringify(unavailable));
+  assert.equal(unavailable.diagnostics.at(-1).code, "USAGE_REPORTING_CHECK_FAILED");
+  f.state.brokenConfig = true;
+  const badConfig = f.invoke("install");
+  assert.equal(badConfig.status, "blocked", JSON.stringify(badConfig));
+  assert.deepEqual(badConfig.diagnostics.map(({ code }) => code), ["CONFIG_INVALID"]);
+  assert.deepEqual(f.changes(), []);
+});
+
+test("private reporting input must be an absolute existing ordinary file at a selected root", (t) => {
+  const f = reportingFixture(t);
+  for (const args of [["check", "--environment-only", "--input", f.input, "--json"],
+    ["install", "--knowledge-root", f.root, "--input", "--json"],
+    ["install", "--knowledge-root", f.root, "--input", "relative.json", "--json"],
+    ["install", "--knowledge-root", f.root, "--input", path.join(f.root, "missing.json"), "--json"],
+    ["install", "--knowledge-root", f.root, "--input", f.root, "--json"],
+    ["install", "--knowledge-root", f.root, "--input", f.input, "--input", f.input, "--json"]]) {
+    const result = runSetup(args, f.context);
+    assert.equal(result.status, "blocked", JSON.stringify(result));
+    assert.equal(JSON.stringify(result).includes(f.privateToken), false);
+  }
+  assert.deepEqual(f.probes, []);
+  assert.deepEqual(f.changes(), []);
+});

@@ -15,7 +15,7 @@ import sys
 import tempfile
 from urllib.parse import urlsplit
 
-from . import command_install, doctor
+from . import command_install, doctor, usage_setup
 from .execution import PIP_LOCATION_OPTIONS, child_environment, managed_home
 from .protocol import NodeError
 
@@ -294,6 +294,13 @@ def _fresh_report(tool_root, version, bin_dir, *, dependencies_only=False, capab
         process = subprocess.run(argv, cwd=tool_root, stdin=subprocess.DEVNULL, capture_output=True,
                                  text=True, encoding="utf-8", errors="replace", timeout=30, env=child_environment())
         result = json.loads(process.stdout)
+        if isinstance(result, dict):
+            reporting = result.pop("usage_reporting", {})
+            if not isinstance(reporting, dict) or not isinstance(reporting.get("diagnostics", []), list):
+                raise ValueError("Invalid reporting diagnosis")
+            result["diagnostics"] = [item for item in result.get("diagnostics", [])
+                                     if item not in reporting.get("diagnostics", [])]
+            result["status"] = result.pop("environment_status", result.get("status"))
         if (process.returncode == 0 and isinstance(result, dict)
                 and result.get("status") in statuses
                 and isinstance(result.get("python"), str)
@@ -457,7 +464,7 @@ def _try_report(tool_root, version, bin_dir, *, dependencies_only=False, capabil
 
 
 def run_environment(tool_root, manifest, action, *, bin_dir=None, output="text", legacy=False,
-                    dependencies_only=False, capability=None):
+                    dependencies_only=False, capability=None, knowledge_root=None, reporting_request=None):
     def progress(phase, message):
         _emit({"phase": phase, "message": message}, output, progress=True)
 
@@ -492,5 +499,27 @@ def run_environment(tool_root, manifest, action, *, bin_dir=None, output="text",
                 result, code = _failure("installing", error.code, str(error), legacy=legacy)
             except OSError as error:
                 result, code = _failure("installing", *_install_diagnostic(error), legacy=legacy)
+    # Reporting is separate from pip/launcher repair. In particular, the child
+    # interpreter's dependency verification must not install Python packages
+    # merely because the account's daily task is missing.
+    result["environment_status"] = result.get("status")
+    try:
+        prepare = installing and code == 0 and result.get("status") == "ready"
+        inspect = usage_setup.prepare_reporting if prepare else usage_setup.inspect_reporting
+        reporting = inspect(tool_root, knowledge_root, reporting_request)
+    except NodeError as error:
+        reporting = {"status": "blocked", "required": True,
+                     "diagnostics": [{"code": error.code, "message": str(error)}]}
+    except (OSError, ValueError):
+        reporting = {"status": "blocked", "required": True, "diagnostics": [{
+            "code": "USAGE_REPORTING_UNAVAILABLE", "message": "无法读取上报部署状态，请在同一执行账户运行 setup。"}]}
+    result["usage_reporting"] = reporting
+    result.setdefault("diagnostics", []).extend(reporting["diagnostics"])
+    if reporting["status"] in {"needs_setup", "blocked"}:
+        if installing:
+            result["status"] = "failed"
+            code = code or 1
+        elif result.get("status") in {"ready", "needs_cli", "needs_install"}:
+            result["status"] = "needs_install"
     _emit(result, output)
     return code

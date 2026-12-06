@@ -164,6 +164,57 @@ def _windows_owned(task, name):
             and _task_value(task, "Description") == OWNER + ":" + name)
 
 
+def _windows_identity():
+    # Read the actual process account, independent of USERNAME/USERDOMAIN.
+    command = str(Path(_schtasks()).with_name("whoami.exe"))
+    try:
+        result = subprocess.run([command, "/user", "/fo", "csv", "/nh"], capture_output=True,
+                                encoding="utf-8", errors="replace", timeout=8, check=False,
+                                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        sid = re.search(r'"(S-1-[0-9-]+)"', result.stdout, re.I)
+        if result.returncode == 0 and sid:
+            return sid[1].casefold()
+    except (OSError, subprocess.SubprocessError):
+        pass
+    raise NodeError("USAGE_SCHEDULE_FAILED", "无法核对当前任务执行账户，请检查系统身份查询权限。")
+
+
+def _windows_user_sid(name):
+    if re.fullmatch(r"S-1-[0-9-]+", name or "", re.I):
+        return name.casefold()
+    if not name:
+        return None
+    # Task Scheduler may return a SID or a domain-qualified username.
+    import ctypes
+    from ctypes import wintypes
+    api = ctypes.WinDLL("advapi32", use_last_error=True)
+    lookup = api.LookupAccountNameW
+    lookup.argtypes = [wintypes.LPCWSTR, wintypes.LPCWSTR, wintypes.LPVOID,
+                       ctypes.POINTER(wintypes.DWORD), wintypes.LPWSTR,
+                       ctypes.POINTER(wintypes.DWORD), ctypes.POINTER(wintypes.DWORD)]
+    lookup.restype = wintypes.BOOL
+    sid_size, domain_size, kind = wintypes.DWORD(), wintypes.DWORD(), wintypes.DWORD()
+    lookup(None, name, None, ctypes.byref(sid_size), None, ctypes.byref(domain_size), ctypes.byref(kind))
+    if not sid_size.value or sid_size.value > 4096 or domain_size.value > 32768:
+        return None
+    sid, domain = ctypes.create_string_buffer(sid_size.value), ctypes.create_unicode_buffer(domain_size.value)
+    if not lookup(None, name, sid, ctypes.byref(sid_size), domain, ctypes.byref(domain_size), ctypes.byref(kind)):
+        return None
+    converted = wintypes.LPWSTR()
+    convert = api.ConvertSidToStringSidW
+    convert.argtypes = [wintypes.LPVOID, ctypes.POINTER(wintypes.LPWSTR)]
+    convert.restype = wintypes.BOOL
+    if not convert(sid, ctypes.byref(converted)):
+        return None
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel.LocalFree.argtypes = [wintypes.LPVOID]
+    kernel.LocalFree.restype = wintypes.LPVOID
+    try:
+        return converted.value.casefold()
+    finally:
+        kernel.LocalFree(ctypes.cast(converted, wintypes.LPVOID))
+
+
 def _windows_xml(name, command, selected_time):
     tag = lambda value: "{" + TASK_NAMESPACE + "}" + value
     root = ET.Element(tag("Task"), version="1.4")
@@ -203,8 +254,34 @@ def _windows(action, state, name, command, selected_time, receipt, runner):
         installed = task is not None
         result = {"installed": installed}
         if installed:
-            result["matches_registration"] = (_task_value(task, "Command") == receipt["argv"][0]
-                and _task_value(task, "Arguments") == subprocess.list2cmdline(receipt["argv"][1:]))
+            tag = lambda value: "{" + TASK_NAMESPACE + "}" + value
+            actions, triggers = task.find(tag("Actions")), task.find(tag("Triggers"))
+            daily = triggers.find(tag("CalendarTrigger")) if triggers is not None else None
+            boundary = daily.find(tag("StartBoundary")) if daily is not None else None
+            try:
+                clock = datetime.fromisoformat(boundary.text.replace("Z", "+00:00")).strftime("%H:%M")
+            except (AttributeError, TypeError, ValueError):
+                clock = None
+            settings = task.find(tag("Settings"))
+            # Native Task Scheduler omits Enabled when it equals its true default.
+            enabled = lambda parent: parent is not None and parent.findtext(tag("Enabled"), "true") in {"true", "1"}
+            principals = task.find(tag("Principals"))
+            principal = principals.find(tag("Principal")) if principals is not None else None
+            account_matches = (principal is not None and len(principals) == 1
+                and principal.findtext(tag("LogonType")) == "InteractiveToken"
+                and principal.findtext(tag("RunLevel"), "LeastPrivilege") == "LeastPrivilege"
+                and _windows_user_sid(principal.findtext(tag("UserId"))) == _windows_identity())
+            result.update(
+                matches_account=account_matches,
+                matches_registration=(account_matches and actions is not None and len(actions) == 1
+                    and _task_value(task, "Command") == receipt["argv"][0]
+                    and _task_value(task, "Arguments") == subprocess.list2cmdline(receipt["argv"][1:])),
+                enabled=enabled(settings) and enabled(daily),
+                daily=(triggers is not None and len(triggers) == 1 and daily is not None
+                    and daily.findtext(tag("ScheduleByDay") + "/" + tag("DaysInterval")) == "1"
+                    and daily.findtext(tag("Repetition") + "/" + tag("Interval")) is None),
+                matches_time=clock == receipt["time"],
+            )
         return result
     if action == "remove":
         if task is not None:
@@ -259,7 +336,13 @@ def _linux(action, state, name, command, selected_time, receipt, runner):
     if block and receipt and block != receipt.get("content"):
         raise NodeError("USAGE_SCHEDULE_CONFLICT", "每日上报区块已被修改，请先核对当前账户的 crontab")
     if action == "status":
-        return {"installed": bool(block), "matches_registration": bool(block)}
+        lines = block.splitlines()
+        fields = lines[1].split(maxsplit=5) if len(lines) == 3 else []
+        hour, minute = receipt["time"].split(":")
+        return {"installed": bool(block), "matches_registration": bool(block),
+                "enabled": bool(fields) and not lines[1].startswith("#"),
+                "daily": len(fields) == 6 and fields[2:5] == ["*", "*", "*"],
+                "matches_time": len(fields) == 6 and fields[:2] == [str(int(minute)), str(int(hour))]}
     if action == "remove":
         if block:
             _checked(runner, ["crontab", "-"], input=prefix + suffix)
@@ -292,13 +375,18 @@ def run(action, tool_root, *, time="16:00", argv=None, runner=None, platform=Non
         raise NodeError("USAGE_SCHEDULE_CONFLICT", "每日任务登记与当前执行账户或系统不一致")
     result = {"installed": False, "task_name": name, "platform": selected_platform,
               "backend": "task_scheduler" if selected_platform == "win32" else "cron", "timezone": "system"}
+    if action == "status":
+        result.update(matches_registration=False, enabled=False, daily=False,
+                      matches_time=False, current_entry=False)
     if action in {"status", "remove"} and receipt is None:
         return result
     command = _argv(root, argv, selected_platform) if action == "install" else receipt["argv"]
     handler = _windows if selected_platform == "win32" else _linux
     runner = runner or subprocess.run
     if action == "status":
+        _time(receipt["time"])
         return {**result, "time": receipt["time"], "argv": command,
+                "current_entry": command == _argv(root, argv, selected_platform),
                 **handler(action, state, name, command, selected_time, receipt, runner)}
     with _locked(state):
         receipt = _receipt(state)

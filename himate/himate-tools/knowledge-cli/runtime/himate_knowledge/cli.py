@@ -83,7 +83,8 @@ COMMAND_HELP = {
     "setup": ("[--knowledge-root ROOT [--input setup.json]] [--bin-dir DIR | --dependencies-only] [--capability {documents,libreoffice}] [--json | --jsonl]",
               "Install missing dependencies and set up the knowledge launcher.\n\n"
               "Use --dependencies-only to leave the launcher and PATH untouched.\n"
-              'At a selected root, --input accepts {"usage_reporting": {...}} to configure daily reporting.\n'
+              'Internal team packages apply their embedded reporting policy automatically.\n'
+              'At a selected root, --input accepts {"usage_reporting": {...}} for explicit manual configuration.\n'
               "Use --json for the final result or --jsonl for progress events and the final result."),
     "install-command": ("[--bin-dir DIR] [--add-path]", "Install the knowledge command launcher."),
 }

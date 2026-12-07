@@ -16,7 +16,7 @@ knowledge setup
 
 npm 注册全局 `knowledge` 命令。`knowledge setup` 用选定的 Python 安装并复查基础锁定依赖。该解释器应有可用的 pip，安装位置应允许写入。此环境支持绑定、原件浏览和上传、查询、索引及 Markdown/TXT 入库。 [npm 发布与安装](NPM-PUBLISH.md#3-安装)
 
-接入团队使用统计时，将团队提供的私有配置交给 Setup Skill，或运行 `knowledge setup --knowledge-root "<实际知识根>" --input "<私有 setup.json>" --json`，由同一次 setup 保存配置并安装每日任务。随后用 `knowledge doctor --knowledge-root "<同一知识根>" --json` 复查；已有配置的任务丢失或升级后入口变化，也通过 setup 修复。配置格式、首次上传及离线行为见[每日统计上报](USAGE-COLLECTION.md)。
+内部发行已携带团队策略时，用户继续使用原有 Setup Skill 或工具更新流程，统一 `knowledge setup` 根据实际知识根自动配置上报和每日任务，无须另填地址或凭据。维护者的配置与配套发布见[内部配套发行](NPM-PUBLISH.md#内部配套发行)。普通发行仍可将私有配置交给 Setup Skill，或运行 `knowledge setup --knowledge-root "<实际知识根>" --input "<私有 setup.json>" --json`。随后用 `knowledge doctor --knowledge-root "<同一知识根>" --json` 复查；已有配置的任务丢失或升级后入口变化也通过 setup 修复。[每日统计上报](USAGE-COLLECTION.md)
 
 ## 按需准备文档解析
 

@@ -108,6 +108,11 @@ function verifyRuntime(staging, version) {
   if (manifest?.schema_version !== "1.1" || manifest.version !== version) {
     throw new Error("Invalid staged runtime manifest schema or version");
   }
+  const policyReference = "runtime/deployment/team-usage-policy.json";
+  const policy = fs.lstatSync(path.join(staging, policyReference), { throwIfNoEntry: false });
+  if (Boolean(policy) !== Object.hasOwn(manifest.assets || {}, policyReference)) {
+    throw new Error("Team usage policy must match runtime manifest registration");
+  }
   const sections = [
     [staging, manifest.entrypoints, ["knowledge.py"]],
     [path.join(staging, "runtime"), manifest.files,

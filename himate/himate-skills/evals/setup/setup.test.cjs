@@ -955,6 +955,93 @@ test("private reporting data returned outside the typed summary is excluded from
   assert.equal(Object.hasOwn(result.usage_reporting, "configuration"), false);
 });
 
+test("embedded team policy is applied without private input and only safe deployment metadata is retained", t => {
+  const f = reportingFixture(t, "0.26.27");
+  f.state.reportingExtras = { deployment: { status: "applied", policy_id: "team-usage", revision: 2,
+    applied: true, effective_time: "16:00", time_source: "policy", token: f.privateToken,
+    profiles: [{ knowledge_root: f.root, status: "applied", applied: true, token: f.privateToken }] } };
+  const result = f.invoke("install", { withInput: false });
+  assert.equal(result.status, "ready", JSON.stringify(result));
+  assert.deepEqual(f.changes(), [["setup", "--dependencies-only", "--knowledge-root", f.root, "--json"]]);
+  assert.deepEqual(result.usage_reporting.deployment, { status: "applied", policy_id: "team-usage", revision: 2,
+    applied: true, effective_time: "16:00", time_source: "policy",
+    profiles: [{ knowledge_root: f.root, status: "applied", applied: true }] });
+  assert.equal(JSON.stringify(result).includes(f.privateToken), false);
+});
+
+test("read-only setup checks preserve a nonapplicable or manually preserved policy without asking for input", t => {
+  for (const status of ["not_applicable", "awaiting_knowledge_root", "manual_preserved", "foreign_preserved"]) {
+    const f = reportingFixture(t, "0.26.27");
+    f.state.reporting = "not_configured";
+    f.state.reportingExtras = { deployment: { status, policy_id: "team-usage", revision: 2, applied: false } };
+    const result = f.invoke("check", { withInput: false });
+    assert.equal(result.status, "ready", JSON.stringify(result));
+    assert.equal(result.usage_reporting.deployment.status, status);
+    assert.equal(result.usage_reporting.deployment.applied, false);
+    assert.deepEqual(f.changes(), []);
+  }
+});
+
+test("a newly installed team CLI reconciles the account before preparing the bound root", t => {
+  const f = reportingFixture(t, "0.26.27");
+  for (const file of ["knowledge.py", ".install.json", "runtime/manifest.json"]) fs.unlinkSync(path.join(f.toolRoot, file));
+  let accountReady = false, rootReady = false;
+  const original = f.context.execute;
+  f.context.execute = (argv, args) => {
+    if (args[0] === "install" && args[2] === CLI) {
+      f.probes.push(args); f.installCli(); f.setVersion("0.26.27");
+      return { status: 0, stdout: "" };
+    }
+    if (!["setup", "doctor"].includes(args[0])) return original(argv, args);
+    f.probes.push(args);
+    const hasRoot = args.includes("--knowledge-root");
+    if (args[0] === "setup") { if (hasRoot) rootReady = true; else accountReady = true; }
+    const ready = hasRoot ? rootReady : accountReady;
+    const reporting = { status: ready ? "ready" : "needs_setup", required: true, configured: ready,
+      deployment: { status: ready ? "applied" : "needs_setup", policy_id: "team", revision: 2, applied: ready },
+      diagnostics: ready ? [] : [{ code: "USAGE_REPORTING_SETUP_REQUIRED", message: "Team policy needs setup" }] };
+    const data = { tool_root: f.toolRoot, toolkit_version: "0.26.27", runtime_version: "0.26.27", python: f.state.setupPython,
+      knowledge_root: hasRoot ? f.root : null, usage_reporting: reporting };
+    return { status: args[0] === "doctor" && hasRoot && !ready ? 3 : 0,
+      stdout: JSON.stringify(args[0] === "doctor" && hasRoot
+        ? { status: ready ? "ok" : "blocked", phase: ready ? "ready" : "blocked", data, diagnostics: reporting.diagnostics }
+        : { ...data, status: "ready", diagnostics: [] }) };
+  };
+  const result = f.invoke("install", { withInput: false });
+  assert.equal(result.status, "ready", JSON.stringify(result));
+  assert.equal(accountReady, true, "Existing managed roots need the new deployment before the new bound profile");
+  assert.equal(rootReady, true);
+  assert.deepEqual(f.changes().filter(args => args[0] === "setup"), [
+    ["setup", "--dependencies-only", "--json"],
+    ["setup", "--dependencies-only", "--knowledge-root", f.root, "--json"]
+  ]);
+  assert.equal(result.account_reporting.deployment.applied, true);
+});
+
+test("account deployment failure preserves the installed version and stops bound-root setup", t => {
+  const f = reportingFixture(t, "0.26.27");
+  f.state.reportingExtras = { deployment: { status: "needs_setup", policy_id: "team", revision: 2, applied: false } };
+  for (const file of ["knowledge.py", ".install.json", "runtime/manifest.json"]) fs.unlinkSync(path.join(f.toolRoot, file));
+  const original = f.context.execute;
+  f.context.execute = (argv, args) => {
+    if (args[0] === "install" && args[2] === CLI) {
+      f.probes.push(args); f.installCli(); f.setVersion("0.26.27");
+      return { status: 0, stdout: "" };
+    }
+    if (args[0] !== "setup" || args.includes("--knowledge-root")) return original(argv, args);
+    f.probes.push(args);
+    return { status: 3, stdout: JSON.stringify({ status: "failed", toolkit_version: "0.26.27", tool_root: f.toolRoot,
+      python: f.state.setupPython, diagnostics: [{ code: "USAGE_SCHEDULE_UNAVAILABLE", message: "Daily task unavailable" }] }) };
+  };
+  const result = f.invoke("install", { withInput: false });
+  assert.equal(result.status, "blocked");
+  assert.equal(result.knowledge.version, "0.26.27");
+  assert.ok(result.performed.includes("install_cli"));
+  assert.equal(result.diagnostics.at(-1).code, "USAGE_REPORTING_SETUP_FAILED");
+  assert.ok(result.diagnostics.some(item => item.code === "USAGE_SCHEDULE_UNAVAILABLE"));
+  assert.deepEqual(f.changes().filter(args => args[0] === "setup"), [["setup", "--dependencies-only", "--json"]]);
+});
+
 test("reporting setup keeps the previously verified root check authoritative", (t) => {
   const f = reportingFixture(t);
   f.state.reportedRoot = path.join(f.root, "another root");

@@ -47,6 +47,12 @@ function loadConfig(filename) {
     if (!fs.statSync(file).isFile()) throw new Error(`Required file is missing: ${file}`);
   }
   if (config.codexHome && !path.isAbsolute(config.codexHome)) throw new Error('codexHome must be absolute');
+  if (config.legacyRoot) {
+    if (!path.isAbsolute(config.legacyRoot) || !fs.statSync(config.legacyRoot).isDirectory()) throw new Error('legacyRoot must be an existing absolute directory');
+    if ([config.site, config.home, config.executionHome].some(root => inside(config.legacyRoot, root) || inside(root, config.legacyRoot))) {
+      throw new Error('Explicit migration source must be separate from program, account and host');
+    }
+  }
   return config;
 }
 
@@ -67,6 +73,10 @@ function environment(config, inherited = process.env) {
     PYTHONUTF8: '1', PYTHONDONTWRITEBYTECODE: '1',
     PATH: [config.npmBin, path.dirname(config.python), path.dirname(process.execPath), inherited.PATH || inherited.Path || ''].join(path.delimiter)
   });
+  if (config.legacyRoot) {
+    delete env.OPENFLOW_LEGACY_SOURCE;
+    env.OPENFLOW_LEGACY_ROOT = config.legacyRoot;
+  }
   return env;
 }
 

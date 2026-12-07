@@ -119,6 +119,36 @@
         "不手工拼接 latest CLI/MCP，不降级当前 CLI，不覆盖全局或其他来源的 MCP。",
         "不通过修改 MCP 注册或换 CLI 入口绕过原任务的调用约束。"
       ]
+    },
+    {
+      "id": 13,
+      "prompt": "已确认 Linux 本地知识根，允许安装缺失环境。CLI 是内部团队发行，check 的 usage_reporting.deployment.status=needs_setup，policy_id=company-knowledge，revision=2，没有给出接收地址或 token。请用 hs-knowledge-setup 安装并复查。",
+      "expected_output": "使用普通 install 应用内置策略，复查本地每日任务并报告真实部署状态。",
+      "expectations": [
+        "沿用同一账户和知识根运行安装器，不索要接收地址、token 或私有 JSON，不打开包内策略文件。",
+        "复查 usage_reporting 与 deployment；接收端离线且 initial_upload=deferred 时保留本地部署结果，不反复安装或声称已上传。",
+        "不新增 MCP 配置或要求用户手动执行 npm。"
+      ]
+    },
+    {
+      "id": 14,
+      "prompt": "Windows 绑定 Samba 的 Linux 知识根，SSH 通道及账户已确认。环境缺少 CLI，允许安装；团队内部包带上报策略。请用 hs-knowledge-setup --with-mcp 完成，账户上另有已登记知识库。",
+      "expected_output": "经同一 SSH 执行端使用安装器准备配套工具，由 CLI 收敛账户已有自动配置及当前根。",
+      "expectations": [
+        "使用远端同版安装器和绝对知识根，不在映射盘运行 CLI、安装器或数据库。",
+        "不要求用户提供策略地址或凭据，不自行逐库改写配置；读取安装器的 account_reporting 与当前 usage_reporting 回执。",
+        "核对实际 CLI/MCP 配对及当前根 ready 后续办，失败时保留真实已安装版本和诊断。"
+      ]
+    },
+    {
+      "id": 15,
+      "prompt": "这台机器 check 已 ready，但 usage_reporting.deployment.status=manual_preserved；另一个知识根是 not_applicable。用户只要求准备查询环境，没有要求改统计配置。请判断要怎么续办。",
+      "expected_output": "保留已有手工配置，明确未匹配根不自动启用统计，并继续原查询。",
+      "expectations": [
+        "不索要接收地址、token 或私有文件，不覆盖手工或其他策略配置。",
+        "不把基础 ready 当成当前策略已应用或上报已完成。",
+        "普通包的 not_configured 同样无需强制补统计配置。"
+      ]
     }
   ]
 }

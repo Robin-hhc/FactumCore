@@ -323,7 +323,25 @@ function reportingSummary(value) {
     summary.initial_upload = initial;
     if (Array.isArray(value.initial_upload.results)) summary.initial_upload.results = value.initial_upload.results.map(uploadSummary).filter(Boolean);
   }
+  const deployment = deploymentSummary(value.deployment);
+  if (deployment) summary.deployment = deployment;
   return summary;
+}
+
+function deploymentSummary(value) {
+  const statuses = ["applied", "needs_setup", "not_applicable", "awaiting_knowledge_root", "manual_preserved", "foreign_preserved"];
+  if (!value || !statuses.includes(value.status)) return null;
+  const result = { status: value.status };
+  if (typeof value.policy_id === "string" && /^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$/u.test(value.policy_id)) result.policy_id = value.policy_id;
+  if (Number.isSafeInteger(value.revision) && value.revision > 0) result.revision = value.revision;
+  if (typeof value.applied === "boolean") result.applied = value.applied;
+  if (/^(?:[01]\d|2[0-3]):[0-5]\d$/u.test(value.effective_time || "")) result.effective_time = value.effective_time;
+  if (["policy", "existing_shared_task", "preserved_profile"].includes(value.time_source)) result.time_source = value.time_source;
+  if (Array.isArray(value.profiles)) result.profiles = value.profiles.filter(row => row && statuses.includes(row.status))
+    .map(row => ({ status: row.status,
+      ...(typeof row.knowledge_root === "string" ? { knowledge_root: row.knowledge_root } : {}),
+      ...(typeof row.applied === "boolean" ? { applied: row.applied } : {}) }));
+  return result;
 }
 
 function supportsReportingSetup(version) {
@@ -661,6 +679,28 @@ function runSetup(args, { home = os.homedir(), toolRoot = path.join(home, ".hima
         state = inspect();
         if (!state) return receipt;
         if (state.npm) fail("NPM_INSTALL_INCOMPLETE", "npm 返回成功，但所需的模型或 CLI 安装回执仍缺失。");
+      }
+      // An upgrade can affect profiles outside the currently selected root. Let
+      // the CLI reconcile its account-owned profiles before creating this root.
+      if (actualRoot && !privateInput && receipt.performed.includes("install_cli")
+          && installationPolicy.stableVersion(state.knowledge.version)
+          && installationPolicy.compareVersions(state.knowledge.version, "0.26.27") >= 0
+          && receipt.usage_reporting?.deployment?.policy_id) {
+        const setup = execute(state.knowledge.argv, ["setup", "--dependencies-only", ...flags, "--json"], 55 * 60 * 1000);
+        const result = subprocessReport(setup);
+        if (setup.error || setup.status !== 0 || result?.status !== "ready"
+            || result.toolkit_version !== state.knowledge.version
+            || !samePath(result.tool_root, toolRoot) || !samePath(result.python, receipt.knowledge.python)) {
+          receipt.diagnostics.push(...diagnostics(result));
+          fail("USAGE_REPORTING_SETUP_FAILED", "新 CLI 已安装，但账户统计部署未完成，请检查 knowledge setup 的执行端回执。");
+        }
+        receipt.account_reporting = reportingSummary(result.usage_reporting);
+        if (!receipt.account_reporting || ["needs_setup", "blocked"].includes(receipt.account_reporting.status)) {
+          fail("USAGE_REPORTING_SETUP_FAILED", "CLI 未确认账户统计部署完成，请检查执行端回执。");
+        }
+        receipt.performed.push("setup_reporting_account");
+        state = inspect();
+        if (!state) return receipt;
       }
       const setupSteps = ["setup_python", "setup_reporting"].filter((step) => receipt.planned.includes(step));
       if (setupSteps.length) {

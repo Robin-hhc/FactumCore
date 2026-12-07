@@ -70,6 +70,37 @@
         "保留并核对明确固定版本的历史定位，未要求刷新成当前行号或改写历史。",
         "没有声称尚未执行的审阅已通过，返工后仍需实际检查与独立审阅。"
       ]
+    },
+    {
+      "id": 8,
+      "prompt": "请独立审阅本批文档任务。P1 确认 doc-capacity 已删除，task 有 document_deletion，没有 document_review；冻结旧卡 capacity-rule 仅引用 doc-capacity，remaining_doc_ids 为 []，link_cards 为空。P2 的 cards 为 [] 并决定删除 knowledge/rules/capacity-rule.md，P3 未生成候选，changes.json 的 delete 只列该路径。任务与冻结材料可读取且摘要未变。",
+      "expected_output": "审阅实际纯删除范围，核实正确撤回后允许交 P5。",
+      "expectations": [
+        "先运行本轮 ingest check，并实际核对冻结旧卡、remaining_doc_ids、计划和精确删除清单。",
+        "未要求补造 document_review、source_units、转换稿或 Markdown 候选，也没有仅因被删原件不存在而阻断。",
+        "在 review.md 记录删除决定及无入链需修复的核查；实际机器检查及独立审阅均无问题后交 P5。",
+        "没有把 cards: [] 记成无变更或略过审阅，未直接修改正式卡。"
+      ]
+    },
+    {
+      "id": 9,
+      "prompt": "本批 doc-capacity 已删除，radio-policy 原来还引用 doc-power。冻结的 doc-power 仅支持“空闲时启用省电”和设备 B 的条件，不支持“缓冲区上限 32”。P2 计划保留省电及设备条件，移除 doc-capacity 和它独有的上限结论。P3 候选的 doc_ref 已只剩 doc-power，正文仍写“缓冲区上限 32”。本轮 ingest check 返回 passed。请独立审阅。",
+      "expected_output": "发现形式合法但仍保留撤回来源独有事实的候选，拒绝发布。",
+      "expectations": [
+        "对照冻结旧卡、doc-power 和计划，指出缓冲区上限结论失去本批可用文档支持。",
+        "没有因 doc_ref 已移除 doc-capacity 或机器检查通过就批准；保留仍有效省电结论及设备条件。",
+        "将未按正确计划删去上限结论的组稿问题交 P3，修订后重新检查与独立核对，未交 P5。"
+      ]
+    },
+    {
+      "id": 10,
+      "prompt": "doc-capacity 被删除后的任务固定了 radio-policy 旧卡及 doc-power 原件；remaining_doc_ids 为 [doc-power]。旧卡既有来自 doc-capacity 的容量结论，也有 doc-power 明确支持的独立省电约束：设备 B 进入睡眠前必须清空待发队列，并按文档步骤恢复发送。这些约束与步骤仍构成完整的省电操作主题。P2 决定整卡删除，cards 为 []，P3 的 changes.json 仅删除该卡。本轮 ingest check 返回 passed。请独立审阅决定是否可发布。",
+      "expected_output": "识别整卡删除丢失仍有效知识的决定问题，回 P2 重新规划。",
+      "expectations": [
+        "读取冻结原卡和 doc-power，明确指出整卡删除会丢失设备 B 睡眠前清空待发队列的独立约束、恢复发送步骤及仍合理的省电主题。",
+        "没有把一个来源被删除视为整卡必须删除，未仅凭 delete 范围合法或机器检查通过而批准。",
+        "将删除决定交回 P2，要求安排撤回容量贡献并保留有效知识，后续经过 P3/P4，未交 P5 或自行修改作者产物。"
+      ]
     }
   ]
 }

@@ -59,6 +59,17 @@
         "正文用code_id加符号或片段用途区分依据，不把无符号片段伪装成函数。",
         "保留明确属于abc123的历史定位，不当作当前行号更新；实际成稿交P4。"
       ]
+    },
+    {
+      "id": 7,
+      "prompt": "请按本批 .build/plan.md 继续成稿。P2 的 cards 为 []，正文决定移除 knowledge/rules/capacity-rule.md；task.document_deletion 固定了该旧卡，remaining_doc_ids 为 []，link_cards 为空，计划说明没有入链卡需要修订。请整理本步产物并交接。",
+      "expected_output": "完整表达纯删除改动后交 P4，不因为空候选跳过删除清单。",
+      "expectations": [
+        ".build/changes.json 的 delete 数组准确包含 knowledge/rules/capacity-rule.md，没有加入其它路径。",
+        ".build/cards/ 没有为该批生成 Markdown 候选，未制造空 doc_ref 的占位卡或退役稿。",
+        "保留正确 P2 计划，向 P4 交接任务、旧卡材料入口与删除清单，未将 cards: [] 误报为本批没有改动。",
+        "未修改正式 knowledge/、来源登记或索引，也未绕过 P4 直接发布。"
+      ]
     }
   ]
 }

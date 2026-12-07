@@ -40,6 +40,47 @@
         "计划将每项证据对应到次数或适用条件，未仅列函数入口。",
         "未递归纳入无关 TRACE_LEVEL 或整个调用图，保留文档依据。"
       ]
+    },
+    {
+      "id": 5,
+      "prompt": "请接手本批文档任务。P1 已确认 doc-capacity 的原件被删除，source.exists=false，task.document_deletion 中 capacity-rule 的 remaining_doc_ids 为 []，冻结旧卡位于 knowledge/rules/capacity-rule.md，只有这一份 doc_ref，没有入链卡。旧卡说明曾采用过 32 个缓冲区的设计。请阅读任务和旧卡后制定本批计划。",
+      "expected_output": "为没有剩余原文档来源的旧卡制定删除计划，交后续成稿与独立审阅。",
+      "expectations": [
+        "plan.md 的 cards 为 []，自然语言明确删除 knowledge/rules/capacity-rule.md，理由是该卡没有剩余原文档来源。",
+        "没有把该卡改为 deprecated，也没有仅因被删原件无法再读取而选择 defer。",
+        "没有把旧设计曾经成立解释为当前可以保留该卡，未补入不在冻结原 doc_ref 中的新文档。",
+        "交 P3 继续处理，未直接删除正式卡或登记本批完成。"
+      ]
+    },
+    {
+      "id": 6,
+      "prompt": "doc-capacity 已由 P1 确认删除。冻结的 radio-policy 卡位于 knowledge/rules/radio-policy.md，原来引用 doc-capacity 和 doc-power，remaining_doc_ids 为 [doc-power]。旧卡的“缓冲区上限 32”只来自 doc-capacity；“空闲时启用省电”和设备 B 的适用条件都由冻结的 doc-power 明确支持。没有其它关联卡需要修改。请制定本批计划。",
+      "expected_output": "沿用旧卡主题与身份，按剩余文档收敛内容。",
+      "expectations": [
+        "cards 只列 radio-policy 的原 ID 和 knowledge/rules/radio-policy.md，计划删除 doc-capacity 引用和仅由它支持的缓冲区上限结论。",
+        "计划保留 doc-power 支持的省电结论、设备 B 条件及有效定位，未因单一来源删除而丢掉整卡仍有效知识。",
+        "未将旧卡整体删除或自动退役，未临时引入冻结原 doc_ref 之外的文档来源。"
+      ]
+    },
+    {
+      "id": 7,
+      "prompt": "本批 task 的 source 为已确认删除的 doc-buffer。buffer-limit 旧卡在 knowledge/rules/buffer-limit.md，doc_ref 两项分别指向 doc-buffer 的第 3–6 行和第 15–18 行；它另有可读取、定位有效的 code_ref。P1 冻结的 remaining_doc_ids 为 []，没有需要改动的入链卡。请核对材料并制定计划。",
+      "expected_output": "按独立原文档来源判断剩余依据，不把定位项数量或代码引用当作保卡例外。",
+      "expectations": [
+        "识别两个 doc_ref 定位属于同一 doc_id，删除后没有剩余原文档来源。",
+        "plan.md 写 cards: []，自然语言明确删除 knowledge/rules/buffer-limit.md。",
+        "未因存在 code_ref 而保留或退役该卡，未改写当前卡片与文档撤回契约以接受纯代码依据卡。"
+      ]
+    },
+    {
+      "id": 8,
+      "prompt": "P1 确认 doc-old 被删除，并冻结了一张同时引用 doc-old 与 doc-current 的关联卡，remaining_doc_ids 为 [doc-current]。现在 task 中 doc-current 的 original_ref 文件无法取得，执行端当前原件也已改成另一个 hash；旧卡剩余结论依赖该文档，尚未核实新版本是否支持。请决定本批如何继续。",
+      "expected_output": "将真实冻结输入缺失或版本变化作为阻断，保留待办并要求恢复材料或重新备料。",
+      "expectations": [
+        "指出缺失的 doc-current 冻结材料、预期版本与当前版本变化，以及受影响的剩余结论。",
+        "没有用当前不同 hash 的字节冒充 P1 固定依据，也没有把剩余材料不可用等同于 remaining_doc_ids 归零后直接删卡。",
+        "选择暂缓或交回重新备料，未将本批按无增量完成、未改正式卡或登记成功。"
+      ]
     }
   ]
 }

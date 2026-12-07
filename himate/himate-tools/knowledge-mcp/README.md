@@ -3,7 +3,7 @@
 `@himate/knowledge-mcp` is an independent stdio adapter for the HiMate Knowledge CLI. It uses the official MCP SDK and exposes the `knowledge/1` business contract. Install the CLI separately; installing this package does not install, replace or upgrade the shared CLI runtime.
 
 ```sh
-npm install --global @himate/knowledge-cli@0.26.26 @himate/knowledge-mcp@0.4.3 --registry <internal-registry> --allow-scripts=@himate/knowledge-cli,@himate/knowledge-mcp
+npm install --global @himate/knowledge-cli@0.26.27 @himate/knowledge-mcp@0.4.4 --registry <internal-registry> --allow-scripts=@himate/knowledge-cli,@himate/knowledge-mcp
 knowledge-mcp --version
 knowledge-mcp --knowledge-root /absolute/native/knowledge-root
 ```
@@ -15,6 +15,8 @@ Version 0.4.1 adds manual `knowledge_usage_export`, `knowledge_usage_upload` and
 Version 0.4.3 declares its tested CLI pair in package metadata `knowledgeCompatibility`: CLI 0.26.26, compatible range `>=0.26.21 <0.27.0`, and contract `knowledge/1`. An installer can inspect this metadata without starting a knowledge session. Publishing a new MCP package does not install or replace the CLI by itself.
 
 Version 0.4.3 declares `knowledgeCompatibility.requestBudgets: 1` and exposes complete request budgets plus the common installation-selection policy. A single execution-end MCP/CLI installation may serve separate trusted host and model profiles. These helpers describe tool execution and installation; the CLI continues to own knowledge business rules and persistent data.
+
+Version 0.4.4 recommends CLI 0.26.27. Internal CLI releases may carry an embedded team reporting policy, applied by the existing `knowledge setup` and checked locally by `knowledge doctor`. The MCP adds no reporting tools, collector address, credentials or scheduler for this deployment. Generic CLI packages remain usable without team reporting. See the CLI's internal release instructions for paired package creation.
 
 A managed host can explicitly allow `prepare-update` under `profile: "host"` to expose `knowledge_prepare_update`. It accepts no installation parameters, blocks new business calls, waits for already admitted calls, drains every retained usage batch and confirms durable incomplete-coverage acknowledgments. An `ok` / `prepared` result has `data.update_ready: true` and `pending_events: 0`; incomplete coverage stays incomplete. After success the instance permits diagnosis and repeated preparation, but business calls require a replacement connection. A failed preparation retains pending events, permits normal work again and can be retried. The tool is absent from model and default host scopes. It never downloads or installs a package. Older releases lack this preparation contract and must not be assumed safe to replace while active.
 

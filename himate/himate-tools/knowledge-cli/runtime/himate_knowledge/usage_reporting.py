@@ -54,6 +54,10 @@ def _db(tool_root, *, write=False):
                 db.execute('''CREATE TABLE IF NOT EXISTS attempts(root_key TEXT PRIMARY KEY,
                     last_attempt_at TEXT,last_success_at TEXT,last_daily_attempt TEXT,last_error TEXT)''')
                 db.execute('CREATE TABLE IF NOT EXISTS upload_lock(id INTEGER PRIMARY KEY,owner TEXT NOT NULL,expires REAL NOT NULL)')
+                db.execute('''CREATE TABLE IF NOT EXISTS deployment_profiles(root_key TEXT PRIMARY KEY,
+                    policy_id TEXT NOT NULL,revision INTEGER NOT NULL,digest TEXT NOT NULL,workspace_id TEXT NOT NULL)''')
+                db.execute('''CREATE TABLE IF NOT EXISTS deployment_policies(policy_id TEXT PRIMARY KEY,
+                    revision INTEGER NOT NULL,digest TEXT NOT NULL)''')
                 yield db
                 db.execute('COMMIT')
             except Exception:
@@ -84,6 +88,17 @@ def _profile(root, tool_root):
             return None
         row = db.execute('SELECT config FROM profiles WHERE root_key=?', (usage.root_key(root),)).fetchone()
         return json.loads(row['config']) if row else None
+
+
+def _deployment_state(tool_root):
+    """Read ownership from the original reporting DB, including pre-migration DBs."""
+    with _db(tool_root) as db:
+        if db is None:
+            return {}, {}
+        tables = {row[0] for row in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+        owners = {row['root_key']: dict(row) for row in db.execute('SELECT * FROM deployment_profiles')} if 'deployment_profiles' in tables else {}
+        policies = {row['policy_id']: dict(row) for row in db.execute('SELECT * FROM deployment_policies')} if 'deployment_policies' in tables else {}
+        return owners, policies
 
 
 def _root(root):
@@ -201,6 +216,9 @@ def configure(root, tool_root, request, *, scheduler=None):
                 schedule('remove', tool_root)
         with _db(tool_root, write=True) as db:
             db.execute('INSERT OR REPLACE INTO profiles VALUES(?,?,?)', (key, str(root), json.dumps(config, ensure_ascii=False)))
+            # An explicit manual configuration takes ownership even when its
+            # values happen to equal the previously deployed policy.
+            db.execute('DELETE FROM deployment_profiles WHERE root_key=?', (key,))
     return upload_status(root, tool_root)
 
 
@@ -212,6 +230,9 @@ def upload_status(root, tool_root):
     if config:
         result['configuration'] = {k: v for k, v in config.items() if k != 'token'}
         result['token_configured'] = bool(config['token'])
+        owned = _deployment_state(tool_root)[0].get(usage.root_key(root))
+        if owned:
+            result['deployment'] = {key: owned[key] for key in ('policy_id', 'revision', 'workspace_id')}
         with _db(tool_root) as db:
             row = db.execute('SELECT * FROM attempts WHERE root_key=?', (usage.root_key(root),)).fetchone()
             if row:

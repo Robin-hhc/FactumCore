@@ -36,6 +36,8 @@ CLI 0.26.26 起，旧 `knowledge usage collector` 不再运行接收服务，只
 
 ## 用户执行端启用
 
+内部团队发行使用[自动部署](#内部发行自动部署)，用户继续走已有 Setup Skill 或工具更新流程。下面的私有 `setup.json` 入口保留给普通发行和显式手工配置。
+
 每个逻辑知识库统一约定 `knowledge_base_id`；同一库的各用户使用同值，正式/测试/开发使用环境字段区分。配置在实际 CLI 执行账户中保存，独立 CLI、Knowledge MCP 及不同 harness 共用该统计源。
 
 使用已安装的 `hs-knowledge-setup` 时，将团队私有配置文件交给 Agent，由同一安装流程检查、安装和复查。配置文件须在实际执行端可读；Windows/Samba 场景通过已授权 SSH 通道传到 Linux 私有目录。工具不会从原件或卡片中寻找凭据，也不将其写入业务 `config.yml`。
@@ -74,6 +76,18 @@ knowledge doctor --knowledge-root "<同一知识根>" --json
 Windows/Samba 知识库应通过既有、已授权 SSH 工具在 Linux 执行上述配置和上传，不在共享盘执行 CLI 或直接打开共享 SQLite。多个 OpenFlow 连接同一 Linux 统计源时只配置一份账户任务，不按宿主重复创建。
 
 发送端必须能访问接收端口。跨公网 SSH 的验收可使用受控的临时反向转发；这不代表公司内网路由已经开通，也不是产品自动建立的连接。正式部署应使用实际可达的内网端点或已有运维网络通道。
+
+## 内部发行自动部署
+
+CLI 0.26.27 起，维护者可通过[内部配套打包与发布](NPM-PUBLISH.md#内部配套发行)将一份团队策略随 CLI 部署。实际 JSON 位于 `runtime/deployment/team-usage-policy.json`，受到运行清单摘要保护；普通源码和普通包没有该文件。Knowledge MCP 只跟随版本配对，接收地址和凭据始终以实际 CLI 执行端这一份为准。
+
+用户按现有流程安装或更新 CLI/MCP 后，Setup Skill 调用统一 `knowledge setup`。匹配知识根 `workspace_id` 的策略自动保存上报配置并准备同账户每日任务；npm postinstall 仅复制并校验文件，不创建任务。`doctor` 只读检查部署状态，不联网、建库或注册任务；检索路径也不会新增上报检查。自动部署信息位于原 `usage_reporting` 回执的 `deployment` 字段中。
+
+模板默认将 `himate-wifi-v1` 映射到 `wifi-mp`，显示名为“WiFi 知识库”，每日当地时间 `16:00` 运行。未匹配的知识根返回 `not_applicable`，不会套用其他库身份；无知识根且没有已存 profile 时为 `awaiting_knowledge_root`。不带根的 setup 只处理账户中已有、能够核对策略映射的知识根。
+
+重复 setup 幂等；较新 `revision` 只更新该策略自己拥有的配置和任务。同 revision 内容发生变化、旧 revision 回退均明确拒绝。原有手工配置和其他策略拥有的配置保留，并返回 `manual_preserved` 或 `foreign_preserved`。显式手工配置接管后，后续策略升级不会抢回归属。本地统计库、来源身份、历史计数和上传 ACK 不因策略升级删除。
+
+接收端离线时仍保留配置和待传数据，首次尝试返回 `deferred`，之后按原每日补传与去重协议执行。Windows/Samba 场景仍通过既有 SSH 通道在 Linux 执行安装、setup 和每日任务；OpenFlow 无须保存另一份策略，也不新增用户配置步骤。
 
 ## 手动补传与停用
 

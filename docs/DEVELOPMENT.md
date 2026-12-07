@@ -126,6 +126,8 @@ node dev/openflow_host.cjs <launch.json绝对路径>
 
 配置格式 `schemaVersion: 1`，明确绝对路径 `site`、`home`、`data`、`executionHome`、`python`、`toolkit`、`npmBin`、`codexLauncher`、`stateFile`、`stopFile`；还包括 `port`、仅本机地址 `host: 127.0.0.1`，可选 `codexHome`。不要把密钥写入配置。
 
+程序检出中存在历史 `data/` 时，启动器会保留现场并拒绝“无旧数据”的默认声明。隔离验收可显式设置绝对 `legacyRoot`，指向本轮准备的独立迁移来源；它必须与程序、执行账户及宿主数据目录分离。使用仅含程序入口标记的空来源可启动新宿主，原检出的历史数据保持原位。
+
 `home`/`data` 决定独立 OpenFlow 数据；`executionHome` 决定共享测试账户已安装的 CLI/模型。启动器保留共享执行账户的 `HOME`/`USERPROFILE`，同时按宿主设置以下独立目录：
 
 | 环境项 | 本宿主路径 |

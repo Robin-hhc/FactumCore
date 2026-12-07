@@ -9,6 +9,10 @@ import argparse
 import hashlib
 import json
 from pathlib import Path
+import sys
+
+
+TEAM_POLICY = "runtime/deployment/team-usage-policy.json"
 
 
 def build(root, version="1.0.0"):
@@ -32,6 +36,27 @@ def build(root, version="1.0.0"):
     if path.is_symlink() or not path.is_file():
         raise ValueError("Missing regular framework lock: " + reference)
     assets = {reference: {"sha256": hashlib.sha256(path.read_bytes()).hexdigest()}}
+    policy = root / TEAM_POLICY
+    if policy.exists():
+        # The optional internal asset uses the same pure validator as setup.
+        # This developer build operation must also work before any manifest exists.
+        runtime_source = Path(__file__).resolve().parents[2] / "runtime"
+        sys.path.insert(0, str(runtime_source))
+        try:
+            from himate_knowledge.usage_deployment import validate_policy
+            def unique(pairs):
+                value = {}
+                for key, entry in pairs:
+                    if key in value:
+                        raise ValueError("Duplicate policy field")
+                    value[key] = entry
+                return value
+            validate_policy(json.loads(policy.read_text(encoding="utf-8"), object_pairs_hook=unique))
+        except Exception:
+            raise ValueError("Invalid team usage deployment policy") from None
+        finally:
+            sys.path.pop(0)
+        assets[TEAM_POLICY] = {"sha256": hashlib.sha256(policy.read_bytes()).hexdigest()}
     value = {"schema_version": "1.1", "version": version, "files": files,
              "entrypoints": entries, "assets": assets}
     output = runtime / "manifest.json"

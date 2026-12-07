@@ -54,6 +54,17 @@ test('rejects data outside the host and an overlapping program directory', t => 
   assert.throws(() => loadConfig(f.filename), /must be separate/);
 });
 
+test('an explicit isolated migration source preserves program-side historical data', t => {
+  const f = fixture(t);
+  f.config.legacyRoot = path.join(path.dirname(f.filename), 'empty-install');
+  fs.mkdirSync(f.config.legacyRoot); f.write();
+  const env = environment(loadConfig(f.filename));
+  assert.equal(env.OPENFLOW_LEGACY_SOURCE, undefined);
+  assert.equal(env.OPENFLOW_LEGACY_ROOT, f.config.legacyRoot);
+  f.config.legacyRoot = f.config.site; f.write();
+  assert.throws(() => loadConfig(f.filename), /must be separate/);
+});
+
 test('rejects unexpected network exposure and relative resources', t => {
   const f = fixture(t);
   f.config.host = '0.0.0.0'; f.write(); assert.throws(() => loadConfig(f.filename), /127.0.0.1/);

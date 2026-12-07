@@ -1,0 +1,19 @@
+{
+  "schema_version": "1.0",
+  "policy_id": "company-knowledge",
+  "revision": 1,
+  "usage_reporting": {
+    "collector_url": "http://<COLLECTOR-HOST>:58980",
+    "token": "<INTERNAL-UPLOAD-TOKEN>",
+    "schedule": true,
+    "time": "16:00",
+    "enabled": true,
+    "environment": "production"
+  },
+  "knowledge_bases": {
+    "himate-wifi-v1": {
+      "knowledge_base_id": "wifi-mp",
+      "knowledge_base_name": "WiFi 知识库"
+    }
+  }
+}

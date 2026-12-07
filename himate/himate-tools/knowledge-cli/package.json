@@ -1,6 +1,6 @@
 {
   "name": "@himate/knowledge-cli",
-  "version": "0.26.26",
+  "version": "0.26.27",
   "description": "HiMate Knowledge CLI launcher",
   "license": "UNLICENSED",
   "bin": {
@@ -22,6 +22,7 @@
     "!**/*.pyo"
   ],
   "scripts": {
+    "prepublishOnly": "node distribution/npm/publish-guard.js",
     "postinstall": "node distribution/npm/install.js"
   },
   "publishConfig": {

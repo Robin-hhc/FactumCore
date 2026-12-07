@@ -41,6 +41,7 @@ def test_npm_postinstall_preserves_managed_environment_and_logs(tmp_path):
     home = tmp_path / "profile with spaces"
     installed = home / ".himate/knowledge"
     previous_runtime = installed / "runtime/obsolete.py"
+    retired_receiver = installed / "runtime/himate_knowledge/usage_collector.py"
     environment_config = installed / ".venv/pyvenv.cfg"
     install_log = installed / "logs/setup.log"
     usage_state = installed / "state/usage.sqlite"
@@ -52,6 +53,7 @@ def test_npm_postinstall_preserves_managed_environment_and_logs(tmp_path):
     customized = b"user-modified wrapper\n"
     for target, contents in (
         (previous_runtime, b"previous runtime"),
+        (retired_receiver, b"previous bundled receiver"),
         (environment_config, b"previous virtual environment"),
         (install_log, b"previous setup diagnostics"),
         (previously_installed_model, b"independently installed model"),
@@ -82,6 +84,8 @@ def test_npm_postinstall_preserves_managed_environment_and_logs(tmp_path):
     package_version = json.loads((TOOL_ROOT / "package.json").read_text(encoding="utf-8"))["version"]
     assert json.loads(marker.read_text(encoding="utf-8"))["version"] == package_version
     assert not previous_runtime.exists()
+    assert not retired_receiver.exists()
+    assert not (installed / "himate_knowledge_collector").exists()
     assert not stale_wrapper.exists()
     assert not retired_deployment.exists()
     assert customized_wrapper.read_bytes() == customized

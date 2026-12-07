@@ -1,4 +1,4 @@
-"""Small cumulative-day wire contract shared by reporter and receiver."""
+"""Client-side implementation of the cumulative-day usage wire contract 1.0."""
 
 from datetime import date, datetime
 import hashlib

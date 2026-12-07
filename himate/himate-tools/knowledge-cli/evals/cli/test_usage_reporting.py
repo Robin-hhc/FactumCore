@@ -12,6 +12,7 @@ import sys
 import pytest
 
 SOURCE = Path(__file__).resolve().parents[2]
+COLLECTOR = SOURCE.parent / 'knowledge-collector'
 
 
 @pytest.fixture
@@ -50,8 +51,9 @@ def test_export_all_history_and_late_citation_without_exposing_paths(modules):
 
 @pytest.fixture
 def receiver(tmp_path, monkeypatch):
-    monkeypatch.syspath_prepend(str(SOURCE / 'runtime'))
-    collector = importlib.import_module('himate_knowledge.usage_collector')
+    # This is a test peer, not a runtime dependency of the CLI reporter.
+    monkeypatch.syspath_prepend(str(COLLECTOR))
+    collector = importlib.import_module('himate_knowledge_collector.server')
     directory = tmp_path / 'receiver'
     credentials = collector.initialize(directory)
     server = collector.create_server(directory, host='127.0.0.1', port=0)
@@ -125,10 +127,11 @@ def test_ack_loss_replays_without_double_count(modules, receiver):
     assert summary['totals']['reads'] == 1
 
 
-def test_receiver_power_off_then_same_endpoint_returns_next_day(modules, tmp_path):
+def test_receiver_power_off_then_same_endpoint_returns_next_day(modules, tmp_path, monkeypatch):
     usage, reporting, root = modules
     import socket
-    from himate_knowledge import usage_collector
+    monkeypatch.syspath_prepend(str(COLLECTOR))
+    usage_collector = importlib.import_module('himate_knowledge_collector.server')
     with socket.socket() as reserve:
         reserve.bind(('127.0.0.1', 0))
         port = reserve.getsockname()[1]
@@ -239,15 +242,15 @@ def test_public_cli_configure_export_upload_status_and_rootless_run(modules, rec
     assert cli('run', root=root)[0] == 2
 
 
-def test_public_collector_bootstrap_rootless_and_no_repeated_secret(modules, tmp_path):
+def test_legacy_collector_entry_guides_to_independent_program_without_side_effects(modules, tmp_path):
     directory = tmp_path / 'collector-cli'
-    code, first = cli('collector', {'action': 'init', 'data_dir': str(directory)})
-    assert code == 0 and first['data']['token']
-    token = first['data']['token']
-    assert cli('collector', {'action': 'init', 'data_dir': str(directory)})[1]['data']['token'] is None
-    code, state = cli('collector', {'action': 'status', 'data_dir': str(directory)})
-    assert code == 0 and state['data']['initialized']
-    assert token not in json.dumps(state)
+    for action in ('init', 'status', 'serve'):
+        code, response = cli('collector', {'action': action, 'data_dir': str(directory)})
+        assert code != 0
+        diagnostic = response['diagnostics'][0]
+        assert diagnostic['code'] == 'USAGE_COLLECTOR_MOVED'
+        assert 'collector.py' in diagnostic['message']
+        assert not directory.exists()
 
 
 def test_switch_to_manual_removes_last_task_and_skips_daily(modules, receiver):

@@ -43,7 +43,7 @@ CLI 在实际执行端自动统计成功的检索和读卡：`search`、`read`�
 
 如果尚未留存任何成功操作，首次缺口通知会创建零计数、`revision: 0` 且 `incomplete: true` 的来源/当日快照，使中心能展示“未完整采集”；这不增加检索、读取或引用次数。此时 `recorded_since` 为最早已收到的缺口通知时间，后续真实操作或历史事件仍可将它前移。
 
-`usage configure/export/upload/upload-status` 使用同一实际知识根；`usage run/schedule/collector` 为账户级命令，不接受知识根。新能力默认关闭，启用后由系统每日任务上传，summary/sync 的本地职责保持不变。完整请求、部署和离线/幂等语义见[每日统计与团队看板](USAGE-COLLECTION.md)。
+`usage configure/export/upload/upload-status` 使用同一实际知识根；`usage run/schedule` 为账户级命令，不接受知识根。新能力默认关闭，启用后由系统每日任务上传，summary/sync 的本地职责保持不变。接收服务与看板由同级独立的 [knowledge-collector](../../knowledge-collector/README.md) 提供，不属于 CLI/MCP；旧 `usage collector` 仅返回 `USAGE_COLLECTOR_MOVED` 迁移指引。完整请求、部署和离线/幂等语义见[每日统计与团队看板](USAGE-COLLECTION.md)。
 
 导出请求为 `{knowledge_base_id,knowledge_base_name?,environment?}`，返回所有已记录日期的完整累计快照；不会仅返回前几张卡。配置请求支持 `{collector_url,token,knowledge_base_id,knowledge_base_name?,environment?,enabled?,schedule?,time?}`；首次必须给地址、token 和稳定库 ID，之后可只传变更字段。`upload` 和 `upload-status` 接受空请求；上传失败返回非零退出及 `failed` 回执，已确认日期保留，未确认日期下次补传。`run` 遵守每库每日尝试一次，手动 upload 可立即补传。
 

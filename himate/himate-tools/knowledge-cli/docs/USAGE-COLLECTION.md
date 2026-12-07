@@ -4,7 +4,7 @@ CLI 0.26.23 在统一 `setup` 中部署团队上报，由 `doctor` 检查。日�
 
 ## 接收电脑
 
-先安装本版本 CLI，选择本机普通磁盘上的独立数据目录。接收数据、上传凭据与知识仓 Git 无关，不放入 docs-raw、knowledge、artifacts 或 Samba 共享数据库。
+接收电脑独立部署同级目录中的 [Knowledge 统计接收器](../../knowledge-collector/README.md)，只需 Python 标准库，不需要安装 CLI/MCP 或绑定知识根。复制整个 `knowledge-collector/` 程序目录，选择本机普通磁盘上的独立数据目录。接收数据、上传凭据与知识仓 Git 无关，不放入 docs-raw、knowledge、artifacts 或 Samba 共享数据库。以下命令在接收程序目录运行。
 
 以本机绝对目录填写 `receiver-init.json`：
 
@@ -13,7 +13,7 @@ CLI 0.26.23 在统一 `setup` 中部署团队上报，由 `doctor` 检查。日�
 ```
 
 ```text
-knowledge usage collector --input receiver-init.json --json
+python collector.py --input receiver-init.json --json
 ```
 
 首次成功返回上传 token；之后 init/status 不再返回已有 token。妥善保存此首次回执或数据目录中的私有 config.json，不提交凭据。初始化不会覆盖已有数据库。
@@ -25,12 +25,14 @@ knowledge usage collector --input receiver-init.json --json
 ```
 
 ```text
-knowledge usage collector --input receiver-serve.json --json
+python collector.py --input receiver-serve.json --json
 ```
 
 在接收电脑打开 `http://127.0.0.1:58980/`。网页支持知识库/环境/时间筛选、检索/空检索/读取/引用趋势、热门卡、来源最后接收时间和 CSV 导出。团队其他机器只访问带 Bearer token 的 POST `/api/ingest`；网页与读取接口限接收电脑本机访问。上传凭据不经 HTTP 查询返回，没有外部脚本或 CDN。
 
-为团队提供执行端可达的内网主机名或地址，例如 `http://192.168.1.20:58980`。接收程序可由本机登录任务以无窗口进程启动；须使用固定安装的 CLI/Python 绝对入口和上述服务配置文件。接收电脑关机期间没有最新数据，到达时间取决于下次每日任务或手动补传。
+为团队提供执行端可达的内网主机名或地址，例如 `http://192.168.1.20:58980`。接收程序可由本机登录任务以无窗口进程启动；须使用固定 Python、独立 `collector.py` 的绝对路径和上述服务配置文件。接收电脑关机期间没有最新数据，到达时间取决于下次每日任务或手动补传。
+
+CLI 0.26.26 起，旧 `knowledge usage collector` 不再运行接收服务，只返回 `USAGE_COLLECTOR_MOVED` 指引。原 `serve.json`、`data/config.json` 和 `data/collection.sqlite` 可沿用，协议和 token 不变；停旧服务、保全数据后更新接收任务入口，具体步骤见[接收器迁移说明](../../knowledge-collector/README.md#从-cli-内置接收器迁移)。源码拆分不会自动切换已有接收服务或登录任务。
 
 ## 用户执行端启用
 

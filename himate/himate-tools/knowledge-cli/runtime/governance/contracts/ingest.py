@@ -28,6 +28,7 @@ from . import citation_versions, document_material, document_parser, document_re
 
 FORMATS = document_parser.SUPPORTED_FORMATS
 IGNORED = {"AGENTS.md", "index.md", "README.md", ".gitkeep", "dbox.local.yml", "dbox.local.yml.example"}
+CODESPEC_DOCUMENTS = {"delta-design.md", "delta-spec.md"}
 DOCUMENT_CHECK = ".build/document-review-check.json"
 
 
@@ -170,6 +171,16 @@ def recover_bound_source(root, source, snapshot):
                         snapshot["snapshot_id"])
 
 
+def _raw_scan_allowed(path, *, directory=False):
+    """Select the two SDD handoff documents without restricting other categories."""
+    parts = PurePosixPath(path).parts
+    if parts[:2] != ("docs-raw", "codespec"):
+        return True
+    if directory:
+        return len(parts) <= 3 or len(parts) == 4 and parts[3] == "sdd"
+    return len(parts) == 5 and parts[3] == "sdd" and parts[4] in CODESPEC_DOCUMENTS
+
+
 def _raw_files(root, selected=None):
     """Enumerate supported documents; each original is read once by observe."""
     raw = safe_path(root, "docs-raw")
@@ -178,7 +189,9 @@ def _raw_files(root, selected=None):
     if raw.exists():
         for parent, directories, names in os.walk(raw, followlinks=False, onerror=lambda error: (_ for _ in ()).throw(error)):
             location = Path(parent)
-            directories[:] = [name for name in directories if not name.startswith(intake.TEMP_PREFIX)]
+            directories[:] = [name for name in directories
+                              if not name.startswith(intake.TEMP_PREFIX)
+                              and _raw_scan_allowed((location / name).relative_to(root).as_posix(), directory=True)]
             for directory in list(directories):
                 if (location / directory).is_symlink():
                     raise ContractError("LINKED_SOURCE", "Raw source directories must not be links", directory)
@@ -194,7 +207,9 @@ def _raw_files(root, selected=None):
                     continue
                 if document is not None and location / name != document:
                     continue
-                found.append((location / name).relative_to(root).as_posix())
+                relative = (location / name).relative_to(root).as_posix()
+                if _raw_scan_allowed(relative):
+                    found.append(relative)
     # An explicitly limited ordinary scope does not depend on an unrelated dbox.
     config = raw / "sources/dbox.local.yml"
     use_dbox = selected is None or source_resources.is_dbox_path(selected)
@@ -223,8 +238,16 @@ def observe(root, catalog, selected=None, *, include_code=False, code_review=Fal
             selected_path = "docs-raw/" + selected_path
         selected_location = safe_path(root, selected_path, ["docs-raw"])
         selected_directory = selected_location.is_dir()
+        if not selected_directory and not _raw_scan_allowed(selected_path):
+            raise ContractError("SOURCE_EXCLUDED_FROM_SCAN",
+                                "codespec scan accepts only <feature>/sdd/delta-design.md and delta-spec.md",
+                                selected_path)
         if selected_path not in paths and selected_location.exists() and not selected_directory:
             raise ContractError("UNSUPPORTED_DOCUMENT_FORMAT", selected_path)
+    elif target and target["kind"] == "raw" and not _raw_scan_allowed(selected_path):
+        raise ContractError("SOURCE_EXCLUDED_FROM_SCAN",
+                            "codespec scan accepts only <feature>/sdd/delta-design.md and delta-spec.md",
+                            selected_path)
     catalog.register_many([
         {"kind": "raw", "path": path} for path in paths
         if not selected_path or path == selected_path or path.startswith(selected_path.rstrip("/") + "/")
@@ -243,10 +266,11 @@ def observe(root, catalog, selected=None, *, include_code=False, code_review=Fal
             candidates = [row for row in candidates if row["kind"] != "code" or row["id"] in referenced]
         else:
             candidates = [row for row in candidates if row["kind"] != "code"]
-    # Old registries may contain directory guidance mistakenly observed as raw.
-    # Keep those identities readable, but never schedule them as source content.
+    # Keep old registered guidance and excluded SDD artifacts readable without
+    # scheduling them as source content, including false deletion work items.
     candidates = [row for row in candidates
-                  if row["kind"] != "raw" or PurePosixPath(row["path"]).name not in IGNORED]
+                  if row["kind"] != "raw" or
+                  (PurePosixPath(row["path"]).name not in IGNORED and _raw_scan_allowed(row["path"]))]
     pending = []
     candidates.sort(key=lambda row: (row.get("last_attempt") or "", row["path"]))
     for row in candidates:

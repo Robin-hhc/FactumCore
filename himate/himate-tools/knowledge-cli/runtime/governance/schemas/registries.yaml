@@ -17,13 +17,7 @@ usage:
 - historical
 - guidance
 allowed_raw_roots:
-- docs-raw/conventions
-- docs-raw/chips
-- docs-raw/stories
-- docs-raw/specs
-- docs-raw/protocols
-- docs-raw/troubleshooting
-- docs-raw/sources/dbox
+- docs-raw
 allowed_knowledge_roots:
 - knowledge
 locator_kinds:

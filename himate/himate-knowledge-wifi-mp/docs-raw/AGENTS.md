@@ -1,6 +1,8 @@
 # raw 文档入口
 
-本目录保存仓内原件，按 conventions、chips、stories、specs、protocols、troubleshooting 组织。外部资料由 `sources/dbox.local.yml` 映射执行端实际目录。原件只读。`index.md`、`README.md`、`AGENTS.md`、模板及本机配置不作为来源正文；目录不可读不能当作无变化或删除，不跟随原生链接或 junction。
+本目录保存仓内原件，分类以实际文件夹为准，可按需增加分类和多层子分类。当前包括 conventions、chips、features、specs、protocols、troubleshooting、codespec。外部资料由 `sources/dbox.local.yml` 映射执行端实际目录。原件只读。`index.md`、`README.md`、`AGENTS.md`、模板及本机配置不作为来源正文；目录不可读不能当作无变化或删除，不跟随原生链接或 junction。
+
+`codespec/` 保存 SDD 交付件，每个特性放在 `codespec/<feature>/`。入库与巡检扫描仅选择其中的 `sdd/delta-design.md` 和 `sdd/delta-spec.md`；其他交付件保留为原件，不作为扫描入库候选。`<feature>` 是可变特性名，详见[目录说明](codespec/README.md)。SDD 需求和设计不能直接作为当前代码已实现的依据。
 
 `agent-notes/` 保存 `hs-knowledge-capture` 产出的分析稿。上库后的 Markdown 由定时治理按普通来源处理，正式卡回查时沿用分析稿原路径。
 

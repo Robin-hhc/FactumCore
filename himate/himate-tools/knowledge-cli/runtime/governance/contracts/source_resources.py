@@ -5,8 +5,7 @@ from .validation import ContractError, canonical_bytes, load_yaml, safe_path, sh
 
 DBOX_PREFIX = "docs-raw/sources/dbox"
 DBOX_CONFIG = "docs-raw/sources/dbox.local.yml"
-RAW_RECOVERY_ROOTS = tuple("docs-raw/" + name for name in (
-    "conventions", "chips", "stories", "specs", "protocols", "troubleshooting"))
+RAW_RECOVERY_ROOTS = ("docs-raw",)
 RETAINED_EVIDENCE = "artifacts/evidence/objects"
 LEGACY_EVIDENCE = "logs/evidence"
 
@@ -405,7 +404,7 @@ def _current_registered_source(knowledge_root, snapshot):
             if observed["sha256"] == snapshot.get("sha256") and observed["bytes"] == snapshot.get("bytes"):
                 return observed["data"], str(observed["actual_path"])
             return None
-        path = safe_path(knowledge_root, resource["path"], RAW_RECOVERY_ROOTS)
+        path = _raw_recovery_file(knowledge_root, resource["path"])
         reference = resource["path"]
     elif resource.get("kind") == "code":
         config_path, _, config = workspace_configuration(knowledge_root)
@@ -462,9 +461,11 @@ def _raw_recovery_file(root, relative):
     from .validation import _workspace_no_links
 
     path = safe_path(root, relative, RAW_RECOVERY_ROOTS)
-    if relative in RAW_RECOVERY_ROOTS:
+    if relative in RAW_RECOVERY_ROOTS or relative == DBOX_CONFIG or is_dbox_path(relative):
         raise ContractError("RECOVERY_SCOPE_REQUIRED", "Git recovery requires a raw original file", relative)
     _workspace_no_links(path)
+    if path.is_dir():
+        raise ContractError("RECOVERY_SCOPE_REQUIRED", "Git recovery requires a raw original file", relative)
     return path
 
 

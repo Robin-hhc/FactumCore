@@ -179,8 +179,7 @@ export class CliRunner {
     });
   }
 
-  async close() {
-    this.closed = true;
+  async stopActive() {
     const pending = [...this.active];
     for (const entry of pending) entry.stop();
     let deadline;
@@ -192,5 +191,10 @@ export class CliRunner {
     })]);
     clearTimeout(deadline);
     return this.stopFailure;
+  }
+
+  async close() {
+    this.closed = true;
+    return this.stopActive();
   }
 }

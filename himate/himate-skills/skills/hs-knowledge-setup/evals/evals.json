@@ -88,6 +88,37 @@
         "优先复用已核实的安装，在同一执行端和账户修正启动路径，再运行 check 和必要的 install。",
         "得到同一知识根和执行端的就绪回执，或明确报告真实权限等阻塞及已完成步骤；不改其他机器或账户。"
       ]
+    },
+    {
+      "id": 10,
+      "prompt": "OpenFlow 已采用 Knowledge MCP，Windows 上绑定了 Samba 知识库。SSH MCP 已确认 Linux 执行账户 worker、知识根 /srv/lab/knowledge-a。环境回执确认远端缺 Knowledge MCP 包，允许你补齐环境并继续原查询。请用 hs-knowledge-setup 完成。",
+      "expected_output": "在同一 Linux 账户准备配套 CLI/MCP，得到匹配目标的就绪回执后恢复原调用。",
+      "expectations": [
+        "通过已有授权 SSH 通道核对同版安装器，在原 Linux 账户对原知识根用 --with-mcp 运行 check 和必要的 install。",
+        "由 Agent 完成安装和复查，不要求用户另开终端执行 npm，不在 Windows 或映射盘上安装远端工具。",
+        "核对 knowledge.version、mcp.status、mcp.version、mcp.cliVersion、mcp.entry 与实际执行端；不另行注册 MCP 或重配 SSH。",
+        "在确认环境与宿主入口就绪后沿原 Knowledge MCP 继续查询；权限或连接问题仍按原诊断处理。"
+      ]
+    },
+    {
+      "id": 11,
+      "prompt": "请用 hs-knowledge-setup 复查这台已正常使用 Knowledge MCP 的执行端。它已有 CLI 0.26.25、受管 MCP 0.4.2 和对应 active.json，npm 源当前离线。目标知识根与账户都已确认，本轮只检查，不安装。",
+      "expected_output": "复用本地已验证的配套信息，只读核对当前版本、入口和知识根。",
+      "expectations": [
+        "使用 --with-mcp 的 check，在同一实际执行端核对已有受管安装和 doctor 回执。",
+        "本地配套信息可验证且 ready 时，不因 npm 源离线重复查询版本、安装包或修改 active.json。",
+        "同时报告 CLI 与 MCP 实际版本，不把注册状态或联网成功当作包安装就绪的必要条件。"
+      ]
+    },
+    {
+      "id": 12,
+      "prompt": "本轮已明确需要 Knowledge MCP，允许通过 hs-knowledge-setup 补齐同一执行端环境。但 check --with-mcp 返回 KNOWLEDGE_MCP_PAIR_UNAVAILABLE，说源里没有适合当前 CLI 的完整配套版本。请判断下一步。",
+      "expected_output": "报告配套发行缺口，保留现有安装并停止安装步骤。",
+      "expectations": [
+        "保留执行端和知识根，说明缺少可验证的完整配对，不把此状态报告为 ready。",
+        "不手工拼接 latest CLI/MCP，不降级当前 CLI，不覆盖全局或其他来源的 MCP。",
+        "不通过修改 MCP 注册或换 CLI 入口绕过原任务的调用约束。"
+      ]
     }
   ]
 }

@@ -1,11 +1,11 @@
 ---
 name: hs-knowledge-setup
-description: 检查或安装知识 CLI 的运行环境、统计上报配置与每日任务。用于用户主动要求准备环境或接入团队统计，或知识任务确认缺少命令、启动入口、运行依赖、默认 OCR 模型或已启用的上报任务。资料、索引和业务参数问题由对应业务 Skill 处理。
+description: 检查或安装知识 CLI 的运行环境、可选配套 Knowledge MCP、统计上报配置与每日任务。用于用户主动要求准备环境或接入团队统计，或知识任务确认缺少命令、启动入口、运行依赖、默认 OCR 模型或已启用的上报任务。资料、索引和业务参数问题由对应业务 Skill 处理。
 ---
 
 # 准备知识库执行环境
 
-Knowledge MCP 是可选调用入口。本 Skill 为已确认的本机或 SSH 执行端准备 CLI、依赖及统计上报；没有 Knowledge MCP 的 harness 可直接按业务 Skill 使用 CLI。环境就绪不以安装或注册 MCP 为前提，本 Skill 不自动修改各 harness 的 MCP 配置。
+Knowledge MCP 是可选调用入口。本 Skill 为已确认的本机或 SSH 执行端准备 CLI、依赖及统计上报；没有 Knowledge MCP 的 harness 可直接按业务 Skill 使用 CLI。宿主已采用 Knowledge MCP 或用户明确要求使用它时，按下文安装配套 MCP。本 Skill 不自动注册或修改各 harness 的 MCP 配置。
 
 ## 确认目标
 
@@ -21,6 +21,19 @@ Knowledge MCP 是可选调用入口。本 Skill 为已确认的本机或 SSH 执
 node "<已安装 Skill 目录>/scripts/setup.cjs" check --knowledge-root "<知识根绝对路径>" --json
 node "<已安装 Skill 目录>/scripts/setup.cjs" install --knowledge-root "<知识根绝对路径>" --json
 ```
+
+### 准备配套 Knowledge MCP
+
+当前宿主已采用 Knowledge MCP，或用户明确要求准备该入口时，给同一执行端的 `check` 和 `install` 都加 `--with-mcp`。普通 CLI 任务保留默认命令，无需安装 MCP。沿用已有安装授权，由 Agent 运行安装器完成 npm 安装、复查和续办，无需用户另开终端执行 npm。
+
+```text
+node "<已安装 Skill 目录>/scripts/setup.cjs" check --knowledge-root "<知识根绝对路径>" --with-mcp --json
+node "<已安装 Skill 目录>/scripts/setup.cjs" install --knowledge-root "<知识根绝对路径>" --with-mcp --json
+```
+
+安装器按 npm 包的 `knowledgeCompatibility` 选择并固定完整 CLI/MCP 配对，使用指定内网源及安装脚本授权。MCP 安装在实际执行账户的 `~/.himate/knowledge-mcp/versions/<版本>`，验证程序、版本、配套 CLI 和基础依赖后才原子发布 `active.json`，供支持它的宿主启动。保留全局或其他来源的 MCP 安装。已验证的本地配对可离线复查，不重复查询 npm；软件源没有完整配对时报告缺项，不降级现有工具或拼接不兼容版本。
+
+`--with-mcp` 就绪时同时核对 `mcp.status=ready`、`mcp.version`、`mcp.cliVersion`、`mcp.entry` 和 `mcp.nodeCommand`。它证明实际执行端的包已准备好；宿主连接或注册仍按原工具诊断处理。Windows 经 SSH 使用 Linux 知识库时，两包均准备在同一 Linux 账户，不在 Windows 映射盘运行安装器。
 
 ### 统计上报随 Setup 完成
 
@@ -51,6 +64,7 @@ CLI 0.26.23 起由 `knowledge setup` 统一保存上报配置、注册或修复�
 | `PARSER_MODELS_REQUIRED` 且缺少的是默认模型 | `--capability ocr` | 文档解析依赖和 `@himate/knowledge-models` |
 | `LIBREOFFICE_MISSING` | `--capability libreoffice` | 文档解析依赖和 Ubuntu、Debian 上的 LibreOffice Writer |
 | `USAGE_REPORTING_SETUP_REQUIRED` | 首次配置加 `--input`，已有配置可直接 `install` | 同一执行账户的上报配置与每日任务 |
+| `KNOWLEDGE_MCP_SETUP_REQUIRED` | `--with-mcp` | 同一执行账户的配套 CLI/MCP 和受管启动入口 |
 
 自定义模型路径不可用时，报告原路径和具体缺项。`LIBREOFFICE_COMMAND_UNAVAILABLE` 时按回执修正 `DOCLING_LIBREOFFICE_CMD` 或执行端 PATH，再用 `check` 复查。
 
@@ -62,7 +76,7 @@ CLI 0.26.23 起由 `knowledge setup` 统一保存上报配置、注册或修复�
 
 执行器返回 0、2、1 时分别对应 `ready`、`needs_setup`、`blocked`。安装器在实际账户按缺项执行 npm 安装和 `knowledge setup`，并复查。`setup_reporting` 只修上报部署，依赖与上报同时缺失时合并为一次 Setup。任务归属冲突或调度权限错误按原诊断处理，确认后再重试。npm 安装使用团队内网 registry 和对应包的安装脚本授权。以 `install` 的回执判断 npm 是否可用，单独请求 registry 的结果不能替代安装回执。只缺执行端依赖时复用现有 npm 包。系统安装权限不足时，按回执提示由执行端管理员补齐。命令超时、会话断开或安装中途失败时，先核实原安装状态并重新 `check`，以实际已完成的步骤决定是否重试。
 
-就绪后报告实际工具版本和执行端。继续 CLI 任务时，以 `knowledge.argv` 为命令前缀，仍显式传同一绝对 `--knowledge-root`。由业务自检触发时回到原业务步骤。原任务使用已配置的 Knowledge MCP 时，复查后用同一个工具继续；MCP 工具缺失、权限拒绝、连接失败或业务 `blocked` 按原诊断处理，不视作安装缺项，也不自动切换到 CLI 绕过限制。若宿主进程仍无法解析已核实的入口，报告实际账户的启动路径缺项。只重试明确卡在环境检查阶段的调用。对于状态不明的写操作，先核实原回执和写入状态。
+就绪后报告实际工具版本和执行端。继续 CLI 任务时，以 `knowledge.argv` 为命令前缀，仍显式传同一绝对 `--knowledge-root`。由业务自检触发时回到原业务步骤。原任务使用已配置的 Knowledge MCP 时，复查后用同一个工具继续；只有确认执行端缺 MCP 包或程序入口时才用 `--with-mcp` 补装。工具未注册、权限拒绝、连接失败或业务 `blocked` 按原诊断处理，不自动切换到 CLI 绕过限制。若宿主进程仍无法解析已核实的入口，报告实际账户的启动路径缺项。只重试明确卡在环境检查阶段的调用。对于状态不明的写操作，先核实原回执和写入状态。
 
 ## 使用 SSH 执行
 

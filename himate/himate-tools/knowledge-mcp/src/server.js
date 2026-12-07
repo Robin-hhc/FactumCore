@@ -32,6 +32,7 @@ const definitions = [
   ['usage-sync', 'knowledge_usage_sync', { ...usageFields, events: z.array(event).max(500).optional(), incomplete: z.boolean().optional() }, 'Trusted host only: synchronize stable cache-read and completed-answer citation events. Retry with the same event_id and occurred_at. incomplete=true durably reports a known host collection gap and requires CLI 0.26.22+.'],
   ['environment-check', 'knowledge_environment_check', { capability: z.enum(['documents', 'libreoffice']).optional() }, 'Check CLI environment readiness and optional document capabilities without modifying the environment.'],
   ['environment-install', 'knowledge_environment_install', { capability: z.enum(['documents', 'libreoffice']).optional() }, 'Explicitly authorized trusted host only: prepare locked Python dependencies through CLI setup. Does not install or replace the CLI package.'],
+  ['prepare-update', 'knowledge_prepare_update', {}, 'Trusted managed host only: stop new business calls and durably drain all usage before replacing this MCP instance. A successful preparation requires this instance to be replaced before further business calls.'],
 ];
 
 const outputSchema = z.object({ schema_version: z.literal('2.0'), record_kind: z.literal('result'), status: z.string(), phase: z.string(),
@@ -75,10 +76,10 @@ async function controlledCard(root, requestedPath) {
 export function createKnowledgeServer(config, runner, packageVersion) {
   const allDefinitions = [...definitions, ...extraDefinitions];
   const allowed = new Set(config.allowed_operations ?? (config.profile === 'host'
-    ? [...definitions.map(([operation]) => operation).filter(operation => operation !== 'environment-install'), ...ordinaryOperations]
+    ? [...definitions.map(([operation]) => operation).filter(operation => !['environment-install', 'prepare-update'].includes(operation)), ...ordinaryOperations]
     : [...ordinaryOperations]));
   for (const operation of allowed) if (!allDefinitions.some(([known]) => known === operation)) throw new Error(`Unsupported allowed operation: ${operation}`);
-  if (config.profile !== 'host') allowed.delete('environment-install');
+  if (config.profile !== 'host') { allowed.delete('environment-install'); allowed.delete('prepare-update'); }
   // Discovery is always available so missing CLI installations can be diagnosed.
   allowed.add('system-info');
   const operations = Object.fromEntries(allDefinitions.filter(([operation]) => allowed.has(operation)).map(([operation, name]) => [operation, name]));
@@ -98,7 +99,42 @@ export function createKnowledgeServer(config, runner, packageVersion) {
   }
   const cache = new ReadCache(config, runner, doctor);
   const usage = new UsageQueue(runner, config.usage_origin);
+  const active = new Set();
+  let preparing, prepared, shuttingDown = false;
   server.stopUsage = () => usage.stop();
+
+  async function prepareUpdate(signal, timeoutMs = TIMEOUTS.shutdown_ms) {
+    if (prepared) return prepared;
+    if (preparing) return preparing;
+    preparing = (async () => {
+      const deadline = Date.now() + timeoutMs;
+      let timer;
+      try {
+        const idle = await Promise.race([Promise.allSettled([...active]).then(() => true),
+          new Promise(resolve => { timer = setTimeout(() => resolve(false), timeoutMs); })]);
+        if (!idle || signal?.aborted) return failure('KNOWLEDGE_MCP_UPDATE_BUSY', 'Knowledge calls have not finished; retry the update.', 'blocked');
+        usage.pause();
+        const result = await usage.drain(signal, { timeoutMs: Math.max(0, deadline - Date.now()) });
+        if (!result.drained) return { ...failure('USAGE_PENDING', 'Usage synchronization is pending; retry the update.', 'blocked'),
+          data: { ...result, update_ready: false } };
+        prepared = ok({ ...result, update_ready: true }, 'prepared');
+        return prepared;
+      } finally {
+        clearTimeout(timer);
+        if (!prepared && !shuttingDown) usage.resume();
+      }
+    })().finally(() => { preparing = null; });
+    return preparing;
+  }
+  server.beginShutdown = () => { shuttingDown = true; usage.stopTimer(); };
+  server.prepareShutdown = async (timeoutMs = TIMEOUTS.shutdown_ms) => {
+    shuttingDown = true;
+    // A cancelled host preparation can finish while stdin is closing. A fresh
+    // attempt uses the remaining shutdown budget, rather than its old signal.
+    const started = Date.now();
+    if (preparing) await preparing;
+    return prepareUpdate(undefined, Math.max(0, timeoutMs - (Date.now() - started)));
+  };
 
   async function prepareUsageReporting(signal) {
     const pending = () => failure('USAGE_PENDING', 'Usage synchronization is pending; retry reporting.', 'blocked');
@@ -148,8 +184,15 @@ export function createKnowledgeServer(config, runner, packageVersion) {
     if (!allowed.has(operation)) continue;
     const visibleFields = operation === 'usage-sync' && config.profile !== 'host' ? usageFields : fields;
     server.registerTool(name, { description: operation === 'usage-sync' && config.profile !== 'host' ? 'Flush pending adapter reads and return usage counts. Caller-supplied events are unavailable in this profile.' : description, inputSchema: z.strictObject(visibleFields), outputSchema,
-      annotations: { readOnlyHint: !writers.has(operation) && !['source-resolve', 'source-extract', 'source-renew', 'source-release', 'refresh', 'usage-sync', 'usage-upload', 'environment-install'].includes(operation), destructiveHint: false, openWorldHint: operation === 'usage-upload' } }, async (args, ctx) => {
+      annotations: { readOnlyHint: !writers.has(operation) && !['source-resolve', 'source-extract', 'source-renew', 'source-release', 'refresh', 'usage-sync', 'usage-upload', 'environment-install', 'prepare-update'].includes(operation), destructiveHint: false, openWorldHint: operation === 'usage-upload' } }, async (args, ctx) => {
       const signal = ctx.mcpReq.signal;
+      if (operation === 'prepare-update') return toolResponse(operation, await prepareUpdate(signal));
+      if ((preparing || prepared || shuttingDown) && operation !== 'system-info') {
+        return toolResponse(operation, failure('KNOWLEDGE_MCP_UPDATING', 'Knowledge MCP is preparing for an update; retry after reconnecting.', 'blocked'));
+      }
+      let release;
+      const completed = new Promise(resolve => { release = resolve; });
+      if (operation !== 'system-info') active.add(completed);
       let result;
       try {
         const environmentOperation = ['environment-check', 'environment-install'].includes(operation);
@@ -173,7 +216,8 @@ export function createKnowledgeServer(config, runner, packageVersion) {
           result = { ...health, data: { contract: CONTRACT, package_version: packageVersion,
             cli: { runtime_version: health.data.runtime_version ?? null, rules_digest: health.data.rules_digest ?? null, supported_range: CLI_RANGE },
             context: current, operations, profile: config.profile, cache: cache.summary(), usage: usage.status(),
-            capabilities: { published_reads: true, generic_citations: true, read_cache: true, usage_sync: allowed.has('usage-sync'), usage_reporting: supportsUsageReporting(health.data.runtime_version) && [...reportingOperations].some(value => allowed.has(value)), environment_check: allowed.has('environment-check'), environment_install: allowed.has('environment-install') }, timeouts: { ...TIMEOUTS, operations_ms: Object.fromEntries(Object.keys(operations).map(operation => [operation, operationTimeout(operation)])) } } };
+            update_state: prepared ? 'prepared' : preparing ? 'preparing' : shuttingDown ? 'closing' : 'active',
+            capabilities: { published_reads: true, generic_citations: true, read_cache: true, usage_sync: allowed.has('usage-sync'), usage_reporting: supportsUsageReporting(health.data.runtime_version) && [...reportingOperations].some(value => allowed.has(value)), environment_check: allowed.has('environment-check'), environment_install: allowed.has('environment-install'), prepare_update: allowed.has('prepare-update') }, timeouts: { ...TIMEOUTS, operations_ms: Object.fromEntries(Object.keys(operations).map(operation => [operation, operation === 'prepare-update' ? TIMEOUTS.shutdown_ms : operationTimeout(operation)])) } } };
         } else if (isFailure(health)) result = health;
         else if ((reportingOperations.has(operation) || operation === 'usage-sync' && args.incomplete === true)
           && !supportsUsageReporting(health.data.runtime_version)) {
@@ -223,6 +267,7 @@ export function createKnowledgeServer(config, runner, packageVersion) {
           result = await runner.run(['library', action, ...(['search', 'read'].includes(action) ? ['--usage-origin', config.usage_origin] : [])], args, signal);
         }
       } catch (error) { result = failure('KNOWLEDGE_REQUEST_FAILED', error.message); }
+      finally { active.delete(completed); release(); }
       return toolResponse(operation, result);
     });
   }

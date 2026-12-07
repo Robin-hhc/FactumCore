@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import requestBudgets from './request-budgets.cjs';
 
 const text = z.string().min(1).max(65536).regex(/^[^\u0000]*$/u).refine(value => Boolean(value.trim()));
 const id = z.string().min(1).max(256);
@@ -46,6 +47,6 @@ export const ordinaryOperations = new Set(['published-search', 'published-read',
 export const writers = new Set(['repo-commit', 'raw-mkdir', 'raw-rmdir', 'raw-save', 'intake-save', 'source-register', 'ingest-scan', 'ingest-check', 'ingest-commit', 'maintain-prepare', 'maintain-check', 'maintain-commit', 'patrol-sync', 'patrol-plan', 'patrol-reindex', 'patrol-complete']);
 export const commands = operation => operation === 'usage-upload-status' ? ['usage', 'upload-status']
   : operation.startsWith('intake-') ? ['raw', { 'intake-categories': 'categories', 'intake-preflight': 'preflight', 'intake-save': 'save-package' }[operation]] : operation.split('-');
-export const operationTimeout = operation => ['source-resolve', 'source-extract', 'repo-commit', 'ingest-scan', 'maintain-prepare', 'patrol-sync'].includes(operation) ? 630000
-  : operation === 'environment-install' ? 900000 : operation === 'refresh' || operation === 'patrol-reindex' ? 120000
-    : extraDefinitions.some(([known]) => known === operation) ? 120000 : 30000;
+export const operationTimeout = (operation, timeouts = requestBudgets.TIMEOUTS) => ['source-resolve', 'source-extract', 'repo-commit', 'ingest-scan', 'maintain-prepare', 'patrol-sync'].includes(operation) ? 630000
+  : operation === 'environment-install' ? timeouts.environment_ms : operation === 'refresh' || operation === 'patrol-reindex' ? timeouts.refresh_ms
+    : extraDefinitions.some(([known]) => known === operation) ? timeouts.refresh_ms : timeouts.read_ms;

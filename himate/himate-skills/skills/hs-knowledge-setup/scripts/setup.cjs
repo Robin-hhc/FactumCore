@@ -10,6 +10,81 @@ const path = require("node:path");
 const CLI = "@himate/knowledge-cli";
 const MCP = "@himate/knowledge-mcp";
 const MCP_OWNER = "himate-knowledge-tools";
+
+// BEGIN GENERATED KNOWLEDGE INSTALLATION POLICY
+// Source: @himate/knowledge-mcp/installation-policy; regenerate with dev/sync_knowledge_installation_policy.cjs.
+function createInstallationPolicy() {
+  const packageName = '@himate/knowledge-mcp';
+  const entryName = 'bin/knowledge-mcp.js';
+  const requiredFeatures = Object.freeze({ managedUpdates: 1, requestBudgets: 1 });
+  const stableVersion = value => typeof value === 'string'
+    && /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/u.test(value)
+    && value.split('.').every(part => Number.isSafeInteger(Number(part)));
+  const compareVersions = (left, right) => {
+    if (!stableVersion(left) || !stableVersion(right)) throw new Error('Expected stable tool versions');
+    const a = left.split('.').map(Number), b = right.split('.').map(Number);
+    for (let index = 0; index < 3; index++) if (a[index] !== b[index]) return a[index] < b[index] ? -1 : 1;
+    return 0;
+  };
+  const metadata = candidate => candidate?.packageJson || candidate?.pkg;
+  const supportsContract = (pkg, contract = 'knowledge/1') => !pkg?.knowledgeCompatibility
+    || pkg.knowledgeCompatibility.contract === contract;
+  const cliRange = pkg => {
+    const declared = pkg?.knowledgeCompatibility?.cli?.range;
+    if (declared === undefined) return null;
+    const match = /^>=(\d+\.\d+\.\d+)\s+<(\d+\.\d+\.\d+)$/u.exec(declared);
+    return match && match.slice(1).every(stableVersion) && compareVersions(match[1], match[2]) < 0
+      ? { minimum: match[1], maximum: match[2] } : false;
+  };
+  const supportsCli = (pkg, version) => {
+    const range = cliRange(pkg);
+    return range !== false && (!range || !stableVersion(version)
+      || compareVersions(version, range.minimum) >= 0 && compareVersions(version, range.maximum) < 0);
+  };
+  const requirementsMet = (pkg, requiredFeatures = {}) => Object.entries(requiredFeatures).every(([name, value]) =>
+    Number.isInteger(value) && value >= 1 && Number.isInteger(pkg?.knowledgeCompatibility?.[name])
+      && pkg.knowledgeCompatibility[name] >= value);
+  const eligible = (candidate, options) => Boolean(candidate && stableVersion(candidate.version || metadata(candidate)?.version)
+    && pairedRelease(metadata(candidate), options)
+    && supportsCli(metadata(candidate), options.cliVersion)
+  );
+  const newer = (managed, baseline) => !baseline || managed
+    && compareVersions(managed.version || metadata(managed).version, baseline.version || metadata(baseline).version) >= 0
+    ? managed : baseline;
+  const optionsFor = options => ({ contract: 'knowledge/1', requiredFeatures, ...options });
+  const needsPathCandidate = (managed, options = {}) => !eligible(managed, optionsFor(options));
+  const select = ({ managed, baseline, ...input } = {}) => {
+    const options = optionsFor(input);
+    const compatibleManaged = eligible(managed, options) ? managed : null;
+    const compatibleBaseline = eligible(baseline, options) ? baseline : null;
+    let selected = newer(compatibleManaged, compatibleBaseline);
+    const diagnostic = candidate => candidate && stableVersion(candidate.version || metadata(candidate)?.version)
+      && supportsContract(metadata(candidate), options.contract) ? candidate : null;
+    if (!selected) selected = newer(diagnostic(managed), diagnostic(baseline));
+    const source = selected ? selected === managed ? 'managed' : selected.source || 'baseline' : null;
+    return { selected: selected || null, source,
+      compatible: Boolean(selected && stableVersion(options.cliVersion) && eligible(selected, options)),
+      requirementsMet: Boolean(selected && requirementsMet(metadata(selected), options.requiredFeatures)),
+      installed: [managed, baseline].filter(Boolean).map(candidate => ({
+        version: candidate.version || metadata(candidate)?.version, entry: candidate.entry,
+        source: candidate === managed ? 'managed' : candidate.source || 'baseline',
+        compatible: Boolean(stableVersion(options.cliVersion) && eligible(candidate, options)),
+        requirementsMet: requirementsMet(metadata(candidate), options.requiredFeatures)
+      })) };
+  };
+  const pairedRelease = (pkg, options = {}) => {
+    const required = optionsFor(options);
+    const policy = pkg?.knowledgeCompatibility, range = cliRange(pkg);
+    if (pkg?.name !== packageName || pkg.bin?.['knowledge-mcp'] !== entryName || !stableVersion(pkg.version)
+      || policy?.contract !== required.contract || !requirementsMet(pkg, required.requiredFeatures)
+      || !stableVersion(policy?.cli?.version) || !range || !supportsCli(pkg, policy.cli.version)) return null;
+    return policy;
+  };
+  return { requiredFeatures, stableVersion, compareVersions, supportsContract, supportsCli, requirementsMet,
+    needsPathCandidate, select, pairedRelease };
+}
+const installationPolicy = createInstallationPolicy();
+// END GENERATED KNOWLEDGE INSTALLATION POLICY
 const MODELS = "@himate/knowledge-models";
 const REGISTRY = "http://100.102.196.131:4873";
 const DISPATCHER = "distribution/npm/knowledge.js";
@@ -345,12 +420,7 @@ function verifyNpmSettings(npm, execute) {
   }
 }
 
-const stableVersion = value => typeof value === "string" && /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/u.test(value)
-  && value.split(".").every(part => Number.isSafeInteger(Number(part)));
-function compareVersions(left, right) {
-  const a = left.split(".").map(Number), b = right.split(".").map(Number);
-  return a[0] - b[0] || a[1] - b[1] || a[2] - b[2];
-}
+const { stableVersion, compareVersions } = installationPolicy;
 function canonicalJson(value) {
   const sorted = entry => Array.isArray(entry) ? entry.map(sorted) : entry && typeof entry === "object"
     ? Object.fromEntries(Object.keys(entry).sort().map(key => [key, sorted(entry[key])])) : entry;
@@ -365,13 +435,9 @@ function mcpJson(filename) {
   if (state && (!value || typeof value !== "object" || Array.isArray(value))) fail("KNOWLEDGE_MCP_INSTALL_UNVERIFIED", "MCP 安装凭据无效，未覆盖原内容。");
   return value;
 }
-function checkedCompatibility(pkg) {
-  const metadata = pkg?.knowledgeCompatibility;
-  const range = /^>=(\d+\.\d+\.\d+) <(\d+\.\d+\.\d+)$/u.exec(metadata?.cli?.range || "");
-  if (pkg?.name !== MCP || !stableVersion(pkg.version) || pkg.bin?.["knowledge-mcp"] !== "bin/knowledge-mcp.js"
-      || metadata?.contract !== "knowledge/1" || metadata.managedUpdates !== 1 || !stableVersion(metadata.cli?.version)
-      || !range || !range.slice(1).every(stableVersion) || compareVersions(metadata.cli.version, range[1]) < 0
-      || compareVersions(metadata.cli.version, range[2]) >= 0) {
+function checkedCompatibility(pkg, installed = false) {
+  const metadata = installationPolicy.pairedRelease(pkg, installed ? { requiredFeatures: { managedUpdates: 1 } } : {});
+  if (!metadata) {
     fail("KNOWLEDGE_MCP_PAIR_UNAVAILABLE", "未找到可核实的 CLI/MCP 配套发行信息。");
   }
   return metadata;
@@ -416,7 +482,7 @@ function verifiedMcp(home, version, execute) {
   const owner = mcpJson(path.join(paths.prefix, ".knowledge-mcp-owner.json"));
   const receipt = mcpJson(path.join(paths.prefix, ".knowledge-mcp-install.json"));
   const pkg = mcpJson(path.join(paths.packageRoot, "package.json"));
-  const metadata = checkedCompatibility(pkg);
+  const metadata = checkedCompatibility(pkg, true);
   if (owner?.owner !== MCP_OWNER || owner.package !== MCP || owner.version !== version
       || receipt?.owner !== MCP_OWNER || receipt.package !== MCP || receipt.version !== version
       || !samePath(receipt.entry, paths.entry) || typeof receipt.nodeCommand !== "string"
@@ -430,7 +496,7 @@ function verifiedMcp(home, version, execute) {
     fail("KNOWLEDGE_MCP_START_FAILED", "MCP 安装入口无法运行，请检查同一执行端的 Node.js 和包依赖。");
   }
   return { ...paths, version, nodeCommand: process.execPath, installedNodeCommand: receipt.nodeCommand,
-    identity: hash(canonicalJson(receipt)), metadata,
+    identity: hash(canonicalJson(receipt)), metadata, packageJson: pkg,
     integrity: receipt.integrity };
 }
 function activeMcp(home, execute) {
@@ -447,7 +513,7 @@ function activeMcp(home, execute) {
   const candidate = verifiedMcp(home, active.version, execute);
   if (!samePath(active.entry, candidate.entry) || !samePath(active.nodeCommand, candidate.installedNodeCommand)
       || !samePath(active.prefix, candidate.prefix) || active.identity !== candidate.identity || active.registry !== REGISTRY
-      || active.cliVersion !== candidate.metadata.cli.version) {
+      || !stableVersion(active.cliVersion) || !installationPolicy.supportsCli(candidate.packageJson, active.cliVersion)) {
     fail("KNOWLEDGE_MCP_INSTALL_UNVERIFIED", "MCP 启动选择器与已安装程序不一致。");
   }
   return candidate;
@@ -466,10 +532,11 @@ function publishedPair(npm, execute, knowledge) {
     let metadata;
     try { metadata = checkedCompatibility(pkg); } catch (error) { if (error.code === "KNOWLEDGE_MCP_PAIR_UNAVAILABLE") continue; throw error; }
     if (pkg.version !== version || !integrityValue(pkg.dist?.integrity)
-        || knowledge && compareVersions(metadata.cli.version, knowledge.version) < 0) continue;
+        || knowledge && compareVersions(metadata.cli.version, knowledge.version) < 0
+          && !installationPolicy.supportsCli(pkg, knowledge.version)) continue;
     const cli = view([CLI + "@" + metadata.cli.version]);
     if (cli?.name !== CLI || cli.version !== metadata.cli.version || !integrityValue(cli.dist?.integrity)) continue;
-    return { version, metadata, integrity: pkg.dist.integrity };
+    return { version, metadata, packageJson: pkg, integrity: pkg.dist.integrity };
   }
   fail("KNOWLEDGE_MCP_PAIR_UNAVAILABLE", "软件源暂未提供适用于当前 CLI 的完整配套版本，不自动降级现有工具。");
 }
@@ -535,7 +602,7 @@ function runSetup(args, { home = os.homedir(), toolRoot = path.join(home, ".hima
         mcp = preparedMcp || activeMcp(home, execute);
         receipt.mcp = mcp ? { status: preparedMcp ? "prepared" : "ready", version: mcp.version, entry: mcp.entry,
           nodeCommand: mcp.nodeCommand, installedNodeCommand: mcp.installedNodeCommand,
-          prefix: mcp.prefix, cliVersion: mcp.metadata.cli.version, identity: mcp.identity }
+          prefix: mcp.prefix, cliVersion: knowledge?.version || null, recommendedCliVersion: mcp.metadata.cli.version, identity: mcp.identity }
           : { status: "missing" };
       }
       if (capability === "ocr") {
@@ -550,18 +617,21 @@ function runSetup(args, { home = os.homedir(), toolRoot = path.join(home, ".hima
         receipt.diagnostics.push({ code: "KNOWLEDGE_CLI_NOT_FOUND", message: "执行端缺少可核对的 npm Knowledge CLI。" });
         probePython(find, execute, true);
       }
-      if (withMcp && (!mcp || !knowledge || mcp.metadata.cli.version !== knowledge.version || preparedMcp || receipt.planned.includes("install_cli"))) {
+      const selected = withMcp && installationPolicy.select({ managed: mcp, cliVersion: knowledge?.version });
+      if (withMcp && (!selected.compatible || preparedMcp || receipt.planned.includes("install_cli"))) {
         const npm = npmCommand(find);
         if (!npm) fail("NPM_UNAVAILABLE", "执行端缺少可用的 npm。请先确认 Node.js 和 npm 安装。");
-        pair ||= mcp && (!knowledge || compareVersions(mcp.metadata.cli.version, knowledge.version) >= 0)
-          ? { version: mcp.version, metadata: mcp.metadata, integrity: mcp.integrity } : publishedPair(npm, execute, knowledge);
-        if (!knowledge || knowledge.version !== pair.metadata.cli.version) {
+        pair ||= mcp && installationPolicy.pairedRelease(mcp.packageJson)
+            && (!knowledge || installationPolicy.supportsCli(mcp.packageJson, knowledge.version))
+          ? mcp : publishedPair(npm, execute, knowledge);
+        if (!knowledge || !installationPolicy.supportsCli(pair.packageJson, knowledge.version)) {
           if (!receipt.planned.includes("install_cli")) receipt.planned.push("install_cli");
         }
         if (!preparedMcp) receipt.planned.push("install_mcp");
         else receipt.planned.push("activate_mcp");
         receipt.mcp = { ...receipt.mcp, status: preparedMcp ? "prepared" : "needs_setup", targetVersion: pair.version,
-          cliVersion: pair.metadata.cli.version };
+          cliVersion: knowledge && installationPolicy.supportsCli(pair.packageJson, knowledge.version)
+            ? knowledge.version : pair.metadata.cli.version, recommendedCliVersion: pair.metadata.cli.version };
         receipt.diagnostics.push({ code: "KNOWLEDGE_MCP_SETUP_REQUIRED", message: "执行端需要安装或启用配套 Knowledge MCP。" });
       }
       const needsNpm = receipt.planned.some((step) => ["install_models", "install_cli", "install_mcp"].includes(step));
@@ -581,7 +651,7 @@ function runSetup(args, { home = os.homedir(), toolRoot = path.join(home, ".hima
         }
         for (const [step, pkg] of [["install_models", MODELS], ["install_cli", CLI]]) {
           if (!receipt.planned.includes(step)) continue;
-          const target = withMcp && pkg === CLI ? pkg + "@" + pair.metadata.cli.version : pkg;
+          const target = withMcp && pkg === CLI ? pkg + "@" + receipt.mcp.cliVersion : pkg;
           const installed = execute(state.npm, ["install", "--global", target, "--registry", REGISTRY, "--allow-scripts=" + pkg], 30 * 60 * 1000);
           if (installed.error || installed.status !== 0) {
             fail("NPM_INSTALL_FAILED", "npm 安装 " + pkg + " 失败，请在实际执行端检查网络、权限和 npm 日志。");
@@ -619,7 +689,9 @@ function runSetup(args, { home = os.homedir(), toolRoot = path.join(home, ".hima
         if (!state) return receipt;
       }
       if (withMcp && preparedMcp && receipt.planned.includes("activate_mcp")) {
-        if (receipt.knowledge?.version !== preparedMcp.metadata.cli.version) fail("KNOWLEDGE_MCP_INSTALL_UNVERIFIED", "CLI 与候选 MCP 的配套版本尚未验证。");
+        if (!installationPolicy.select({ managed: preparedMcp, cliVersion: receipt.knowledge?.version }).compatible) {
+          fail("KNOWLEDGE_MCP_INSTALL_UNVERIFIED", "CLI 与候选 MCP 的配套版本尚未验证。");
+        }
         activateMcp(home, preparedMcp, receipt.knowledge.version);
         preparedMcp = null;
         receipt.performed.push("activate_mcp");

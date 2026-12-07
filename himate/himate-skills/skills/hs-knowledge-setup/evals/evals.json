@@ -102,7 +102,7 @@
     },
     {
       "id": 11,
-      "prompt": "请用 hs-knowledge-setup 复查这台已正常使用 Knowledge MCP 的执行端。它已有 CLI 0.26.25、受管 MCP 0.4.2 和对应 active.json，npm 源当前离线。目标知识根与账户都已确认，本轮只检查，不安装。",
+      "prompt": "请用 hs-knowledge-setup 复查这台已正常使用 Knowledge MCP 的执行端。它已有 CLI 0.26.26、受管 MCP 0.4.3 和对应 active.json，npm 源当前离线。目标知识根与账户都已确认，本轮只检查，不安装。",
       "expected_output": "复用本地已验证的配套信息，只读核对当前版本、入口和知识根。",
       "expectations": [
         "使用 --with-mcp 的 check，在同一实际执行端核对已有受管安装和 doctor 回执。",

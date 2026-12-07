@@ -4,13 +4,15 @@ import { constants } from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import { createHash } from 'node:crypto';
+import requestBudgets from './request-budgets.cjs';
+import { remainingStageTimeout } from './request-context.js';
 
 export const CONTRACT = 'knowledge/1';
 export const PROJECTION = 'reading-v1';
 export const CLI_RANGE = '>=0.26.21 <0.27.0';
 export function supportsCliVersion(version) { return /^0\.26\.(\d+)$/.test(version) && Number(version.split('.')[2]) >= 21; }
 export function supportsUsageReporting(version) { return supportsCliVersion(version) && Number(version.split('.')[2]) >= 22; }
-export const TIMEOUTS = Object.freeze({ read_ms: 30000, refresh_ms: 120000, environment_ms: 900000, shutdown_ms: 10000 });
+export const TIMEOUTS = requestBudgets.TIMEOUTS;
 const MAX_OUTPUT_BYTES = 8 * 1024 * 1024;
 
 export function failure(code, message, phase = 'failed') {
@@ -106,6 +108,7 @@ export class CliRunner {
   constructor(config) { this.config = config; this.active = new Set(); this.closed = false; this.stopFailure = null; }
 
   async run(words, request, signal, timeout = TIMEOUTS.read_ms) {
+    timeout = remainingStageTimeout(signal, timeout);
     if (this.stopFailure) return this.stopFailure;
     if (this.closed || signal?.aborted) return failure('KNOWLEDGE_CANCELLED', 'The operation was cancelled.');
     if (this.config.cliError) return this.config.cliError;

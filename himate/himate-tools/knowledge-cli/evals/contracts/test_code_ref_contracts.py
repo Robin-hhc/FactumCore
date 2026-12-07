@@ -136,10 +136,14 @@ def test_navigation_ignores_other_knowledge_roots_and_ancestor_configs(workspace
 
 
 @pytest.mark.parametrize("layout", ["outer", "standalone", "added_nested_checkout"])
-def test_fixed_git_recovery_uses_owning_repo_and_preserves_current_original(tmp_path, layout):
+@pytest.mark.parametrize("source_path", [
+    "docs-raw/specs/design.md", "docs-raw/features/roaming/scenario.md",
+    "docs-raw/codespec/roaming/sdd/delta-design.md", "docs-raw/custom/multiple/levels/design.md",
+])
+def test_fixed_git_recovery_uses_owning_repo_and_preserves_current_original(tmp_path, layout, source_path):
     project = tmp_path / "repository"
     domain = project / "himate/himate-knowledge-bluetooth"
-    original = domain / "docs-raw/specs/design.md"
+    original = domain / source_path
     original.parent.mkdir(parents=True)
     old_bytes = b"# Design\n\nOriginal documented requirement.\n"
     original.write_bytes(old_bytes)
@@ -160,11 +164,11 @@ def test_fixed_git_recovery_uses_owning_repo_and_preserves_current_original(tmp_
     git("add", "--", relative, foreign_original.relative_to(repository).as_posix())
     git("commit", "--quiet", "-m", "Record synthetic original")
     commit = git("rev-parse", "HEAD")
-    recovery = resources.git_recovery_for_current(domain, "docs-raw/specs/design.md", old_bytes)
+    recovery = resources.git_recovery_for_current(domain, source_path, old_bytes)
     assert (recovery["commit"], recovery["path"]) == (commit, relative)
     if layout == "added_nested_checkout":
         subprocess.run(["git", "-C", str(domain), "init", "--quiet"], check=True, capture_output=True)
-        assert resources.git_recovery_for_current(domain, "docs-raw/specs/design.md", old_bytes) is None
+        assert resources.git_recovery_for_current(domain, source_path, old_bytes) is None
     current = b"# Design\n\nUncommitted local requirement.\n"
     original.write_bytes(current)
 
@@ -176,6 +180,97 @@ def test_fixed_git_recovery_uses_owning_repo_and_preserves_current_original(tmp_
         resources._recover_git(domain, {
             "commit": commit, "path": foreign_original.relative_to(repository).as_posix(),
         })
+
+
+@pytest.mark.parametrize("source_path", [
+    "docs-raw/features/roaming/scenario.md", "docs-raw/codespec/roaming/tasks.md",
+    "docs-raw/custom/multiple/levels/design.md",
+])
+def test_registered_snapshot_recovers_exact_current_bytes_in_any_raw_category(tmp_path, source_path):
+    original = tmp_path / source_path
+    original.parent.mkdir(parents=True)
+    old_bytes = b"# Original\n\nThe documented requirement.\n"
+    original.write_bytes(old_bytes)
+    lock = source_lock(old_bytes, kind="raw")
+    lock["resources"][0]["path"] = source_path
+    registry = tmp_path / "governance/sources.lock.yaml"
+    registry.parent.mkdir()
+    registry.write_text(yaml.safe_dump(lock), encoding="utf-8")
+
+    recovered, reference = resources.recover_snapshot_source(tmp_path, lock["snapshots"][0])
+
+    assert recovered == old_bytes
+    assert reference == source_path
+    assert original.read_bytes() == old_bytes
+    original.write_bytes(b"A changed source must not substitute for the snapshot.\n")
+    with pytest.raises(validation.ContractError, match="SOURCE_INPUT_UNAVAILABLE"):
+        resources.recover_snapshot_source(tmp_path, lock["snapshots"][0])
+
+
+@pytest.mark.parametrize("source_path", [
+    "docs-raw/features/roaming/scenario.md", "docs-raw/codespec/roaming/tasks.md",
+    "docs-raw/custom/multiple/levels/design.md",
+])
+@pytest.mark.parametrize("current_state", ["changed", "missing"])
+def test_registered_raw_snapshot_falls_back_to_exact_git_history(tmp_path, source_path, current_state):
+    original = tmp_path / source_path
+    original.parent.mkdir(parents=True)
+    old_bytes = b"# Original\n\nThe documented requirement.\n"
+    original.write_bytes(old_bytes)
+    command = ["git", "-c", "user.name=Synthetic Test", "-c", "user.email=synthetic@example.invalid",
+               "-c", "core.autocrlf=false", "-C", str(tmp_path)]
+    for arguments in (("init", "--quiet"), ("add", "--", source_path),
+                      ("commit", "--quiet", "-m", "Record original")):
+        subprocess.run([*command, *arguments], check=True, capture_output=True)
+    commit = resources._git_read(tmp_path, "rev-parse", "HEAD").decode().strip()
+    lock = source_lock(old_bytes, kind="raw")
+    lock["resources"][0]["path"] = source_path
+    registry = tmp_path / "governance/sources.lock.yaml"
+    registry.parent.mkdir()
+    registry.write_text(yaml.safe_dump(lock), encoding="utf-8")
+    current_bytes = b"Uncommitted newer source.\n"
+    if current_state == "changed":
+        original.write_bytes(current_bytes)
+    else:
+        original.unlink()
+
+    recovered, reference = resources.recover_snapshot_source(tmp_path, lock["snapshots"][0])
+
+    assert recovered == old_bytes
+    assert reference == f"git:{commit}:{source_path}"
+    if current_state == "changed":
+        assert original.read_bytes() == current_bytes
+    else:
+        assert not original.exists()
+
+
+@pytest.mark.parametrize("source_path", [
+    "docs-raw", "docs-raw/features", "docs-raw/sources/dbox",
+    "docs-raw/sources/dbox/external.md", "docs-raw/sources/dbox.local.yml",
+    "knowledge/private.md", "docs-raw/../private.md",
+])
+def test_raw_snapshot_recovery_preserves_file_and_binding_boundaries(tmp_path, source_path):
+    (tmp_path / "docs-raw/features").mkdir(parents=True)
+    with pytest.raises(validation.ContractError):
+        resources._raw_recovery_file(tmp_path, source_path)
+
+
+@pytest.mark.parametrize("linked_directory", [False, True])
+def test_raw_snapshot_recovery_rejects_native_links(tmp_path, linked_directory):
+    category = tmp_path / "docs-raw/custom"
+    category.mkdir(parents=True)
+    real_directory = category / "real"
+    real_directory.mkdir()
+    (real_directory / "original.md").write_bytes(b"A real original.\n")
+    link = category / ("linked" if linked_directory else "linked.md")
+    try:
+        link.symlink_to(real_directory if linked_directory else real_directory / "original.md",
+                        target_is_directory=linked_directory)
+    except (OSError, NotImplementedError):
+        pytest.skip("Native link creation is unavailable")
+    source_path = (link / "original.md" if linked_directory else link).relative_to(tmp_path).as_posix()
+    with pytest.raises(validation.ContractError):
+        resources._raw_recovery_file(tmp_path, source_path)
 
 
 def test_deleted_current_file_is_reported_missing_without_losing_old_snapshot(workspace):

@@ -6,12 +6,13 @@
 |---|---|
 | conventions/ | 规则与约定原件 |
 | chips/ | 芯片资料原件 |
-| stories/ | 需求与场景原件 |
+| features/ | 需求与场景原件 |
 | specs/ | 设计与规格原件 |
 | protocols/ | 协议资料原件 |
 | troubleshooting/ | 问题定位与排查经验原件 |
+| [codespec/](codespec/README.md) | SDD 交付件，仅扫描各特性 `sdd/` 下的 `delta-design.md` 和 `delta-spec.md` |
 
-按材料性质选择目录，再使用入库 Workflow 处理。来源清单可记录原件身份、版本和取得位置。扫描读取实际原件内容，目录页提供导航。
+分类和子分类以实际文件夹为准，可按材料性质调整，再使用入库 Workflow 处理。来源清单可记录原件身份、版本和取得位置。扫描读取实际原件内容，目录页提供导航。SDD 需求和设计与代码实现依据保持区分。
 
 ## 样本原件
 

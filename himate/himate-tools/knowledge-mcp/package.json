@@ -1,11 +1,16 @@
 {
   "name": "@himate/knowledge-mcp",
-  "version": "0.4.1",
+  "version": "0.4.2",
   "description": "Independent stdio MCP adapter for the HiMate Knowledge CLI",
   "license": "UNLICENSED",
   "type": "module",
   "bin": { "knowledge-mcp": "bin/knowledge-mcp.js" },
   "exports": { "./references": "./src/references.js" },
+  "knowledgeCompatibility": {
+    "contract": "knowledge/1",
+    "cli": { "version": "0.26.25", "range": ">=0.26.21 <0.27.0" },
+    "managedUpdates": 1
+  },
   "files": ["bin/", "src/", "README.md"],
   "scripts": { "test": "node --test --test-concurrency=1", "check": "node --check bin/knowledge-mcp.js && node --check src/server.js && node --check src/cli.js && node --check src/references.js && node --check src/cache.js && node --check src/usage.js && node --check src/operations.js" },
   "engines": { "node": ">=20" },

@@ -10,6 +10,7 @@ const { runSetup } = require("../../skills/hs-knowledge-setup/scripts/setup.cjs"
 
 const CLI = "@himate/knowledge-cli";
 const MODELS = "@himate/knowledge-models";
+const MCP = "@himate/knowledge-mcp";
 const REGISTRY = "http://100.102.196.131:4873";
 const VERSION = require("../../../himate-tools/knowledge-cli/package.json").version;
 const manifest = require("../../../himate-tools/knowledge-cli/distribution/models/manifest.json");
@@ -113,6 +114,314 @@ function fixture(t) {
   const changes = () => probes.filter(([action]) => action === "install" || action === "setup");
   return { setup, root, toolRoot, context, state, installCli, installModels, changes, dispatcher, probes };
 }
+
+function mcpFixture(t, create = fixture) {
+  const f = create(t);
+  const home = path.join(path.dirname(path.dirname(f.toolRoot)), "MCP account");
+  const activeFile = path.join(home, ".himate", "knowledge-mcp", "active.json");
+  const original = f.context.execute;
+  const calls = [];
+  const compatibility = { contract: "knowledge/1", cli: { version: VERSION, range: ">=0.26.21 <0.27.0" }, managedUpdates: 1 };
+  f.context.home = home;
+  f.context.execute = (argv, args, timeout) => {
+    if (args[0] === "view") {
+      calls.push(args);
+      if (f.state.registryOffline) return { status: 1, stdout: "", stderr: "private registry output" };
+      const mcp = { name: MCP, version: "0.4.2", bin: { "knowledge-mcp": "bin/knowledge-mcp.js" }, knowledgeCompatibility: compatibility,
+        dist: { integrity: "sha512-bWNw" } };
+      const cli = { name: CLI, version: VERSION, dist: { integrity: "sha512-Y2xp" } };
+      if (f.state.invalidPair) mcp.knowledgeCompatibility = { ...compatibility, contract: "unsupported/2" };
+      const value = args[1] === MCP && args[2] === "versions" ? ["0.4.1", "0.4.2"] : args[1] === MCP + "@0.4.2" ? mcp
+        : args[1] === MCP + "@0.4.1" ? { name: MCP, version: "0.4.1" }
+        : args[1] === CLI + "@" + VERSION ? cli : null;
+      assert.notEqual(value, null, JSON.stringify(args));
+      return { status: 0, stdout: JSON.stringify(value) };
+    }
+    if (args[0] === "install" && args[2]?.startsWith(MCP + "@")) {
+      calls.push(args);
+      const prefix = args[args.indexOf("--prefix") + 1];
+      const packageRoot = path.join(prefix, ...(process.platform === "win32" ? [] : ["lib"]), "node_modules", "@himate", "knowledge-mcp");
+      write(path.join(packageRoot, "package.json"), { name: MCP, version: "0.4.2", bin: { "knowledge-mcp": "bin/knowledge-mcp.js" },
+        knowledgeCompatibility: compatibility });
+      write(path.join(packageRoot, "bin", "knowledge-mcp.js"), "// package entry fixture");
+      if (f.state.mcpInstallFailure) return { status: 1, stdout: "", stderr: "private installer output" };
+      return { status: 0, stdout: "installed" };
+    }
+    if (args[0] === "install" && args[2] === CLI + "@" + VERSION) {
+      calls.push(args);
+      if (f.state.cliInstallError) return { status: 1, stdout: "" };
+      f.installCli();
+      return { status: 0, stdout: "installed" };
+    }
+    if (args[0] === "--version" && argv[1]?.endsWith(path.join("bin", "knowledge-mcp.js"))) {
+      calls.push(["mcp-version", ...argv]);
+      return { status: f.state.mcpVersionFailure ? 1 : 0, stdout: "knowledge-mcp 0.4.2\n" };
+    }
+    return original(argv, args, timeout);
+  };
+  return { ...f, home, activeFile, compatibility, calls,
+    withMcp: action => runSetup([action, "--knowledge-root", f.root, "--with-mcp", "--json"], f.context) };
+}
+
+test("with-mcp cold install fixes one published pair and verifies it without asking for global MCP changes", t => {
+  const f = mcpFixture(t);
+  const checked = f.withMcp("check");
+  assert.equal(checked.status, "needs_setup", JSON.stringify(checked));
+  assert.ok(checked.planned.includes("install_mcp"));
+  assert.equal(fs.existsSync(f.activeFile), false);
+  const result = f.withMcp("install");
+  assert.equal(result.status, "ready", JSON.stringify(result));
+  assert.equal(result.knowledge.version, VERSION);
+  assert.equal(result.mcp.version, "0.4.2");
+  const active = JSON.parse(fs.readFileSync(f.activeFile, "utf8"));
+  assert.equal(active.schemaVersion, 1);
+  assert.equal(active.package, MCP);
+  assert.equal(active.cliVersion, VERSION);
+  assert.equal(active.version, "0.4.2");
+  assert.match(active.identity, /^[a-f0-9]{64}$/u);
+  assert.equal(f.calls.filter(args => args[0] === "install" && args[2] === MCP + "@0.4.2").length, 1);
+  assert.equal(f.calls.filter(args => args[0] === "install" && args[2] === CLI + "@" + VERSION).length, 1);
+  const owner = JSON.parse(fs.readFileSync(path.join(active.prefix, ".knowledge-mcp-owner.json"), "utf8"));
+  const install = JSON.parse(fs.readFileSync(path.join(active.prefix, ".knowledge-mcp-install.json"), "utf8"));
+  const canonical = value => Array.isArray(value) ? value.map(canonical) : value && typeof value === "object"
+    ? Object.fromEntries(Object.keys(value).sort().map(key => [key, canonical(value[key])])) : value;
+  assert.deepEqual(owner, { package: MCP, owner: "himate-knowledge-tools", version: "0.4.2" });
+  assert.equal(active.identity, createHash("sha256").update(JSON.stringify(canonical(install))).digest("hex"));
+  assert.equal(install.integrity, "sha512-bWNw");
+  assert.equal(active.nodeCommand, process.execPath);
+  assert.deepEqual(Object.keys(install.files), ["bin/knowledge-mcp.js", "package.json"]);
+  assert.ok(result.performed.indexOf("setup_python") > result.performed.indexOf("install_cli"));
+  assert.equal(result.performed.at(-1), "activate_mcp");
+});
+
+test("a verified local pair is ready offline without npm or reinstalling either package", t => {
+  const f = mcpFixture(t);
+  assert.equal(f.withMcp("install").status, "ready");
+  const active = fs.readFileSync(f.activeFile, "utf8");
+  f.calls.length = 0;
+  f.probes.length = 0;
+  f.state.registryOffline = true;
+  const find = f.context.find;
+  f.context.find = name => name.startsWith("npm") ? null : find(name);
+  for (const action of ["check", "install"]) {
+    const result = f.withMcp(action);
+    assert.equal(result.status, "ready", JSON.stringify(result));
+    assert.deepEqual(result.performed, []);
+    assert.deepEqual(result.planned, []);
+  }
+  assert.ok(f.calls.every(args => args[0] === "mcp-version"));
+  assert.equal(f.changes().length, 0);
+  assert.equal(fs.readFileSync(f.activeFile, "utf8"), active);
+});
+
+test("a Node relocation verifies with the current runtime while preserving installed evidence", t => {
+  const f = mcpFixture(t);
+  assert.equal(f.withMcp("install").status, "ready");
+  const active = JSON.parse(fs.readFileSync(f.activeFile, "utf8"));
+  const receiptFile = path.join(active.prefix, ".knowledge-mcp-install.json");
+  const installed = JSON.parse(fs.readFileSync(receiptFile, "utf8"));
+  installed.nodeCommand = path.join(f.home, "previous Node", "node");
+  const canonical = value => Array.isArray(value) ? value.map(canonical) : value && typeof value === "object"
+    ? Object.fromEntries(Object.keys(value).sort().map(key => [key, canonical(value[key])])) : value;
+  active.nodeCommand = installed.nodeCommand;
+  active.identity = createHash("sha256").update(JSON.stringify(canonical(installed))).digest("hex");
+  write(receiptFile, installed);
+  write(f.activeFile, active);
+  const before = fs.readFileSync(f.activeFile, "utf8");
+  const receiptBefore = fs.readFileSync(receiptFile, "utf8");
+  f.state.registryOffline = true;
+  f.calls.length = 0;
+  for (const action of ["check", "install"]) {
+    const result = f.withMcp(action);
+    assert.equal(result.status, "ready", JSON.stringify(result));
+    assert.equal(result.mcp.nodeCommand, process.execPath);
+    assert.equal(result.mcp.installedNodeCommand, installed.nodeCommand);
+    assert.equal(result.mcp.identity, active.identity);
+    assert.deepEqual(result.performed, []);
+  }
+  assert.ok(f.calls.every(args => args[0] === "mcp-version" && args[1] === process.execPath));
+  assert.equal(fs.readFileSync(f.activeFile, "utf8"), before);
+  assert.equal(fs.readFileSync(receiptFile, "utf8"), receiptBefore);
+});
+
+test("adding MCP to a healthy current CLI does not reinstall the CLI", t => {
+  const f = mcpFixture(t);
+  f.installCli();
+  f.state.dependencies = true;
+  const result = f.withMcp("install");
+  assert.equal(result.status, "ready", JSON.stringify(result));
+  assert.deepEqual(result.performed, ["install_mcp", "activate_mcp"]);
+  assert.equal(f.calls.filter(args => args[0] === "install" && args[2].startsWith(CLI)).length, 0);
+});
+
+test("CLI-only setup does not discover, install or require MCP", t => {
+  const f = mcpFixture(t);
+  f.state.registryOffline = true;
+  const result = f.setup("install");
+  assert.equal(result.status, "ready", JSON.stringify(result));
+  assert.equal(Object.hasOwn(result, "mcp"), false);
+  assert.deepEqual(f.calls, []);
+  assert.equal(fs.existsSync(f.activeFile), false);
+});
+
+for (const [flag, code] of [["mcpInstallFailure", "NPM_INSTALL_FAILED"], ["mcpVersionFailure", "KNOWLEDGE_MCP_START_FAILED"]]) {
+  test("a failed MCP candidate cannot activate or replace the CLI: " + flag, t => {
+    const f = mcpFixture(t);
+    f.state[flag] = true;
+    const result = f.withMcp("install");
+    assert.equal(result.status, "blocked", JSON.stringify(result));
+    assert.equal(result.diagnostics.at(-1).code, code);
+    assert.equal(fs.existsSync(f.activeFile), false);
+    assert.equal(fs.existsSync(f.toolRoot), false);
+    assert.equal(JSON.stringify(result).includes("private installer output"), false);
+  });
+}
+
+test("CLI or base dependency failure keeps the new MCP inactive", t => {
+  const f = mcpFixture(t);
+  f.state.cliInstallError = true;
+  assert.equal(f.withMcp("install").diagnostics.at(-1).code, "NPM_INSTALL_FAILED");
+  assert.equal(fs.existsSync(f.activeFile), false);
+  f.state.cliInstallError = false;
+  f.state.setupPython = path.join(f.home, "different python");
+  assert.equal(f.withMcp("install").diagnostics.at(-1).code, "DEPENDENCY_INSTALL_FAILED");
+  assert.equal(fs.existsSync(f.activeFile), false);
+});
+
+for (const [flag, code] of [["registryOffline", "KNOWLEDGE_MCP_REGISTRY_UNAVAILABLE"], ["invalidPair", "KNOWLEDGE_MCP_PAIR_UNAVAILABLE"]]) {
+  test("unavailable paired metadata prevents installation: " + flag, t => {
+    const f = mcpFixture(t);
+    f.state[flag] = true;
+    const result = f.withMcp("install");
+    assert.equal(result.status, "blocked", JSON.stringify(result));
+    assert.equal(result.diagnostics.at(-1).code, code);
+    assert.equal(fs.existsSync(f.activeFile), false);
+    assert.equal(f.calls.some(args => args[0] === "install"), false);
+    assert.equal(JSON.stringify(result).includes("private registry output"), false);
+  });
+}
+
+test("unowned version prefixes are preserved without npm installation", t => {
+  const f = mcpFixture(t);
+  const prefix = path.join(f.home, ".himate", "knowledge-mcp", "versions", "0.4.2");
+  const external = path.join(prefix, "keep.txt");
+  write(external, "unrelated MCP installation");
+  const result = f.withMcp("install");
+  assert.equal(result.status, "blocked", JSON.stringify(result));
+  assert.equal(result.diagnostics.at(-1).code, "KNOWLEDGE_MCP_INSTALL_UNVERIFIED");
+  assert.equal(fs.readFileSync(external, "utf8"), "unrelated MCP installation");
+  assert.equal(f.calls.some(args => args[0] === "install"), false);
+});
+
+for (const broken of ["selector", "owner", "receipt", "package"]) {
+  test("changed managed MCP evidence cannot be used or overwritten: " + broken, t => {
+    const f = mcpFixture(t);
+    assert.equal(f.withMcp("install").status, "ready");
+    const active = JSON.parse(fs.readFileSync(f.activeFile, "utf8"));
+    const filename = broken === "selector" ? f.activeFile : broken === "owner" ? path.join(active.prefix, ".knowledge-mcp-owner.json")
+      : broken === "receipt" ? path.join(active.prefix, ".knowledge-mcp-install.json") : active.entry;
+    write(filename, "changed after installation");
+    f.calls.length = 0;
+    const result = f.withMcp("install");
+    assert.equal(result.status, "blocked", JSON.stringify(result));
+    assert.equal(result.diagnostics.at(-1).code, "KNOWLEDGE_MCP_INSTALL_UNVERIFIED");
+    assert.equal(fs.readFileSync(filename, "utf8"), "changed after installation");
+    assert.equal(f.calls.some(args => args[0] === "view" || args[0] === "install"), false);
+  });
+}
+
+test("a directory in place of an ownership marker is rejected before reading or writing it", t => {
+  const f = mcpFixture(t);
+  const marker = path.join(f.home, ".himate", "knowledge-mcp", "versions", "0.4.2", ".knowledge-mcp-owner.json");
+  fs.mkdirSync(marker, { recursive: true });
+  const result = f.withMcp("install");
+  assert.equal(result.status, "blocked", JSON.stringify(result));
+  assert.equal(result.diagnostics.at(-1).code, "KNOWLEDGE_MCP_INSTALL_UNVERIFIED");
+  assert.ok(fs.lstatSync(marker).isDirectory());
+});
+
+test("a junction inside the package path cannot redirect managed MCP verification", t => {
+  const f = mcpFixture(t);
+  assert.equal(f.withMcp("install").status, "ready");
+  const active = JSON.parse(fs.readFileSync(f.activeFile, "utf8"));
+  const packageRoot = path.dirname(path.dirname(active.entry));
+  const saved = packageRoot + "-original";
+  fs.renameSync(packageRoot, saved);
+  fs.symlinkSync(saved, packageRoot, process.platform === "win32" ? "junction" : "dir");
+  f.calls.length = 0;
+  const result = f.withMcp("install");
+  assert.equal(result.status, "blocked", JSON.stringify(result));
+  assert.equal(result.diagnostics.at(-1).code, "KNOWLEDGE_MCP_INSTALL_UNVERIFIED");
+  assert.equal(f.calls.length, 0);
+  assert.ok(fs.lstatSync(packageRoot).isSymbolicLink());
+  assert.ok(fs.existsSync(path.join(saved, "package.json")));
+});
+
+test("a newer installed CLI is preserved when no published pair supports it", t => {
+  const f = mcpFixture(t);
+  f.installCli();
+  f.state.dependencies = true;
+  const version = "0.26.99";
+  const markerFile = path.join(f.toolRoot, ".install.json");
+  const marker = JSON.parse(fs.readFileSync(markerFile, "utf8"));
+  write(markerFile, { ...marker, version });
+  write(path.join(f.toolRoot, "runtime/manifest.json"), { version });
+  const packageFile = path.join(marker.packageRoot, "package.json");
+  write(packageFile, { ...JSON.parse(fs.readFileSync(packageFile, "utf8")), version });
+  const original = f.context.execute;
+  f.context.execute = (argv, args, timeout) => {
+    const result = original(argv, args, timeout);
+    if (args[0] !== "doctor") return result;
+    const payload = JSON.parse(result.stdout);
+    payload.data.runtime_version = version;
+    return { ...result, stdout: JSON.stringify(payload) };
+  };
+  const result = f.withMcp("install");
+  assert.equal(result.status, "blocked", JSON.stringify(result));
+  assert.equal(result.diagnostics.at(-1).code, "KNOWLEDGE_MCP_PAIR_UNAVAILABLE");
+  assert.equal(f.calls.some(args => args[0] === "install"), false);
+  assert.equal(JSON.parse(fs.readFileSync(packageFile, "utf8")).version, version);
+});
+
+test("paired installation still performs private reporting setup before activation", t => {
+  const f = mcpFixture(t, item => reportingFixture(item, VERSION));
+  f.state.offline = true;
+  const result = runSetup(["install", "--knowledge-root", f.root, "--with-mcp", "--input", f.input, "--json"], f.context);
+  assert.equal(result.status, "ready", JSON.stringify(result));
+  assert.deepEqual(result.performed, ["install_mcp", "setup_reporting", "activate_mcp"]);
+  assert.equal(result.usage_reporting.status, "ready");
+  assert.equal(result.usage_reporting.initial_upload.status, "deferred");
+  assert.equal(JSON.stringify(result).includes(f.privateToken), false);
+  assert.ok(fs.existsSync(f.activeFile));
+});
+
+test("a repairable legacy doctor on an existing pair still pins the CLI reinstall", t => {
+  const f = mcpFixture(t);
+  assert.equal(f.withMcp("install").status, "ready");
+  f.calls.length = 0;
+  f.state.doctorFailure = { status: 2, stdout: JSON.stringify({ status: "error", phase: "invalid", data: {},
+    diagnostics: [{ code: "INVALID_ARGUMENT", message: "unrecognized arguments: --usage-origin background" }] }) };
+  const original = f.context.execute;
+  f.context.execute = (argv, args, timeout) => {
+    const result = original(argv, args, timeout);
+    if (args[0] === "install" && args[2] === CLI + "@" + VERSION) f.state.doctorFailure = null;
+    return result;
+  };
+  const result = f.withMcp("install");
+  assert.equal(result.status, "ready", JSON.stringify(result));
+  assert.deepEqual(result.performed, ["install_mcp", "install_cli", "activate_mcp"]);
+  assert.equal(f.calls.some(args => args[0] === "view"), false);
+});
+
+test("with-mcp cannot accept duplicates or a stray argument", t => {
+  const f = mcpFixture(t);
+  for (const flags of [["--with-mcp", "--with-mcp"], ["--with-mcp", "true"], ["--with-mcp=yes"]]) {
+    const result = runSetup(["install", "--environment-only", ...flags, "--json"], f.context);
+    assert.equal(result.diagnostics.at(-1).code, "INVALID_ARGUMENT");
+  }
+  assert.deepEqual(f.calls, []);
+  assert.deepEqual(f.probes, []);
+});
 
 test("cold check is read-only, install verifies the same root, and another run makes no changes", (t) => {
   const f = fixture(t);

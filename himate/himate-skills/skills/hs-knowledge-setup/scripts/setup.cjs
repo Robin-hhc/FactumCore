@@ -2,12 +2,14 @@
 "use strict";
 
 const { spawnSync } = require("node:child_process");
-const { createHash } = require("node:crypto");
+const { createHash, randomUUID } = require("node:crypto");
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
 
 const CLI = "@himate/knowledge-cli";
+const MCP = "@himate/knowledge-mcp";
+const MCP_OWNER = "himate-knowledge-tools";
 const MODELS = "@himate/knowledge-models";
 const REGISTRY = "http://100.102.196.131:4873";
 const DISPATCHER = "distribution/npm/knowledge.js";
@@ -59,17 +61,18 @@ function parseArgs(args) {
   const capability = capabilityIndex > 0 ? args[capabilityIndex + 1] : null;
   const inputIndex = args.indexOf("--input");
   const input = inputIndex > 0 ? args[inputIndex + 1] : null;
+  const withMcp = args.indexOf("--with-mcp") > 0;
   const target = rootIndex > 0 ? ["--knowledge-root", root] : ["--environment-only"];
   const expected = [action, ...target, ...(capabilityIndex > 0 ? ["--capability", capability] : []),
-    ...(inputIndex > 0 ? ["--input", input] : []), "--json"];
+    ...(inputIndex > 0 ? ["--input", input] : []), ...(withMcp ? ["--with-mcp"] : []), "--json"];
   if (!["check", "install"].includes(action) || args.length !== expected.length
       || expected.some((value) => !value || args.filter((arg) => arg === value).length !== 1)
       || (capabilityIndex > 0 && !CAPABILITIES.has(capability))
       || (inputIndex > 0 && (!root || !path.isAbsolute(input || "") || /[\r\n\0]/.test(input)))
       || (rootIndex > 0 && (!path.isAbsolute(root) || /[\r\n\0]/.test(root)))) {
-    fail("INVALID_ARGUMENT", "用法：setup.cjs check|install (--knowledge-root <绝对路径> [--input <私有配置绝对路径>] | --environment-only) [--capability documents|ocr|libreoffice] --json");
+    fail("INVALID_ARGUMENT", "用法：setup.cjs check|install (--knowledge-root <绝对路径> [--input <私有配置绝对路径>] | --environment-only) [--with-mcp] [--capability documents|ocr|libreoffice] --json");
   }
-  return { action, root, capability, input };
+  return { action, root, capability, input, withMcp };
 }
 
 function samePath(a, b) {
@@ -342,11 +345,179 @@ function verifyNpmSettings(npm, execute) {
   }
 }
 
-function runSetup(args, { toolRoot = path.join(os.homedir(), ".himate", "knowledge"), find = pathExecutable, execute = run } = {}) {
+const stableVersion = value => typeof value === "string" && /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/u.test(value)
+  && value.split(".").every(part => Number.isSafeInteger(Number(part)));
+function compareVersions(left, right) {
+  const a = left.split(".").map(Number), b = right.split(".").map(Number);
+  return a[0] - b[0] || a[1] - b[1] || a[2] - b[2];
+}
+function canonicalJson(value) {
+  const sorted = entry => Array.isArray(entry) ? entry.map(sorted) : entry && typeof entry === "object"
+    ? Object.fromEntries(Object.keys(entry).sort().map(key => [key, sorted(entry[key])])) : entry;
+  return JSON.stringify(sorted(value));
+}
+const hash = value => createHash("sha256").update(value).digest("hex");
+const integrityValue = value => typeof value === "string" && /^sha(?:256|384|512)-[A-Za-z0-9+/=]+$/u.test(value);
+function mcpJson(filename) {
+  const state = fs.lstatSync(filename, { throwIfNoEntry: false });
+  if (state && !state.isFile()) fail("KNOWLEDGE_MCP_INSTALL_UNVERIFIED", "MCP 安装凭据必须是普通文件，未覆盖原内容。");
+  const value = readJson(filename);
+  if (state && (!value || typeof value !== "object" || Array.isArray(value))) fail("KNOWLEDGE_MCP_INSTALL_UNVERIFIED", "MCP 安装凭据无效，未覆盖原内容。");
+  return value;
+}
+function checkedCompatibility(pkg) {
+  const metadata = pkg?.knowledgeCompatibility;
+  const range = /^>=(\d+\.\d+\.\d+) <(\d+\.\d+\.\d+)$/u.exec(metadata?.cli?.range || "");
+  if (pkg?.name !== MCP || !stableVersion(pkg.version) || pkg.bin?.["knowledge-mcp"] !== "bin/knowledge-mcp.js"
+      || metadata?.contract !== "knowledge/1" || metadata.managedUpdates !== 1 || !stableVersion(metadata.cli?.version)
+      || !range || !range.slice(1).every(stableVersion) || compareVersions(metadata.cli.version, range[1]) < 0
+      || compareVersions(metadata.cli.version, range[2]) >= 0) {
+    fail("KNOWLEDGE_MCP_PAIR_UNAVAILABLE", "未找到可核实的 CLI/MCP 配套发行信息。");
+  }
+  return metadata;
+}
+function ordinaryParents(file, ancestor) {
+  if (!inside(ancestor, file)) fail("KNOWLEDGE_MCP_INSTALL_UNVERIFIED", "MCP 安装位置不属于当前执行账户。");
+  let current = ancestor;
+  for (const part of path.relative(ancestor, file).split(path.sep).filter(Boolean)) {
+    current = path.join(current, part);
+    const state = fs.lstatSync(current, { throwIfNoEntry: false });
+    if (state && !state.isDirectory()) fail("KNOWLEDGE_MCP_INSTALL_UNVERIFIED", "MCP 安装目录必须是普通本机目录。");
+  }
+}
+function mcpFiles(directory) {
+  const files = {};
+  let bytes = 0;
+  const visit = relative => {
+    const current = path.join(directory, relative);
+    const stat = fs.lstatSync(current);
+    if (stat.isSymbolicLink()) fail("KNOWLEDGE_MCP_INSTALL_UNVERIFIED", "MCP 程序文件不能使用目录链接。");
+    if (stat.isDirectory()) {
+      for (const name of fs.readdirSync(current).sort()) if (name !== "node_modules") visit(path.join(relative, name));
+    } else if (stat.isFile()) {
+      bytes += stat.size;
+      if (Object.keys(files).length >= 256 || bytes > 8 * 1024 * 1024) fail("KNOWLEDGE_MCP_INSTALL_UNVERIFIED", "MCP 程序清单超出允许大小。");
+      files[relative.split(path.sep).join("/")] = hash(fs.readFileSync(current));
+    } else fail("KNOWLEDGE_MCP_INSTALL_UNVERIFIED", "MCP 程序条目不是普通文件。");
+  };
+  visit("");
+  return files;
+}
+function mcpPaths(home, version) {
+  const root = path.join(home, ".himate", "knowledge-mcp");
+  const prefix = path.join(root, "versions", version);
+  ordinaryParents(prefix, home);
+  const packageRoot = path.join(prefix, ...(WINDOWS ? [] : ["lib"]), "node_modules", "@himate", "knowledge-mcp");
+  return { root, prefix, packageRoot, entry: path.join(packageRoot, "bin", "knowledge-mcp.js") };
+}
+function verifiedMcp(home, version, execute) {
+  const paths = mcpPaths(home, version);
+  ordinaryParents(paths.packageRoot, home);
+  const owner = mcpJson(path.join(paths.prefix, ".knowledge-mcp-owner.json"));
+  const receipt = mcpJson(path.join(paths.prefix, ".knowledge-mcp-install.json"));
+  const pkg = mcpJson(path.join(paths.packageRoot, "package.json"));
+  const metadata = checkedCompatibility(pkg);
+  if (owner?.owner !== MCP_OWNER || owner.package !== MCP || owner.version !== version
+      || receipt?.owner !== MCP_OWNER || receipt.package !== MCP || receipt.version !== version
+      || !samePath(receipt.entry, paths.entry) || typeof receipt.nodeCommand !== "string"
+      || !path.isAbsolute(receipt.nodeCommand) || /[\r\n\0]/u.test(receipt.nodeCommand)
+      || pkg.version !== version || !integrityValue(receipt.integrity)
+      || canonicalJson(receipt.files) !== canonicalJson(mcpFiles(paths.packageRoot))) {
+    fail("KNOWLEDGE_MCP_INSTALL_UNVERIFIED", "MCP 安装清单或来源无法核实，请保留原安装并检查执行端。");
+  }
+  const probe = execute([process.execPath, paths.entry], ["--version"]);
+  if (probe.error || probe.status !== 0 || probe.stdout.trim() !== "knowledge-mcp " + version) {
+    fail("KNOWLEDGE_MCP_START_FAILED", "MCP 安装入口无法运行，请检查同一执行端的 Node.js 和包依赖。");
+  }
+  return { ...paths, version, nodeCommand: process.execPath, installedNodeCommand: receipt.nodeCommand,
+    identity: hash(canonicalJson(receipt)), metadata,
+    integrity: receipt.integrity };
+}
+function activeMcp(home, execute) {
+  const root = path.join(home, ".himate", "knowledge-mcp");
+  ordinaryParents(root, home);
+  const filename = path.join(root, "active.json");
+  const state = fs.lstatSync(filename, { throwIfNoEntry: false });
+  if (!state) return null;
+  if (!state.isFile()) fail("KNOWLEDGE_MCP_INSTALL_UNVERIFIED", "MCP 启动选择器不是普通文件。");
+  const active = readJson(filename);
+  if (active?.schemaVersion !== 1 || active.package !== MCP || !stableVersion(active.version)) {
+    fail("KNOWLEDGE_MCP_INSTALL_UNVERIFIED", "MCP 启动选择器无法核实，请保留原安装并检查执行端。");
+  }
+  const candidate = verifiedMcp(home, active.version, execute);
+  if (!samePath(active.entry, candidate.entry) || !samePath(active.nodeCommand, candidate.installedNodeCommand)
+      || !samePath(active.prefix, candidate.prefix) || active.identity !== candidate.identity || active.registry !== REGISTRY
+      || active.cliVersion !== candidate.metadata.cli.version) {
+    fail("KNOWLEDGE_MCP_INSTALL_UNVERIFIED", "MCP 启动选择器与已安装程序不一致。");
+  }
+  return candidate;
+}
+function publishedPair(npm, execute, knowledge) {
+  const view = args => {
+    const result = execute(npm, ["view", ...args, "--json", "--registry", REGISTRY]);
+    const value = subprocessReport(result);
+    if (result.error || result.status !== 0 || value === null) fail("KNOWLEDGE_MCP_REGISTRY_UNAVAILABLE", "无法读取配套知识工具发行信息，请检查执行端 npm 源。");
+    return value;
+  };
+  const value = view([MCP, "versions"]);
+  const versions = [...new Set((Array.isArray(value) ? value : [value]).filter(stableVersion))].sort((a, b) => compareVersions(b, a));
+  for (const version of versions.slice(0, 50)) {
+    const pkg = view([MCP + "@" + version]);
+    let metadata;
+    try { metadata = checkedCompatibility(pkg); } catch (error) { if (error.code === "KNOWLEDGE_MCP_PAIR_UNAVAILABLE") continue; throw error; }
+    if (pkg.version !== version || !integrityValue(pkg.dist?.integrity)
+        || knowledge && compareVersions(metadata.cli.version, knowledge.version) < 0) continue;
+    const cli = view([CLI + "@" + metadata.cli.version]);
+    if (cli?.name !== CLI || cli.version !== metadata.cli.version || !integrityValue(cli.dist?.integrity)) continue;
+    return { version, metadata, integrity: pkg.dist.integrity };
+  }
+  fail("KNOWLEDGE_MCP_PAIR_UNAVAILABLE", "软件源暂未提供适用于当前 CLI 的完整配套版本，不自动降级现有工具。");
+}
+function prepareMcp(home, pair, npm, execute) {
+  const paths = mcpPaths(home, pair.version);
+  ordinaryParents(paths.packageRoot, home);
+  const ownerFile = path.join(paths.prefix, ".knowledge-mcp-owner.json");
+  const owner = mcpJson(ownerFile);
+  if (fs.existsSync(paths.prefix) && (owner?.owner !== MCP_OWNER || owner.package !== MCP || owner.version !== pair.version)) {
+    fail("KNOWLEDGE_MCP_INSTALL_UNVERIFIED", "目标 MCP 目录不是本工具登记的安装，未覆盖原内容。");
+  }
+  const receiptFile = path.join(paths.prefix, ".knowledge-mcp-install.json");
+  if (mcpJson(receiptFile)) {
+    const existing = verifiedMcp(home, pair.version, execute);
+    if (existing.integrity !== pair.integrity) fail("KNOWLEDGE_MCP_INSTALL_UNVERIFIED", "同一 MCP 版本的发行摘要发生变化。");
+    return existing;
+  }
+  fs.mkdirSync(paths.prefix, { recursive: true });
+  fs.writeFileSync(ownerFile, JSON.stringify({ package: MCP, owner: MCP_OWNER, version: pair.version }), { mode: 0o600 });
+  const installed = execute(npm, ["install", "--global", MCP + "@" + pair.version, "--prefix", paths.prefix,
+    "--registry", REGISTRY, "--allow-scripts=" + MCP], 30 * 60 * 1000);
+  if (installed.error || installed.status !== 0) fail("NPM_INSTALL_FAILED", "npm 安装配套 Knowledge MCP 失败，请检查执行端网络、权限和 npm 日志。");
+  ordinaryParents(paths.packageRoot, home);
+  const pkg = mcpJson(path.join(paths.packageRoot, "package.json"));
+  if (pkg?.version !== pair.version || canonicalJson(checkedCompatibility(pkg)) !== canonicalJson(pair.metadata)) {
+    fail("KNOWLEDGE_MCP_INSTALL_UNVERIFIED", "安装的 MCP 与已核实的配套发行信息不一致。");
+  }
+  const receipt = { owner: MCP_OWNER, package: MCP, version: pair.version, integrity: pair.integrity,
+    entry: paths.entry, nodeCommand: process.execPath, files: mcpFiles(paths.packageRoot) };
+  fs.writeFileSync(receiptFile, JSON.stringify(receipt), { mode: 0o600 });
+  return verifiedMcp(home, pair.version, execute);
+}
+function activateMcp(home, candidate, cliVersion) {
+  const active = { schemaVersion: 1, package: MCP, version: candidate.version, entry: candidate.entry, nodeCommand: candidate.installedNodeCommand,
+    prefix: candidate.prefix, cliVersion, identity: candidate.identity, registry: REGISTRY, activatedAt: new Date().toISOString() };
+  const temporary = path.join(candidate.root, ".active-" + randomUUID() + ".tmp");
+  try {
+    fs.writeFileSync(temporary, JSON.stringify(active), { mode: 0o600 });
+    fs.renameSync(temporary, path.join(candidate.root, "active.json"));
+  } finally { if (fs.existsSync(temporary)) fs.unlinkSync(temporary); }
+}
+
+function runSetup(args, { home = os.homedir(), toolRoot = path.join(home, ".himate", "knowledge"), find = pathExecutable, execute = run } = {}) {
   const receipt = { status: "blocked", knowledge_root: null, knowledge: null, models: { status: "not_requested" },
     usage_reporting: { status: "not_checked" }, hostname: os.hostname(), platform: process.platform, planned: [], performed: [], diagnostics: [] };
   try {
-    const { action, root, capability, input } = parseArgs(args);
+    const { action, root, capability, input, withMcp } = parseArgs(args);
+    let pair, preparedMcp, preparedReporting;
     const flags = capability ? ["--capability", capability === "ocr" ? "documents" : capability] : [];
     const actualRoot = root ? confirmRoot(root, toolRoot) : null;
     const privateInput = input ? confirmInput(input) : null;
@@ -359,6 +530,14 @@ function runSetup(args, { toolRoot = path.join(os.homedir(), ".himate", "knowled
       receipt.usage_reporting = { status: "not_checked" };
       const knowledge = findKnowledge(toolRoot);
       if (knowledge && !checkInstalled(knowledge, actualRoot, flags, privateInput, find, execute, receipt)) return null;
+      let mcp;
+      if (withMcp) {
+        mcp = preparedMcp || activeMcp(home, execute);
+        receipt.mcp = mcp ? { status: preparedMcp ? "prepared" : "ready", version: mcp.version, entry: mcp.entry,
+          nodeCommand: mcp.nodeCommand, installedNodeCommand: mcp.installedNodeCommand,
+          prefix: mcp.prefix, cliVersion: mcp.metadata.cli.version, identity: mcp.identity }
+          : { status: "missing" };
+      }
       if (capability === "ocr") {
         receipt.models.status = modelsPresent(toolRoot) ? "ready" : "missing";
         if (receipt.models.status === "missing") {
@@ -371,7 +550,21 @@ function runSetup(args, { toolRoot = path.join(os.homedir(), ".himate", "knowled
         receipt.diagnostics.push({ code: "KNOWLEDGE_CLI_NOT_FOUND", message: "执行端缺少可核对的 npm Knowledge CLI。" });
         probePython(find, execute, true);
       }
-      const needsNpm = receipt.planned.some((step) => step === "install_models" || step === "install_cli");
+      if (withMcp && (!mcp || !knowledge || mcp.metadata.cli.version !== knowledge.version || preparedMcp || receipt.planned.includes("install_cli"))) {
+        const npm = npmCommand(find);
+        if (!npm) fail("NPM_UNAVAILABLE", "执行端缺少可用的 npm。请先确认 Node.js 和 npm 安装。");
+        pair ||= mcp && (!knowledge || compareVersions(mcp.metadata.cli.version, knowledge.version) >= 0)
+          ? { version: mcp.version, metadata: mcp.metadata, integrity: mcp.integrity } : publishedPair(npm, execute, knowledge);
+        if (!knowledge || knowledge.version !== pair.metadata.cli.version) {
+          if (!receipt.planned.includes("install_cli")) receipt.planned.push("install_cli");
+        }
+        if (!preparedMcp) receipt.planned.push("install_mcp");
+        else receipt.planned.push("activate_mcp");
+        receipt.mcp = { ...receipt.mcp, status: preparedMcp ? "prepared" : "needs_setup", targetVersion: pair.version,
+          cliVersion: pair.metadata.cli.version };
+        receipt.diagnostics.push({ code: "KNOWLEDGE_MCP_SETUP_REQUIRED", message: "执行端需要安装或启用配套 Knowledge MCP。" });
+      }
+      const needsNpm = receipt.planned.some((step) => ["install_models", "install_cli", "install_mcp"].includes(step));
       const npm = needsNpm ? npmCommand(find) : null;
       if (needsNpm && !npm) fail("NPM_UNAVAILABLE", "执行端缺少可用的 npm。请先确认 Node.js 和 npm 安装。");
       return { npm, knowledge };
@@ -382,9 +575,14 @@ function runSetup(args, { toolRoot = path.join(os.homedir(), ".himate", "knowled
     if (action === "install" && receipt.planned.length) {
       if (state.npm) {
         verifyNpmSettings(state.npm, execute);
+        if (withMcp && receipt.planned.includes("install_mcp")) {
+          preparedMcp = prepareMcp(home, pair, state.npm, execute);
+          receipt.performed.push("install_mcp");
+        }
         for (const [step, pkg] of [["install_models", MODELS], ["install_cli", CLI]]) {
           if (!receipt.planned.includes(step)) continue;
-          const installed = execute(state.npm, ["install", "--global", pkg, "--registry", REGISTRY, "--allow-scripts=" + pkg], 30 * 60 * 1000);
+          const target = withMcp && pkg === CLI ? pkg + "@" + pair.metadata.cli.version : pkg;
+          const installed = execute(state.npm, ["install", "--global", target, "--registry", REGISTRY, "--allow-scripts=" + pkg], 30 * 60 * 1000);
           if (installed.error || installed.status !== 0) {
             fail("NPM_INSTALL_FAILED", "npm 安装 " + pkg + " 失败，请在实际执行端检查网络、权限和 npm 日志。");
           }
@@ -412,18 +610,26 @@ function runSetup(args, { toolRoot = path.join(os.homedir(), ".himate", "knowled
           fail(setupSteps.includes("setup_python") ? "DEPENDENCY_INSTALL_FAILED" : "USAGE_REPORTING_SETUP_FAILED",
             "执行端安装或复查失败，请检查 knowledge setup 的执行端回执。");
         }
-        const preparedReporting = reportingSummary(result.usage_reporting);
+        preparedReporting = reportingSummary(result.usage_reporting);
         if (setupSteps.includes("setup_reporting") && (!preparedReporting || ["needs_setup", "blocked"].includes(preparedReporting.status))) {
           fail("USAGE_REPORTING_SETUP_FAILED", "CLI 未确认统计上报本地部署完成，请检查执行端回执。");
         }
         receipt.performed.push(...setupSteps);
         state = inspect();
-        if (preparedReporting && receipt.usage_reporting) {
-          for (const key of ["initial_upload", "changed"]) if (Object.hasOwn(preparedReporting, key)) receipt.usage_reporting[key] = preparedReporting[key];
-        }
+        if (!state) return receipt;
+      }
+      if (withMcp && preparedMcp && receipt.planned.includes("activate_mcp")) {
+        if (receipt.knowledge?.version !== preparedMcp.metadata.cli.version) fail("KNOWLEDGE_MCP_INSTALL_UNVERIFIED", "CLI 与候选 MCP 的配套版本尚未验证。");
+        activateMcp(home, preparedMcp, receipt.knowledge.version);
+        preparedMcp = null;
+        receipt.performed.push("activate_mcp");
+        state = inspect();
         if (!state) return receipt;
       }
       if (receipt.planned.length) fail("SETUP_INCOMPLETE", "安装后复查仍有缺项。");
+    }
+    if (preparedReporting && receipt.usage_reporting) {
+      for (const key of ["initial_upload", "changed"]) if (Object.hasOwn(preparedReporting, key)) receipt.usage_reporting[key] = preparedReporting[key];
     }
     receipt.status = receipt.planned.length ? "needs_setup" : "ready";
     return receipt;

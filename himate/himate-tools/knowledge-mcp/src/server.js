@@ -8,6 +8,8 @@ import { withCitations } from './references.js';
 import { ReadCache } from './cache.js';
 import { UsageQueue } from './usage.js';
 import { extraDefinitions, ordinaryOperations, reportingOperations, writers, commands, operationTimeout } from './operations.js';
+import requestBudgets from './request-budgets.cjs';
+import { RequestBudget } from './request-context.js';
 
 const revision = z.string().min(1).max(128).optional();
 const id = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._:-]{0,159}$/);
@@ -52,7 +54,8 @@ export function toolResponse(operation, result) {
   return { ...(isFailure(result) ? { isError: true } : {}), content, structuredContent: result };
 }
 
-async function controlledCard(root, requestedPath) {
+async function controlledCard(root, requestedPath, signal) {
+  signal?.throwIfAborted();
   const target = path.isAbsolute(requestedPath) ? requestedPath : path.resolve(root, requestedPath);
   const relative = path.relative(root, target);
   const parts = relative.split(path.sep);
@@ -61,11 +64,12 @@ async function controlledCard(root, requestedPath) {
   for (const part of parts) {
     current = path.join(current, part);
     if ((await lstat(current)).isSymbolicLink()) throw new Error('Linked card paths are not allowed.');
+    signal?.throwIfAborted();
   }
   if (await realpath(target) !== path.resolve(target)) throw new Error('Card path resolves outside the configured location.');
   const file = await lstat(target);
   if (!file.isFile() || file.size > 2 * 1024 * 1024) throw new Error('Card file exceeds the reading budget.');
-  const markdown = (await readFile(target, 'utf8')).replace(/^\ufeff/u, '');
+  const markdown = (await readFile(target, { encoding: 'utf8', signal })).replace(/^\ufeff/u, '');
   const frontmatter = /^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/.exec(markdown);
   if (!frontmatter) throw new Error('Card frontmatter is missing.');
   const card_id = parseYaml(frontmatter[1])?.id;
@@ -73,7 +77,7 @@ async function controlledCard(root, requestedPath) {
   return { card_id, relative: parts.join('/') };
 }
 
-export function createKnowledgeServer(config, runner, packageVersion) {
+export function createKnowledgeServer(config, runner, packageVersion, { timeouts = TIMEOUTS } = {}) {
   const allDefinitions = [...definitions, ...extraDefinitions];
   const allowed = new Set(config.allowed_operations ?? (config.profile === 'host'
     ? [...definitions.map(([operation]) => operation).filter(operation => !['environment-install', 'prepare-update'].includes(operation)), ...ordinaryOperations]
@@ -83,13 +87,34 @@ export function createKnowledgeServer(config, runner, packageVersion) {
   // Discovery is always available so missing CLI installations can be diagnosed.
   allowed.add('system-info');
   const operations = Object.fromEntries(allDefinitions.filter(([operation]) => allowed.has(operation)).map(([operation, name]) => [operation, name]));
+  const mainTimeout = operation => operation === 'prepare-update' ? timeouts.shutdown_ms : operationTimeout(operation, timeouts);
+  const requests_ms = requestBudgets.requestBudgetDirectory(Object.keys(operations), mainTimeout, timeouts);
+  async function withinRequestBudget(operation, parentSignal, run) {
+    const executionMs = requestBudgets.executionBudgetMs(operation, mainTimeout(operation), timeouts);
+    const budget = new RequestBudget(executionMs, parentSignal);
+    let result;
+    try {
+      if (!budget.signal.aborted) result = await run(budget.signal);
+      // Stop uncertainty is a resource fence, not a replaceable timeout label.
+      if (result?.diagnostics?.some(item => item.code === 'KNOWLEDGE_STOP_UNCONFIRMED')) return result;
+      if (runner.stopFailure) return runner.stopFailure;
+      if (budget.expired()) return failure('KNOWLEDGE_REQUEST_TIMEOUT', `Knowledge request exceeded its ${executionMs} ms execution budget.`);
+      if (budget.signal.aborted) return failure('KNOWLEDGE_CANCELLED', 'The operation was cancelled.');
+      return result;
+    } catch (error) {
+      if (runner.stopFailure) return runner.stopFailure;
+      if (budget.expired()) return failure('KNOWLEDGE_REQUEST_TIMEOUT', `Knowledge request exceeded its ${executionMs} ms execution budget.`);
+      if (budget.signal.aborted) return failure('KNOWLEDGE_CANCELLED', 'The operation was cancelled.');
+      return failure('KNOWLEDGE_REQUEST_FAILED', error.message);
+    } finally { budget.dispose(); }
+  }
   const server = new McpServer({ name: '@himate/knowledge-mcp', version: packageVersion }, { capabilities: { tools: {} } });
   const context = view_revision => ({ contract: CONTRACT, root_id: config.root_id, knowledge_root: config.root,
     execution_id: config.execution_id, view_revision, projection_version: PROJECTION });
   const ok = (data, phase = 'listed') => ({ schema_version: '2.0', record_kind: 'result', status: 'ok', phase, data, diagnostics: [] });
 
   async function doctor(signal) {
-    const result = await runner.run(['doctor'], undefined, signal);
+    const result = await runner.run(['doctor'], undefined, signal, timeouts.read_ms);
     if (isFailure(result)) return result;
     const data = result.data;
     if (data.knowledge_root !== config.root) return failure('KNOWLEDGE_ROOT_MISMATCH', 'CLI doctor returned a different knowledge root.', 'blocked');
@@ -97,13 +122,13 @@ export function createKnowledgeServer(config, runner, packageVersion) {
     if (!/^[a-f0-9]{64}$/.test(data.rules_digest)) return failure('KNOWLEDGE_RULES_UNVERIFIED', 'CLI doctor did not provide a verified rules digest.', 'blocked');
     return result;
   }
-  const cache = new ReadCache(config, runner, doctor);
+  const cache = new ReadCache(config, runner, doctor, timeouts);
   const usage = new UsageQueue(runner, config.usage_origin);
   const active = new Set();
   let preparing, prepared, shuttingDown = false;
   server.stopUsage = () => usage.stop();
 
-  async function prepareUpdate(signal, timeoutMs = TIMEOUTS.shutdown_ms) {
+  async function prepareUpdate(signal, timeoutMs = timeouts.shutdown_ms) {
     if (prepared) return prepared;
     if (preparing) return preparing;
     preparing = (async () => {
@@ -127,7 +152,7 @@ export function createKnowledgeServer(config, runner, packageVersion) {
     return preparing;
   }
   server.beginShutdown = () => { shuttingDown = true; usage.stopTimer(); };
-  server.prepareShutdown = async (timeoutMs = TIMEOUTS.shutdown_ms) => {
+  server.prepareShutdown = async (timeoutMs = timeouts.shutdown_ms) => {
     shuttingDown = true;
     // A cancelled host preparation can finish while stdin is closing. A fresh
     // attempt uses the remaining shutdown budget, rather than its old signal.
@@ -141,16 +166,16 @@ export function createKnowledgeServer(config, runner, packageVersion) {
     let state = usage.status();
     // The queue holds at most 1000 events; bound even concurrent producers or
     // partial ACKs so a manual report cannot wait forever to catch up.
-    for (let batch = 0; state.pending_events && batch < 4; batch++) {
+    for (let batch = 0; state.pending_events && batch < requestBudgets.USAGE_REPORT_BATCHES; batch++) {
       const before = state.pending_events;
-      try { await usage.flush(signal); } catch { return pending(); }
+      try { await usage.flush(signal, timeouts.read_ms); } catch { return pending(); }
       state = usage.status();
       if (state.pending_events && state.pending_events >= before) return pending();
     }
     if (state.pending_events) return pending();
     if (state.dropped_events || state.state === 'incomplete') {
       let result;
-      try { result = await runner.run(['usage', 'sync'], { events: [], incomplete: true }, signal); }
+      try { result = await runner.run(['usage', 'sync'], { events: [], incomplete: true }, signal, timeouts.read_ms); }
       catch { return pending(); }
       if (isFailure(result) || result.data.acknowledged_incomplete !== true
           || !Array.isArray(result.data.acknowledged_event_ids) || result.data.acknowledged_event_ids.length) return pending();
@@ -167,9 +192,9 @@ export function createKnowledgeServer(config, runner, packageVersion) {
     let result = args.view_revision && args.view_revision !== revision ? null : cache.get(key);
     const hit = Boolean(result);
     if (!result) {
-      result = await runner.run(['library', 'read', '--usage-origin', config.usage_origin], { ...args, view_revision: args.view_revision || revision }, signal);
+      result = await runner.run(['library', 'read', '--usage-origin', config.usage_origin], { ...args, view_revision: args.view_revision || revision }, signal, timeouts.read_ms);
       if (!isFailure(result)) result = { ...result, data: withCitations(result.data, context(result.data.view_revision)) };
-      if (!await cache.valid(ticket)) return failure('KNOWLEDGE_CONTEXT_CHANGED', 'The reading context changed before this card completed. Retry.');
+      if (!await cache.valid(ticket, signal)) return failure('KNOWLEDGE_CONTEXT_CHANGED', 'The reading context changed before this card completed. Retry.');
       if (!isFailure(result) && result.data.view_revision) cache.put(key, result);
     }
     if (!isFailure(result) && expectedPath && result.data.path !== expectedPath) return failure('KNOWLEDGE_CARD_PATH_MISMATCH', 'The published card no longer matches this path. Refresh and retry.');
@@ -185,10 +210,10 @@ export function createKnowledgeServer(config, runner, packageVersion) {
     const visibleFields = operation === 'usage-sync' && config.profile !== 'host' ? usageFields : fields;
     server.registerTool(name, { description: operation === 'usage-sync' && config.profile !== 'host' ? 'Flush pending adapter reads and return usage counts. Caller-supplied events are unavailable in this profile.' : description, inputSchema: z.strictObject(visibleFields), outputSchema,
       annotations: { readOnlyHint: !writers.has(operation) && !['source-resolve', 'source-extract', 'source-renew', 'source-release', 'refresh', 'usage-sync', 'usage-upload', 'environment-install', 'prepare-update'].includes(operation), destructiveHint: false, openWorldHint: operation === 'usage-upload' } }, async (args, ctx) => {
-      const signal = ctx.mcpReq.signal;
-      if (operation === 'prepare-update') return toolResponse(operation, await prepareUpdate(signal));
+      return toolResponse(operation, await withinRequestBudget(operation, ctx.mcpReq.signal, async signal => {
+      if (operation === 'prepare-update') return prepareUpdate(signal);
       if ((preparing || prepared || shuttingDown) && operation !== 'system-info') {
-        return toolResponse(operation, failure('KNOWLEDGE_MCP_UPDATING', 'Knowledge MCP is preparing for an update; retry after reconnecting.', 'blocked'));
+        return failure('KNOWLEDGE_MCP_UPDATING', 'Knowledge MCP is preparing for an update; retry after reconnecting.', 'blocked');
       }
       let release;
       const completed = new Promise(resolve => { release = resolve; });
@@ -201,11 +226,11 @@ export function createKnowledgeServer(config, runner, packageVersion) {
           const words = operation === 'environment-check' ? ['doctor', '--environment-only'] : ['setup', '--dependencies-only'];
           if (args.capability) words.push('--capability', args.capability);
           if (operation === 'environment-install') {
-            const preflight = await runner.run(['doctor', '--environment-only'], undefined, signal);
+            const preflight = await runner.run(['doctor', '--environment-only'], undefined, signal, timeouts.read_ms);
             if (!preflight.data.toolkit_version) result = preflight;
             else if (!supportsCliVersion(preflight.data.toolkit_version)) result = failure('KNOWLEDGE_CLI_INCOMPATIBLE', `Environment setup requires CLI ${CLI_RANGE}.`, 'blocked');
           }
-          if (!result) result = await runner.run(words, undefined, signal, operation === 'environment-install' ? TIMEOUTS.environment_ms : TIMEOUTS.read_ms);
+          if (!result) result = await runner.run(words, undefined, signal, mainTimeout(operation));
           if (result.data.toolkit_version && !supportsCliVersion(result.data.toolkit_version)) result = failure('KNOWLEDGE_CLI_INCOMPATIBLE', `Environment check requires CLI ${CLI_RANGE}.`, 'blocked');
           if (operation === 'environment-install') { cache.invalidate(); cache.healthy = null; }
         }
@@ -217,7 +242,7 @@ export function createKnowledgeServer(config, runner, packageVersion) {
             cli: { runtime_version: health.data.runtime_version ?? null, rules_digest: health.data.rules_digest ?? null, supported_range: CLI_RANGE },
             context: current, operations, profile: config.profile, cache: cache.summary(), usage: usage.status(),
             update_state: prepared ? 'prepared' : preparing ? 'preparing' : shuttingDown ? 'closing' : 'active',
-            capabilities: { published_reads: true, generic_citations: true, read_cache: true, usage_sync: allowed.has('usage-sync'), usage_reporting: supportsUsageReporting(health.data.runtime_version) && [...reportingOperations].some(value => allowed.has(value)), environment_check: allowed.has('environment-check'), environment_install: allowed.has('environment-install'), prepare_update: allowed.has('prepare-update') }, timeouts: { ...TIMEOUTS, operations_ms: Object.fromEntries(Object.keys(operations).map(operation => [operation, operation === 'prepare-update' ? TIMEOUTS.shutdown_ms : operationTimeout(operation)])) } } };
+            capabilities: { published_reads: true, generic_citations: true, read_cache: true, usage_sync: allowed.has('usage-sync'), usage_reporting: supportsUsageReporting(health.data.runtime_version) && [...reportingOperations].some(value => allowed.has(value)), environment_check: allowed.has('environment-check'), environment_install: allowed.has('environment-install'), prepare_update: allowed.has('prepare-update') }, timeouts: { ...timeouts, operations_ms: Object.fromEntries(Object.keys(operations).map(operation => [operation, mainTimeout(operation)])), request_budget_version: requestBudgets.REQUEST_BUDGET_VERSION, requests_ms } } };
         } else if (isFailure(health)) result = health;
         else if ((reportingOperations.has(operation) || operation === 'usage-sync' && args.incomplete === true)
           && !supportsUsageReporting(health.data.runtime_version)) {
@@ -230,21 +255,21 @@ export function createKnowledgeServer(config, runner, packageVersion) {
           else result = overview;
         } else if (operation === 'refresh') {
           cache.invalidate();
-          result = await runner.run(['maintain', 'reindex'], {}, signal, TIMEOUTS.refresh_ms);
+          result = await runner.run(['maintain', 'reindex'], {}, signal, timeouts.refresh_ms);
           if (!isFailure(result)) result = await cache.publication(signal, true);
         } else if (operation === 'usage-summary' || operation === 'usage-sync') {
-          await usage.flush(signal);
+          await usage.flush(signal, timeouts.read_ms);
           const request = { ...args };
           if (request.incomplete !== true) delete request.incomplete;
           else request.events ??= [];
-          result = await runner.run(['usage', operation === 'usage-sync' && Object.hasOwn(request, 'events') ? 'sync' : 'summary'], request, signal);
+          result = await runner.run(['usage', operation === 'usage-sync' && Object.hasOwn(request, 'events') ? 'sync' : 'summary'], request, signal, timeouts.read_ms);
           if (!isFailure(result)) result.data = { ...result.data, coverage: { ...result.data.coverage, incomplete: result.data.coverage?.incomplete || usage.status().state !== 'complete' }, pending_sync: usage.status() };
         } else if (extraDefinitions.some(([known]) => known === operation)) {
           if (operation === 'usage-export' || operation === 'usage-upload') result = await prepareUsageReporting(signal);
           const request = { ...args };
           if (operation === 'raw-path' && request.path_base === undefined) request.path_base = request.path.startsWith('docs-raw/') ? 'knowledge-root' : 'docs-raw';
           if (operation === 'ingest-scan' && request.reprocess && !request.code_review && request.source && !request.source.startsWith('docs-raw/')) {
-            const listed = await runner.run(['source', 'list'], {}, signal, operationTimeout('source-list'));
+            const listed = await runner.run(['source', 'list'], {}, signal, mainTimeout('source-list'));
             if (isFailure(listed)) result = listed;
             else if (!Array.isArray(listed.data.files)) result = failure('KNOWLEDGE_CLI_PROTOCOL_ERROR', 'The CLI source list is unavailable.');
             else {
@@ -252,23 +277,24 @@ export function createKnowledgeServer(config, runner, packageVersion) {
               if (!exact && listed.data.files.some(row => ['doc', 'raw'].includes(row.kind) && row.path === `docs-raw/${request.source}`)) request.source = `docs-raw/${request.source}`;
             }
           }
-          if (!result) result = await runner.run(commands(operation), request, signal, operationTimeout(operation));
+          if (!result) result = await runner.run(commands(operation), request, signal, mainTimeout(operation));
           if (!isFailure(result)) result = { ...result, data: { ...result.data, context: context(null) } };
           if (writers.has(operation)) cache.invalidate();
         } else if (operation === 'published-read') {
           result = await readPublished(args, signal);
         } else if (operation === 'published-read-path') {
-          const card = await controlledCard(config.root, args.path);
+          const card = await controlledCard(config.root, args.path, signal);
           result = await readPublished({ card_id: card.card_id, ...(args.view_revision ? { view_revision: args.view_revision } : {}) }, signal, card.relative);
         } else if (operation === 'overview' && !args.view_revision) {
           result = await cache.publication(signal);
         } else {
           const action = { 'published-search': 'search', 'published-read': 'read' }[operation] || operation;
-          result = await runner.run(['library', action, ...(['search', 'read'].includes(action) ? ['--usage-origin', config.usage_origin] : [])], args, signal);
+          result = await runner.run(['library', action, ...(['search', 'read'].includes(action) ? ['--usage-origin', config.usage_origin] : [])], args, signal, timeouts.read_ms);
         }
       } catch (error) { result = failure('KNOWLEDGE_REQUEST_FAILED', error.message); }
       finally { active.delete(completed); release(); }
-      return toolResponse(operation, result);
+      return result;
+      }));
     });
   }
   return server;

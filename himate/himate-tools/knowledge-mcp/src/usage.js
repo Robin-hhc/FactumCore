@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { waitForSharedFlight } from './request-context.js';
 
 export class UsageQueue {
   constructor(runner, origin) { this.runner = runner; this.origin = origin; this.pending = new Map(); this.incomplete = false; this.dropped = 0; this.paused = false; this.gapAcknowledged = false; }
@@ -16,7 +17,9 @@ export class UsageQueue {
   }
 
   async flush(signal, timeout) {
-    if (this.flight) { await this.flight; if (!this.pending.size || this.incomplete) return; }
+    signal?.throwIfAborted();
+    if (this.flight) { await waitForSharedFlight(this.flight, signal); if (!this.pending.size || this.incomplete) return; }
+    signal?.throwIfAborted();
     if (!this.pending.size) return;
     const events = [...this.pending.values()].slice(0, 500);
     this.flight = (async () => {

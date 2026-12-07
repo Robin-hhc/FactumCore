@@ -2,7 +2,8 @@ import { stat, lstat, readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
 import { parse as parseYaml } from 'yaml';
-import { failure } from './cli.js';
+import { failure, TIMEOUTS } from './cli.js';
+import requestBudgets from './request-budgets.cjs';
 
 export const CACHE_DEFAULTS = Object.freeze({ max_entries: 128, max_bytes: 8 * 1024 * 1024, max_entry_bytes: 2 * 1024 * 1024 });
 const ok = value => value.status === 'ok' && !value.cli_exit_code && !['failed', 'blocked'].includes(value.phase);
@@ -37,12 +38,12 @@ function relativeFile(root, value) {
   return relative === '..' || relative.startsWith(`..${path.sep}`) || path.isAbsolute(relative) ? null : target;
 }
 
-async function runtimeFiles(root) {
+async function runtimeFiles(root, signal) {
   if (!root || !path.isAbsolute(root)) return [];
   const manifest = path.join(root, 'runtime/manifest.json');
   const paths = [manifest];
   try {
-    const data = JSON.parse(await readFile(manifest, 'utf8'));
+    const data = JSON.parse(await readFile(manifest, { encoding: 'utf8', signal }));
     for (const file of Object.keys(data.entrypoints || {})) paths.push(relativeFile(root, file));
     for (const file of Object.keys(data.files || {})) paths.push(relativeFile(path.join(root, 'runtime'), file));
     for (const file of Object.keys(data.assets || {})) {
@@ -50,17 +51,18 @@ async function runtimeFiles(root) {
       if (!asset) continue;
       paths.push(asset);
       if (file === 'runtime/governance/framework.lock.yaml') {
-        const framework = parseYaml(await readFile(asset, 'utf8'));
+        const framework = parseYaml(await readFile(asset, { encoding: 'utf8', signal }));
         for (const value of Object.values(framework.files || {})) paths.push(relativeFile(root, value.path));
       }
     }
-  } catch { /* The public CLI reports invalid or unavailable manifests. */ }
+  } catch { signal?.throwIfAborted(); /* The public CLI reports invalid or unavailable manifests. */ }
   return paths.filter(Boolean).slice(0, 4096);
 }
 
 export class ReadCache {
-  constructor(config, runner, probe) {
+  constructor(config, runner, probe, timeouts = TIMEOUTS) {
     this.config = config; this.runner = runner; this.probe = probe;
+    this.readTimeout = timeouts.read_ms;
     this.limits = { ...CACHE_DEFAULTS, ...config.cache };
     this.entries = new Map(); this.bytes = 0; this.generation = 0;
     this.hits = 0; this.misses = 0; this.evictions = 0;
@@ -75,21 +77,24 @@ export class ReadCache {
   invalidate() { this.entries.clear(); this.bytes = 0; this.published = null; this.generation++; }
 
   async health(signal, force = false) {
+    signal?.throwIfAborted();
     if (this.runner.stopFailure) return this.runner.stopFailure;
     if (this.config.config_file) {
       let digest;
-      try { digest = createHash('sha256').update(await readFile(this.config.config_file)).digest('hex'); } catch { /* unavailable configuration */ }
+      try { digest = createHash('sha256').update(await readFile(this.config.config_file, { signal })).digest('hex'); } catch { signal?.throwIfAborted(); /* unavailable configuration */ }
       if (digest !== this.config.config_digest) { this.invalidate(); return failure('KNOWLEDGE_CONFIGURATION_CHANGED', 'Trusted startup configuration changed. Reconnect the server.', 'blocked'); }
     }
     const before = await stamp(this.healthPaths);
+    signal?.throwIfAborted();
     if (!force && this.healthy?.stamp === before) return this.healthy.result;
     this.invalidate(); this.healthy = null;
-    for (let attempt = 0; attempt < 2; attempt++) {
+    for (let attempt = 0; attempt < requestBudgets.HEALTH_CHECK_ATTEMPTS; attempt++) {
       const watched = this.healthPaths;
       const verificationBefore = attempt === 0 ? before : await stamp(watched);
       const result = await this.probe(signal);
       if (!ok(result)) return result;
-      const files = await runtimeFiles(result.data.tool_root);
+      const files = await runtimeFiles(result.data.tool_root, signal);
+      signal?.throwIfAborted();
       if (!files.length) return result;
       if (verificationBefore !== await stamp(watched)) return failure('KNOWLEDGE_CONTEXT_CHANGED', 'CLI or workspace changed during its health check. Retry.');
       const expanded = [...new Set([...watched, ...files, ...(result.data.config_path ? [result.data.config_path] : [])])];
@@ -103,11 +108,13 @@ export class ReadCache {
   }
 
   async publication(signal, force = false) {
+    signal?.throwIfAborted();
     const before = await indexStamp(this.indexPaths);
+    signal?.throwIfAborted();
     if (before.linked) { this.invalidate(); return failure('UNSAFE_PATH', 'Published index files and their direct directory must not be symbolic links or junctions.'); }
     if (!force && this.published?.stamp === before.stamp) return this.published.result;
     this.invalidate();
-    const result = await this.runner.run(['library', 'overview'], {}, signal);
+    const result = await this.runner.run(['library', 'overview'], {}, signal, this.readTimeout);
     const after = await indexStamp(this.indexPaths);
     if (after.linked) { this.invalidate(); return failure('UNSAFE_PATH', 'Published index files and their direct directory must not be symbolic links or junctions.'); }
     if (before.stamp !== after.stamp) return failure('KNOWLEDGE_CONTEXT_CHANGED', 'The published view changed while being read. Retry.');
@@ -118,8 +125,9 @@ export class ReadCache {
 
   ticket() { return { generation: this.generation, index: this.published?.stamp, health: this.healthy?.stamp }; }
 
-  async valid(ticket) {
+  async valid(ticket, signal) {
     const index = await indexStamp(this.indexPaths);
+    signal?.throwIfAborted();
     const valid = !index.linked && ticket.generation === this.generation && ticket.index === index.stamp
       && (!ticket.health || ticket.health === await stamp(this.healthPaths));
     if (!valid) this.invalidate();

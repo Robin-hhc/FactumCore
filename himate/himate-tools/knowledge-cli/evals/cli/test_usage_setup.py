@@ -221,7 +221,9 @@ def test_setup_first_upload_uses_real_http_and_preserves_counts_on_repeat(setup,
     import threading
     from urllib.request import urlopen
     module, tool, root = setup
-    collector = importlib.import_module("himate_knowledge.usage_collector")
+    # The receiver is an independent HTTP peer; only this test imports it.
+    monkeypatch.syspath_prepend(str(SOURCE.parent / "knowledge-collector"))
+    collector = importlib.import_module("himate_knowledge_collector.server")
     credentials = collector.initialize(tmp_path / "receiver")
     server = collector.create_server(tmp_path / "receiver", host="127.0.0.1", port=0)
     thread = threading.Thread(target=server.serve_forever, daemon=True)

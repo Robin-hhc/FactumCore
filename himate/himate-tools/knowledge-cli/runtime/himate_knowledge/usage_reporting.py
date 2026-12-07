@@ -10,7 +10,6 @@ import os
 from pathlib import Path
 import re
 import sqlite3
-import sys
 import time
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlsplit
@@ -365,29 +364,8 @@ def dispatch(action, root, tool_root, request):
             raise NodeError('INVALID_USAGE_REQUEST', 'Unsupported schedule options')
         return usage_schedule.run(request.get('action', 'status'), tool_root, time=request.get('time', '16:00')), 'scheduled'
     if action == 'collector':
-        from . import usage_collector
-        if set(request) - {'action', 'data_dir', 'host', 'port'}:
-            raise NodeError('INVALID_USAGE_REQUEST', 'Unsupported collector options')
-        action = request.get('action', 'status')
-        directory = Path(request['data_dir']) if 'data_dir' in request else usage._path(tool_root).parent / 'usage-collector'
-        if not directory.is_absolute():
-            raise NodeError('INVALID_USAGE_REQUEST', 'Collector data_dir must be absolute')
-        if action == 'init':
-            return usage_collector.initialize(directory), 'initialized'
-        if action == 'status':
-            return usage_collector.status(directory), 'listed'
-        if action != 'serve':
-            raise NodeError('INVALID_USAGE_REQUEST', 'Use collector init, status or serve')
-        host, port = request.get('host', '127.0.0.1'), request.get('port', 58980)
-        if not isinstance(host, str) or type(port) is not int or not 0 <= port <= 65535:
-            raise NodeError('INVALID_USAGE_REQUEST', 'Invalid collector host/port')
-        server = usage_collector.create_server(directory, host=host, port=port)
-        try:
-            print('Knowledge usage collector is listening; dashboard is local-only.', file=sys.stderr, flush=True)
-            server.serve_forever()
-        except KeyboardInterrupt:
-            pass
-        finally:
-            server.server_close()
-        return {'stopped': True}, 'stopped'
+        raise NodeError('USAGE_COLLECTOR_MOVED',
+                        'The receiver and dashboard are now a standalone knowledge-collector application. '
+                        'Run python /path/to/knowledge-collector/collector.py --input receiver.json --json '
+                        'on the receiving computer; keep its existing data_dir. The Knowledge CLI only sends usage data.')
     raise NodeError('INVALID_ACTION', 'Unknown usage reporting action')

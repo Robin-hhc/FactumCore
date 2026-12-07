@@ -4,6 +4,8 @@
 
 > 以上为设计阶段的冻结范围。用户随后批准实施，当前已交付 CLI 0.26.22、Knowledge MCP 0.4.1 配套能力、每日系统任务和接收网页；实际用法见[部署指南](../../himate/himate-tools/knowledge-cli/docs/USAGE-COLLECTION.md)。下文“当前实现”保留调研时基线，最终取舍见文末。
 
+> 后续目录边界调整：统计接收服务与团队看板拆为同级独立的 [knowledge-collector](../../himate/himate-tools/knowledge-collector/README.md)。CLI/MCP 只保留发送端能力；接收器运行不依赖 CLI/MCP 或知识根。历史调研和原部署验收保持原范围，拆分迁移见文末。
+
 ## 结论与本轮约束
 
 用户确认目前只能汇总到开发者自己的电脑。建议在该电脑运行一个轻量接收程序，由各实际 CLI 执行端批量推送已落盘的统计；接收端以本地 SQLite 保存来源快照，提供团队汇总页面和 CSV 导出。电脑关机或网络不可达时，发送端保留待传状态，恢复可达后补传。它不要求开发者电脑全天在线，但不能承诺电脑离线期间仍有最新日报。
@@ -110,3 +112,11 @@ Windows 每日任务使用原生任务计划程序和 pythonw，原生系统会�
 Windows 本地、原生每日任务 action、同端点离线补传、去重，以及 Samba/SSH/原生 cron 均有实际验收。跨公网 SSH 测试通过临时反向转发接入测试接收端，不宣称公司内网直达；受控次日资格不等于等待24小时。安装升级保留统计与确认状态。接收电脑独立 AppData 数据与登录任务已部署，浏览器、鉴权和 WSL 至网卡接口已验证；跨公司网段仍由实际网络条件决定。
 
 正式接收服务与本轮测试环境隔离，未导入合成验收数据。开发测试、原始失败、最终包 SHA 和验收边界留存在标准测试根的 `reports/usage-collection-20261206/`。原有研究文档 `KNOWLEDGE_MCP_CLI_ARCHITECTURE.md` 保持不动。
+
+## 接收器独立目录调整
+
+按用户确认，接收服务和网页归入 `himate/himate-tools/knowledge-collector/`，与 `knowledge-cli/`、`knowledge-mcp/` 同级。独立程序使用 Python 标准库，通过 `collector.py` 启动；接收侧校验、SQLite 汇总与网页资源不再导入 CLI 模块。两端按原快照 schema、摘要和 ACK 通过 HTTP 对接，跨包兼容测试约束协议一致性。
+
+CLI 的本地统计、导出、上传和系统每日调度仍保留；MCP 继续适配手动发送端命令。旧 `knowledge usage collector` 不再承载服务，仅返回迁移说明。原数据目录、私有 `config.json`、`collection.sqlite` 与 `serve.json` 可继续使用，客户端接收地址和 token 不因程序目录拆分改变。
+
+源码调整不自动修改原正式服务或登录任务。部署切换需先停止旧服务并保全数据，再将任务入口改为固定 Python 执行独立 `collector.py --input <原serve.json> --json`，按[迁移说明](../../himate/himate-tools/knowledge-collector/README.md#从-cli-内置接收器迁移)验证来源、计数和后续上报连续性。旧 CLI 内置接收器的历史验收不替代独立程序的本轮验证。

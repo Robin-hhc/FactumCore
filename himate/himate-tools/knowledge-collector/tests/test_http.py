@@ -4,6 +4,7 @@ from copy import deepcopy
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 import http.client
+import hashlib
 import importlib
 import json
 from pathlib import Path
@@ -14,13 +15,13 @@ from urllib.request import Request, urlopen
 import pytest
 
 
-RUNTIME = Path(__file__).resolve().parents[2] / "runtime"
+PACKAGE = Path(__file__).resolve().parents[1]
 
 
 @pytest.fixture
 def collector(tmp_path, monkeypatch):
-    monkeypatch.syspath_prepend(str(RUNTIME))
-    return importlib.import_module("himate_knowledge.usage_collector")
+    monkeypatch.syspath_prepend(str(PACKAGE))
+    return importlib.import_module("himate_knowledge_collector.server")
 
 
 @pytest.fixture
@@ -77,16 +78,18 @@ def test_initialization_discloses_token_only_once_and_http_never_exposes_it(coll
         assert headers["Cache-Control"] == "no-store"
 
 
-def test_upload_commit_ack_and_replay_deduplication(receiver, monkeypatch):
-    monkeypatch.syspath_prepend(str(RUNTIME))
-    protocol = importlib.import_module("himate_knowledge.usage_collection_protocol")
+def test_upload_commit_ack_and_replay_deduplication(receiver):
     payload = snapshot()
+    # The public ACK confirms the canonical wire bytes, independent of the
+    # receiver's private protocol module.
+    digest = hashlib.sha256(json.dumps(payload, ensure_ascii=False, sort_keys=True,
+                                      separators=(",", ":"), allow_nan=False).encode("utf-8")).hexdigest()
     for index in range(3):
         status, ack, _ = request(receiver, "/api/ingest", payload)
         assert status == 200
         assert ack == {"status": "ok", "knowledge_base_id": "wifi", "environment": "production",
                        "source": {"store_id": "a" * 32, "root_key": "b" * 64, "revision": 1},
-                       "day": payload["day"], "digest": protocol.snapshot_digest(payload), "applied": index == 0,
+                       "day": payload["day"], "digest": digest, "applied": index == 0,
                        "stored_revision": 1}
     summary = request(receiver, "/api/summary", token=False)[1]
     assert summary["totals"] == payload["totals"]

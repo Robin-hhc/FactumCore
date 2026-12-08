@@ -63,6 +63,65 @@ def test_raw_file_lookup_rejects_unknown_bases(tmp_path):
         module("panel").run(tmp_path, "raw-path", {"path": "specs/a.md", "path_base": "cwd"})
 
 
+@pytest.mark.parametrize("path", ["docs-raw", "DOCS-RAW", "specs/docs-raw", "specs/Docs-Raw"])
+def test_docs_raw_is_reserved_for_new_category_directories(tmp_path, path):
+    root = tmp_path / "knowledge-root"
+    (root / "docs-raw/specs").mkdir(parents=True)
+    with pytest.raises(module("validation").ContractError, match="RAW_UNSAFE_PATH"):
+        module("panel").run(root, "raw-mkdir", {"path": path})
+    assert not (root / "docs-raw" / path).exists()
+
+
+@pytest.mark.parametrize("category", ["docs-raw", "DOCS-RAW", "specs/docs-raw", "specs/Docs-Raw"])
+def test_existing_reserved_categories_remain_readable_but_cannot_receive_uploads(tmp_path, category):
+    root = tmp_path / "knowledge-root"
+    directory = root / "docs-raw" / category
+    directory.mkdir(parents=True)
+    original = directory / "original.md"
+    original.write_bytes(b"# Existing original\n")
+    staged = tmp_path / "new.md"
+    content = b"# New material\n"
+    staged.write_bytes(content)
+    materials = module("raw_materials")
+
+    categories = materials.categories(root)
+    assert category not in {row["id"] for row in categories}
+    parent, _, name = category.rpartition("/")
+    listed = materials.list_entries(root, parent, "", 100)
+    row = next(row for row in listed if row["name"] == name)
+    assert row["category"] is False
+    resolved = materials.file_path(root, category + "/original.md", path_base="docs-raw")
+    assert Path(resolved["absolute_path"]).read_bytes() == original.read_bytes()
+
+    with pytest.raises(module("validation").ContractError, match="RAW_UNSAFE_PATH"):
+        materials.mkdir(root, category + "/child")
+    with pytest.raises(module("validation").ContractError, match="RAW_UNSAFE_PATH"):
+        materials.save(root, {"path": category + "/new.md", "staged_path": str(staged)})
+    with pytest.raises(module("validation").ContractError, match="INTAKE_CATEGORY_INVALID"):
+        module("intake").save(root, {"category": category, "document_path": "new.md", "files": [{
+            "path": "new.md", "staged_path": str(staged), "expected_size": len(content),
+            "expected_sha256": hashlib.sha256(content).hexdigest(),
+        }]})
+    assert list(directory.iterdir()) == [original]
+
+
+def test_existing_empty_reserved_directory_can_be_removed(tmp_path):
+    root = tmp_path / "knowledge-root"
+    (root / "docs-raw/docs-raw/child").mkdir(parents=True)
+    assert module("raw_materials").rmdir(root, "docs-raw/child") == {"path": "docs-raw/child"}
+    assert module("raw_materials").rmdir(root, "docs-raw") == {"path": "docs-raw"}
+
+
+def test_reserved_category_name_does_not_restrict_original_filenames(tmp_path):
+    root = tmp_path / "knowledge-root"
+    (root / "docs-raw/specs").mkdir(parents=True)
+    staged = tmp_path / "staged.md"
+    staged.write_bytes(b"# An ordinary original\n")
+    result = module("raw_materials").save(root, {"path": "specs/docs-raw.md", "staged_path": str(staged)})
+    assert result["path"] == "specs/docs-raw.md"
+    assert (root / "docs-raw/specs/docs-raw.md").read_bytes() == staged.read_bytes()
+
+
 @pytest.mark.skipif(os.name != "nt", reason="Windows realpath prefix race")
 def test_raw_save_handles_artifact_directory_created_during_lock_path_resolution(tmp_path, monkeypatch):
     import ntpath

@@ -10,7 +10,7 @@ const { loadConfig, environment } = require('./openflow_host.cjs');
 function fixture(t) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'factum-host-config-'));
   t.after(() => fs.rmSync(root, { recursive: true }));
-  const config = { schemaVersion: 1, site: path.join(root, 'site'), home: path.join(root, 'hosts/cold'), data: path.join(root, 'hosts/cold/data'), executionHome: path.join(root, 'account'), python: path.join(root, 'python.exe'), toolkit: path.join(root, 'account/.himate/knowledge'), npmBin: path.join(root, 'npm-prefix'), codexLauncher: path.join(root, 'codex.js'), host: '127.0.0.1', port: 58880, stateFile: path.join(root, 'hosts/process.json'), stopFile: path.join(root, 'hosts/stop') };
+  const config = { schemaVersion: 1, site: path.join(root, 'site'), home: path.join(root, 'hosts/cold'), data: path.join(root, 'hosts/cold/data'), executionHome: path.join(root, 'account'), python: path.join(root, 'python.exe'), toolkit: path.join(root, 'account/.himate/knowledge'), npmBin: path.join(root, process.platform === 'win32' ? 'npm-prefix' : 'npm-prefix/bin'), codexLauncher: path.join(root, 'codex.js'), host: '127.0.0.1', port: 58880, stateFile: path.join(root, 'hosts/process.json'), stopFile: path.join(root, 'hosts/stop') };
   for (const file of [path.join(config.site, 'src/master/master.js'), config.python, config.codexLauncher, path.join(config.toolkit, 'knowledge.py')]) {
     fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, '');
   }
@@ -36,6 +36,8 @@ test('shared runtime retains independent OpenFlow data and removes inherited ins
   const first = environment(config, inherited);
   const second = environment({ ...config, home: config.home+'2', data: config.data+'2', port: 58881 }, inherited);
   assert.equal(first.HOME, second.HOME);
+  assert.equal(first.NPM_CONFIG_PREFIX, config.npmPrefix);
+  assert.equal(first.NPM_CONFIG_PREFIX, second.NPM_CONFIG_PREFIX);
   assert.notEqual(first.DATA_DIR, second.DATA_DIR);
   assert.notEqual(first.LOCALAPPDATA, second.LOCALAPPDATA);
   assert.notEqual(first.APPDATA, second.APPDATA);
@@ -44,6 +46,92 @@ test('shared runtime retains independent OpenFlow data and removes inherited ins
   assert.equal(first.CODEX_HOME, inherited.CODEX_HOME);
   assert.equal(first.OPENFLOW_DB_PATH, undefined);
   assert.equal(first.OPENFLOW_ASK_INTERNAL_TOKEN, undefined);
+});
+
+test('real npm global prefix remains the selected account despite isolated APPDATA', t => {
+  const npmEntry = path.join(path.dirname(process.execPath), 'node_modules/npm/bin/npm-cli.js');
+  if (!fs.existsSync(npmEntry)) { t.skip('Registered Node has no adjacent npm CLI'); return; }
+  const f = fixture(t), config = loadConfig(f.filename);
+  const root = path.dirname(f.filename);
+  for (const name of ['user.npmrc', 'global.npmrc']) fs.writeFileSync(path.join(root, name), '');
+  const env = environment(config, { ...process.env,
+    NPM_CONFIG_USERCONFIG: path.join(root, 'user.npmrc'), NPM_CONFIG_GLOBALCONFIG: path.join(root, 'global.npmrc'),
+    NPM_CONFIG_CACHE: path.join(root, 'npm-cache') });
+  const result = spawnSync(process.execPath, [npmEntry, 'prefix', '--global', '--update-notifier=false'],
+    { env, cwd: root, encoding: 'utf8', windowsHide: true, timeout: 10000 });
+  assert.equal(result.status, 0, result.stderr);
+  const expected = process.platform === 'win32' ? config.npmBin : path.dirname(config.npmBin);
+  assert.equal(path.resolve(result.stdout.trim()), expected);
+  assert.equal(env.APPDATA, path.join(config.home, 'platform-data/roaming'));
+});
+
+test('selected npm prefix replaces all inherited casing variants', t => {
+  const f = fixture(t), config = loadConfig(f.filename);
+  const env = environment(config, { NPM_CONFIG_PREFIX: 'old-account', npm_config_prefix: 'lower-account',
+    Npm_Config_Prefix: 'mixed-account', SSH_AUTH_SOCK: 'preserved-agent' });
+  assert.deepEqual(Object.keys(env).filter(key => /^npm_config_prefix$/i.test(key)), ['NPM_CONFIG_PREFIX']);
+  assert.equal(env.NPM_CONFIG_PREFIX, process.platform === 'win32' ? config.npmBin : path.dirname(config.npmBin));
+  assert.equal(env.SSH_AUTH_SOCK, 'preserved-agent');
+});
+
+for (const override of [undefined, false]) {
+  test(`installed-tool default does not pin legacy toolkit or Python (override=${override})`, t => {
+    const f = fixture(t);
+    if (override !== undefined) f.config.legacyKnowledgeOverride = override;
+    f.write();
+    const config = loadConfig(f.filename);
+    const env = environment(config, { PATH: 'original', SSH_AUTH_SOCK: 'existing-agent',
+      OPENFLOW_KNOWLEDGE_TOOLKIT_ROOT: 'unrelated-toolkit', OPENFLOW_KNOWLEDGE_PYTHON: 'unrelated-python',
+      openflow_knowledge_toolkit_root: 'lower-toolkit', OpenFlow_Knowledge_Python: 'mixed-python', openflow_home: 'wrong-home' });
+    assert.equal(env.OPENFLOW_KNOWLEDGE_TOOLKIT_ROOT, undefined);
+    assert.equal(env.OPENFLOW_KNOWLEDGE_PYTHON, undefined);
+    assert.equal(env.openflow_knowledge_toolkit_root, undefined);
+    assert.equal(env.OpenFlow_Knowledge_Python, undefined);
+    assert.equal(env.openflow_home, undefined);
+    assert.equal(env.HIMATE_KNOWLEDGE_PYTHON, config.python);
+    assert.equal(env.HOME, config.executionHome);
+    assert.equal(env.USERPROFILE, config.executionHome);
+    assert.deepEqual(env.PATH.split(path.delimiter).slice(0, 3),
+      [config.npmBin, path.dirname(config.python), path.dirname(process.execPath)]);
+    assert.equal(env.SSH_AUTH_SOCK, 'existing-agent');
+    assert.equal(fs.existsSync(config.home), false);
+  });
+}
+
+test('public launcher clears mixed-case legacy pins before entering the owned program', t => {
+  const f = fixture(t), observed = path.join(f.config.site, 'observed-environment.json');
+  fs.writeFileSync(path.join(f.config.site, 'src/master/master.js'),
+    `require('node:fs').writeFileSync(${JSON.stringify(observed)},JSON.stringify({legacyKeys:Object.keys(process.env).filter(key=>/^OPENFLOW_KNOWLEDGE_(?:TOOLKIT_ROOT|PYTHON)$/i.test(key)),python:process.env.HIMATE_KNOWLEDGE_PYTHON,npmPrefix:process.env.NPM_CONFIG_PREFIX,prefixKeys:Object.keys(process.env).filter(key=>/^npm_config_prefix$/i.test(key))}));`);
+  const env = { ...process.env };
+  for (const key of Object.keys(env)) if (/^OPENFLOW_/i.test(key) || /^npm_config_prefix$/i.test(key)) delete env[key];
+  Object.assign(env, { openflow_knowledge_toolkit_root: 'lower-toolkit', OpenFlow_Knowledge_Python: 'mixed-python',
+    npm_config_prefix: 'lower-account', Npm_Config_Prefix: 'mixed-account' });
+  const result = spawnSync(process.execPath, [__dirname+'/openflow_host.cjs', f.filename], { env, encoding: 'utf8', timeout: 10000 });
+  assert.equal(result.status, 0, result.stderr);
+  assert.deepEqual(JSON.parse(fs.readFileSync(observed, 'utf8')), { legacyKeys: [], python: f.config.python,
+    npmPrefix: process.platform === 'win32' ? f.config.npmBin : path.dirname(f.config.npmBin), prefixKeys: ['NPM_CONFIG_PREFIX'] });
+});
+
+test('explicit legacy override retains configured toolkit and Python without inheriting another host', t => {
+  const f = fixture(t); f.config.legacyKnowledgeOverride = true; f.write();
+  const config = loadConfig(f.filename);
+  const env = environment(config, { OPENFLOW_KNOWLEDGE_TOOLKIT_ROOT: 'unrelated-toolkit', OPENFLOW_KNOWLEDGE_PYTHON: 'unrelated-python' });
+  assert.equal(env.OPENFLOW_KNOWLEDGE_TOOLKIT_ROOT, config.toolkit);
+  assert.equal(env.OPENFLOW_KNOWLEDGE_PYTHON, config.python);
+  assert.equal(env.HIMATE_KNOWLEDGE_PYTHON, config.python);
+  assert.equal(env.OPENFLOW_HOME, config.home);
+  assert.equal(env.DATA_DIR, config.data);
+});
+
+test('legacy override must be an actual boolean, and default mode still validates the frozen toolkit', t => {
+  const f = fixture(t);
+  for (const value of [null, 'true', 'false', 0, 1, {}, []]) {
+    f.config.legacyKnowledgeOverride = value; f.write();
+    assert.throws(() => loadConfig(f.filename), /legacyKnowledgeOverride must be a boolean/);
+  }
+  delete f.config.legacyKnowledgeOverride; f.write();
+  fs.unlinkSync(path.join(f.config.toolkit, 'knowledge.py'));
+  assert.throws(() => loadConfig(f.filename), /ENOENT|Required file is missing/);
 });
 
 test('rejects data outside the host and an overlapping program directory', t => {

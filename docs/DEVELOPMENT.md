@@ -126,7 +126,13 @@ node dev/openflow_host.cjs <launch.json绝对路径>
 
 配置格式 `schemaVersion: 1`，明确绝对路径 `site`、`home`、`data`、`executionHome`、`python`、`toolkit`、`npmBin`、`codexLauncher`、`stateFile`、`stopFile`；还包括 `port`、仅本机地址 `host: 127.0.0.1`，可选 `codexHome`。不要把密钥写入配置。
 
+默认宿主通过执行账户的 `HOME`/`USERPROFILE`、`npmBin` 优先的 `PATH` 和 `HIMATE_KNOWLEDGE_PYTHON` 使用实际安装的 CLI/MCP。`toolkit`、`python` 仍须通过文件校验并纳入本轮版本冻结，但默认不导出旧的 `OPENFLOW_KNOWLEDGE_TOOLKIT_ROOT`、`OPENFLOW_KNOWLEDGE_PYTHON`。专门验证旧 CLI-only 或显式工具路径覆盖时，才设置布尔值 `legacyKnowledgeOverride: true` 以导出这两个旧变量；省略或 `false` 使用常规通路，字符串等其他类型拒绝。旧覆盖场景与默认 MCP 接入分别记录结果。
+
+`npmBin` 指所选执行账户的实际全局命令目录：Windows 为 npm prefix 本身，Linux 为 `<prefix>/bin`，其他布局明确拒绝。启动器由此冻结 `npmPrefix`，仅向宿主子进程导出 `NPM_CONFIG_PREFIX`，覆盖继承环境中所有大小写变体；不写用户 npmrc 或 registry。这样 `APPDATA` 仍按宿主隔离，npm 的全局安装归属检查仍指向同一执行账户，避免环境就绪但更新区无法核实版本。
+
 程序检出中存在历史 `data/` 时，启动器会保留现场并拒绝“无旧数据”的默认声明。隔离验收可显式设置绝对 `legacyRoot`，指向本轮准备的独立迁移来源；它必须与程序、执行账户及宿主数据目录分离。使用仅含程序入口标记的空来源可启动新宿主，原检出的历史数据保持原位。
+
+验证知识工具从零安装时，可在本轮独立账户配置显式设置 `allowMissingKnowledgeTools: true`，允许 `toolkit/knowledge.py` 尚不存在；不会创建占位工具。该模式仍校验程序、Node/Python/Codex 资源与目录隔离，不能与 `legacyKnowledgeOverride: true` 同用。普通验证省略此选项，继续要求冻结的工具已准备好；安装完成后应以实际 setup/MCP 回执记录新工具，不用启动器配置检查代替安装验收。
 
 `home`/`data` 决定独立 OpenFlow 数据；`executionHome` 决定共享测试账户已安装的 CLI/模型。启动器保留共享执行账户的 `HOME`/`USERPROFILE`，同时按宿主设置以下独立目录：
 

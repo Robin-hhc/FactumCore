@@ -23,10 +23,23 @@ function rejectLinkedAncestors(filename) {
 function loadConfig(filename) {
   const config = JSON.parse(fs.readFileSync(filename, 'utf8').replace(/^\uFEFF/, ''));
   if (config.schemaVersion !== 1) throw new Error('Expected host config schemaVersion 1');
+  if (config.legacyKnowledgeOverride !== undefined && typeof config.legacyKnowledgeOverride !== 'boolean') {
+    throw new Error('legacyKnowledgeOverride must be a boolean');
+  }
+  if (config.allowMissingKnowledgeTools !== undefined && typeof config.allowMissingKnowledgeTools !== 'boolean') {
+    throw new Error('allowMissingKnowledgeTools must be a boolean');
+  }
+  if (config.allowMissingKnowledgeTools === true && config.legacyKnowledgeOverride === true) {
+    throw new Error('Cold installation cannot use a legacy toolkit override');
+  }
   for (const name of ['site', 'home', 'data', 'executionHome', 'python', 'toolkit', 'npmBin', 'codexLauncher', 'stateFile', 'stopFile']) {
     if (typeof config[name] !== 'string' || !path.isAbsolute(config[name])) throw new Error(`${name} must be an absolute path`);
     config[name] = path.resolve(config[name]);
   }
+  if (process.platform !== 'win32' && path.basename(config.npmBin) !== 'bin') {
+    throw new Error('npmBin must be the selected npm prefix/bin directory on this platform');
+  }
+  config.npmPrefix = process.platform === 'win32' ? config.npmBin : path.dirname(config.npmBin);
   if (config.host !== '127.0.0.1') throw new Error('Local development hosts must bind 127.0.0.1');
   if (!Number.isInteger(config.port) || config.port < 1024 || config.port > 65535) throw new Error('Expected an explicit local port from 1024 to 65535');
   if (!inside(config.data, config.home) || config.data === config.home) throw new Error('data must be inside its host home');
@@ -43,7 +56,8 @@ function loadConfig(filename) {
   if (config.stateFile === config.stopFile) throw new Error('State and stop files must be different');
   for (const writable of [config.home, config.data, config.stateFile, config.stopFile,
     ...['local', 'roaming', 'state'].map(name => path.join(config.home, 'platform-data', name))]) rejectLinkedAncestors(writable);
-  for (const file of [path.join(config.site, 'src/master/master.js'), config.python, config.codexLauncher, path.join(config.toolkit, 'knowledge.py')]) {
+  for (const file of [path.join(config.site, 'src/master/master.js'), config.python, config.codexLauncher,
+    ...(config.allowMissingKnowledgeTools === true ? [] : [path.join(config.toolkit, 'knowledge.py')])]) {
     if (!fs.statSync(file).isFile()) throw new Error(`Required file is missing: ${file}`);
   }
   if (config.codexHome && !path.isAbsolute(config.codexHome)) throw new Error('codexHome must be absolute');
@@ -59,7 +73,8 @@ function loadConfig(filename) {
 function environment(config, inherited = process.env) {
   const env = { ...inherited };
   const codexHome = config.codexHome || inherited.CODEX_HOME || path.join(os.homedir(), '.codex');
-  for (const key of Object.keys(env)) if (key.startsWith('OPENFLOW_')) delete env[key];
+  // Windows environment names are case-insensitive; remove legacy pins in any casing.
+  for (const key of Object.keys(env)) if (/^OPENFLOW_/i.test(key) || /^npm_config_prefix$/i.test(key)) delete env[key];
   Object.assign(env, {
     NODE_ENV: 'production', HOST: config.host, PORT: String(config.port),
     OPENFLOW_HOME: config.home, DATA_DIR: config.data, OPENFLOW_LEGACY_SOURCE: 'none',
@@ -68,11 +83,18 @@ function environment(config, inherited = process.env) {
     APPDATA: path.join(config.home, 'platform-data', 'roaming'),
     XDG_STATE_HOME: path.join(config.home, 'platform-data', 'state'),
     CODEX_HOME: codexHome, CODEX_CLI_PATH: config.codexLauncher,
-    OPENFLOW_KNOWLEDGE_TOOLKIT_ROOT: config.toolkit,
-    OPENFLOW_KNOWLEDGE_PYTHON: config.python, HIMATE_KNOWLEDGE_PYTHON: config.python,
+    HIMATE_KNOWLEDGE_PYTHON: config.python,
+    NPM_CONFIG_PREFIX: config.npmPrefix,
     PYTHONUTF8: '1', PYTHONDONTWRITEBYTECODE: '1',
     PATH: [config.npmBin, path.dirname(config.python), path.dirname(process.execPath), inherited.PATH || inherited.Path || ''].join(path.delimiter)
   });
+  // The normal MCP path discovers installed tools in the selected account.
+  // Legacy toolkit/Python overrides select a different product branch and are
+  // reserved for explicit CLI-only or old-path compatibility acceptance.
+  if (config.legacyKnowledgeOverride === true) {
+    env.OPENFLOW_KNOWLEDGE_TOOLKIT_ROOT = config.toolkit;
+    env.OPENFLOW_KNOWLEDGE_PYTHON = config.python;
+  }
   if (config.legacyRoot) {
     delete env.OPENFLOW_LEGACY_SOURCE;
     env.OPENFLOW_LEGACY_ROOT = config.legacyRoot;
@@ -90,7 +112,7 @@ function start(config, filename) {
     }
   }
   const resolved = environment(config);
-  for (const key of Object.keys(process.env)) if (key.startsWith('OPENFLOW_')) delete process.env[key];
+  for (const key of Object.keys(process.env)) if (/^OPENFLOW_/i.test(key) || /^npm_config_prefix$/i.test(key)) delete process.env[key];
   Object.assign(process.env, resolved);
   for (const directory of [config.home, config.data, config.executionHome, process.env.LOCALAPPDATA, process.env.APPDATA, process.env.XDG_STATE_HOME, path.dirname(config.stateFile)]) fs.mkdirSync(directory, { recursive: true });
   process.chdir(config.site);

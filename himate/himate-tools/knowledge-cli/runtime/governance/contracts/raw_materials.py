@@ -64,11 +64,16 @@ def _has_package_marker(directory):
     return os.path.lexists(directory / PACKAGE_MARKER)
 
 
-def _category_allowed(path, directory):
+def _reserved_category(path):
+    return any(part.casefold() == "docs-raw" for part in path.split("/"))
+
+
+def _category_allowed(path, directory, *, allow_reserved=False):
     if not path or len(path) > MAX_PATH:
         return False
     parts = path.split("/")
-    if parts[0].casefold() == "sources" or not all(_visible(part) for part in parts):
+    if (parts[0].casefold() == "sources" or not all(_visible(part) for part in parts)
+            or not allow_reserved and _reserved_category(path)):
         return False
     for _ in parts:
         if _has_package_marker(directory):
@@ -77,10 +82,10 @@ def _category_allowed(path, directory):
     return True
 
 
-def category_directory(root, path, *, error="RAW_UNSAFE_PATH"):
+def category_directory(root, path, *, error="RAW_UNSAFE_PATH", allow_reserved=False):
     """Resolve one existing ordinary directory, using the same rules as discovery."""
     directory = _raw_path(root, path, directory=True)
-    if not _category_allowed(path, directory):
+    if not _category_allowed(path, directory, allow_reserved=allow_reserved):
         raise ContractError(error, "Expected an ordinary category directory", path)
     return directory, _info(directory, path, directory=True)
 
@@ -95,7 +100,7 @@ def categories(root):
         for name in children:
             child = parent / name
             relative = child.relative_to(raw).as_posix()
-            if (len(relative) > MAX_PATH or not _visible(name)
+            if (len(relative) > MAX_PATH or not _visible(name) or name.casefold() == "docs-raw"
                     or (parent == raw and name.casefold() == "sources")):
                 continue
             try:
@@ -122,6 +127,8 @@ def mkdir(root, path):
     if not isinstance(path, str) or not path or len(path) > MAX_PATH:
         raise ContractError("RAW_UNSAFE_PATH", "Expected a new directory path relative to docs-raw", path)
     parent_path, _, name = path.rpartition("/")
+    if _reserved_category(path):
+        raise ContractError("RAW_UNSAFE_PATH", "docs-raw is reserved; choose another category name", path)
     if (not _visible(name) or (not parent_path and name.casefold() == "sources")
             or path.startswith("/")):
         raise ContractError("RAW_UNSAFE_PATH", "Invalid new raw directory", path)
@@ -144,7 +151,8 @@ def mkdir(root, path):
 
 def rmdir(root, path):
     with _raw_write_lock(root):
-        directory, _ = category_directory(root, path)
+        # Existing directories remain readable and removable after reserving the name.
+        directory, _ = category_directory(root, path, allow_reserved=True)
         try:
             directory.rmdir()
         except FileNotFoundError as error:
@@ -160,13 +168,10 @@ def list_entries(root, path, after, count):
     directory = _raw_path(root, path, directory=True)
     _info(directory, path, directory=True)
     prefix = path + "/" if path else ""
-    ordinary_parent = not path or _category_allowed(path, directory)
 
     def directory_details(item):
         child = directory / item["name"]
-        category = (ordinary_parent and len(item["path"]) <= MAX_PATH
-                    and (bool(path) or item["name"].casefold() != "sources")
-                    and not _has_package_marker(child))
+        category = _category_allowed(item["path"], child)
         empty = False
         if category:
             try:
@@ -239,6 +244,8 @@ def save(root, request, *, category_only=False):
         raise ContractError("RAW_UNSAFE_PATH", "Invalid raw path")
     parts = path.split("/")
     parent_path = "/".join(parts[:-1])
+    if _reserved_category(parent_path):
+        raise ContractError("RAW_UNSAFE_PATH", "docs-raw is reserved; choose another category directory", parent_path)
     if category_only:
         directory, parent = category_directory(root, parent_path, error="INTAKE_CATEGORY_INVALID")
     else:

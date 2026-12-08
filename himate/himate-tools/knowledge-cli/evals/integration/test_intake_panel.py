@@ -88,6 +88,23 @@ def test_preflight_reports_exact_relative_attachment_without_writing(knowledge, 
     _no_ingest_mutation(knowledge, registry)
 
 
+@pytest.mark.parametrize("category", ["docs-raw", "specs/DOCS-RAW"])
+def test_reserved_category_is_rejected_by_cli_without_hiding_existing_originals(knowledge, category):
+    registry = (knowledge / "governance/sources.lock.yaml").read_bytes()
+    _panel(knowledge, "raw-mkdir", {"path": category}, error="RAW_UNSAFE_PATH")
+    directory = knowledge / "docs-raw" / category
+    directory.mkdir()
+    original = directory / "old.md"
+    original.write_bytes(b"# Historical original\n")
+    assert category not in {row["id"] for row in _panel(knowledge, "intake-categories", {})["categories"]}
+    document = _stage(knowledge.parent / "new-uploads", "new.md", b"# New upload\n")
+    _panel(knowledge, "intake-save", _save_request(document, category=category), error="INTAKE_CATEGORY_INVALID")
+    result = _panel(knowledge, "raw-path", {"path": category + "/old.md", "path_base": "docs-raw"})
+    assert result["absolute_path"] == str(original)
+    assert list(directory.iterdir()) == [original]
+    _no_ingest_mutation(knowledge, registry)
+
+
 def test_package_save_checks_hashes_replays_and_preserves_p1_path(knowledge, package):
     document, image, _unsupported = package
     registry = (knowledge / "governance/sources.lock.yaml").read_bytes()

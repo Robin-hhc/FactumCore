@@ -40,11 +40,15 @@ knowledge setup --capability libreoffice
 
 ## 启动 OpenFlow
 
-启动或重启 OpenFlow，使其加载部署好的能力。在知识库页选择含 `config.yml` 和 `docs-raw/` 的知识根，校验通过后保存绑定。非默认能力安装目录需与宿主实际加载的目录一致。
+普通启动和聊天无需先安装知识工具。首次启用知识功能时，先按上文部署 Skills 与 Workflows，再在知识库页选择含 `config.yml` 和 `docs-raw/` 的知识根。非默认能力安装目录需与宿主实际加载的目录一致。
 
-本地执行时，OpenFlow 从启动账户的 PATH 查找 `knowledge`。绑定前可以打开「环境检查」。缺少 CLI 时，点「同意并安装」后由宿主尝试执行 CLI 的 npm 安装命令。缺少基础依赖时可点「安装环境」。检查调用 `knowledge doctor --environment-only --json`，补齐基础依赖调用 `knowledge setup --jsonl`。页面按 CLI 输出显示进度和结果。
+OpenFlow 的「知识环境」显示当前执行位置、总体状态和主要操作；版本、安装路径、依赖及手动命令收在详细信息中。已就绪的环境直接复用。缺少 CLI、配套 MCP 或基础前置条件时，核对所选目录、执行账户与缺项，点击「准备环境」，由原 setup Skill 会话补齐并自动复查、完成绑定。默认只准备核心环境，不默认下载完整文档解析和 OCR 模型。能力包尚未部署时，先按面板指引部署，不启动依赖该 Skill 的修复会话。
 
-Windows 上选择 Samba 映射盘或共享路径时，在现有 SSH MCP 设置中确认连接并添加 Windows 到 Linux 的路径映射。CLI、模型和依赖在 Linux 对端安装。确认 SSH 账户的 PATH 能找到 `knowledge` 后，回到 OpenFlow 重新校验。Linux 原生部署使用宿主本地路径，浏览器通过反代访问时执行端仍是 Linux 宿主。知识根的 `config.yml` 和 `AGENTS.md` 由项目负责人维护。
+已有环境异常时，在同一面板检查原因和修复计划，点击「开始修复」进入原修复会话，无需返回目录编辑或再次确认同一计划。安装和修复可在后台继续，完成后以自动复查结果确认是否可用；中断或结果不明时先检查原任务，不重复安装。
+
+知识工具更新由程序执行，不需要新开 Skill 会话。OpenFlow 运行时默认每日检查兼容新版，发现后提示，用户点击「更新」才安装。程序核对实际账户、CLI/MCP 配对和进行中的调用，安装后验证、切换入口并重新连接；只有确认实际运行版本后才显示已生效。宿主能力包（Skills/Workflows）、OpenFlow 自身和知识库 Git 内容仍按各自部署、更新流程维护。
+
+Windows 上选择 Samba 映射盘或共享路径时，在现有 SSH MCP 设置中确认连接并添加 Windows 到 Linux 的路径映射。CLI、MCP、模型和依赖均在该 Linux 账户准备，面板显示实际执行位置。连接或映射错误使用原 SSH 配置入口修复；路径错误重新选择目录；自定义 MCP 由其操作者维护。Linux 原生部署使用宿主本地路径，浏览器通过反代访问时执行端仍是 Linux 宿主。知识根的 `config.yml` 和 `AGENTS.md` 由项目负责人维护。
 
 ## 检查与排查
 

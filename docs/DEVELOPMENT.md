@@ -132,6 +132,8 @@ node dev/openflow_host.cjs <launch.json绝对路径>
 
 程序检出中存在历史 `data/` 时，启动器会保留现场并拒绝“无旧数据”的默认声明。隔离验收可显式设置绝对 `legacyRoot`，指向本轮准备的独立迁移来源；它必须与程序、执行账户及宿主数据目录分离。使用仅含程序入口标记的空来源可启动新宿主，原检出的历史数据保持原位。
 
+验证知识工具从零安装时，可在本轮独立账户配置显式设置 `allowMissingKnowledgeTools: true`，允许 `toolkit/knowledge.py` 尚不存在；不会创建占位工具。该模式仍校验程序、Node/Python/Codex 资源与目录隔离，不能与 `legacyKnowledgeOverride: true` 同用。普通验证省略此选项，继续要求冻结的工具已准备好；安装完成后应以实际 setup/MCP 回执记录新工具，不用启动器配置检查代替安装验收。
+
 `home`/`data` 决定独立 OpenFlow 数据；`executionHome` 决定共享测试账户已安装的 CLI/模型。启动器保留共享执行账户的 `HOME`/`USERPROFILE`，同时按宿主设置以下独立目录：
 
 | 环境项 | 本宿主路径 |

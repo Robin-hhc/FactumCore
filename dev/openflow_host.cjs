@@ -26,6 +26,12 @@ function loadConfig(filename) {
   if (config.legacyKnowledgeOverride !== undefined && typeof config.legacyKnowledgeOverride !== 'boolean') {
     throw new Error('legacyKnowledgeOverride must be a boolean');
   }
+  if (config.allowMissingKnowledgeTools !== undefined && typeof config.allowMissingKnowledgeTools !== 'boolean') {
+    throw new Error('allowMissingKnowledgeTools must be a boolean');
+  }
+  if (config.allowMissingKnowledgeTools === true && config.legacyKnowledgeOverride === true) {
+    throw new Error('Cold installation cannot use a legacy toolkit override');
+  }
   for (const name of ['site', 'home', 'data', 'executionHome', 'python', 'toolkit', 'npmBin', 'codexLauncher', 'stateFile', 'stopFile']) {
     if (typeof config[name] !== 'string' || !path.isAbsolute(config[name])) throw new Error(`${name} must be an absolute path`);
     config[name] = path.resolve(config[name]);
@@ -50,7 +56,8 @@ function loadConfig(filename) {
   if (config.stateFile === config.stopFile) throw new Error('State and stop files must be different');
   for (const writable of [config.home, config.data, config.stateFile, config.stopFile,
     ...['local', 'roaming', 'state'].map(name => path.join(config.home, 'platform-data', name))]) rejectLinkedAncestors(writable);
-  for (const file of [path.join(config.site, 'src/master/master.js'), config.python, config.codexLauncher, path.join(config.toolkit, 'knowledge.py')]) {
+  for (const file of [path.join(config.site, 'src/master/master.js'), config.python, config.codexLauncher,
+    ...(config.allowMissingKnowledgeTools === true ? [] : [path.join(config.toolkit, 'knowledge.py')])]) {
     if (!fs.statSync(file).isFile()) throw new Error(`Required file is missing: ${file}`);
   }
   if (config.codexHome && !path.isAbsolute(config.codexHome)) throw new Error('codexHome must be absolute');

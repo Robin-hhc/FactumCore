@@ -29,6 +29,27 @@ test('public check validates resources without creating or resetting host data',
   assert.equal(fs.existsSync(f.config.stateFile), false);
 });
 
+test('explicit cold-install mode can launch without inventing a Knowledge toolkit', t => {
+  const f = fixture(t);
+  fs.unlinkSync(path.join(f.config.toolkit, 'knowledge.py'));
+  f.config.allowMissingKnowledgeTools = true; f.write();
+  const result = spawnSync(process.execPath, [__dirname+'/openflow_host.cjs', f.filename, '--check'], { encoding: 'utf8' });
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(fs.existsSync(path.join(f.config.toolkit, 'knowledge.py')), false);
+  assert.equal(fs.existsSync(f.config.home), false);
+});
+
+test('cold-install mode rejects nonboolean values and a legacy toolkit override', t => {
+  const f = fixture(t);
+  for (const value of [null, 'true', 'false', 0, 1, {}, []]) {
+    f.config.allowMissingKnowledgeTools = value; f.write();
+    assert.throws(() => loadConfig(f.filename), /allowMissingKnowledgeTools must be a boolean/);
+  }
+  f.config.allowMissingKnowledgeTools = true;
+  f.config.legacyKnowledgeOverride = true; f.write();
+  assert.throws(() => loadConfig(f.filename), /Cold installation cannot use a legacy toolkit override/);
+});
+
 test('shared runtime retains independent OpenFlow data and removes inherited instance tokens', t => {
   const f = fixture(t);
   const config = loadConfig(f.filename);

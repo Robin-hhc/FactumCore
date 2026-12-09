@@ -113,7 +113,7 @@ OpenFlow 用 `POST /api/knowledge/environment/check` 检查，用 `POST /api/kno
 | `raw mkdir` | `{path}` | `{path}`，阶段 `created` |
 | `raw rmdir` | `{path}` | `{path}`，阶段 `removed` |
 | `raw categories` | `{}` | `{categories:[{id,label,description}]}` |
-| `raw preflight` | `{files:[{path,staged_path,size,sha256}]}` | `{categories,items,ignored}` |
+| `raw preflight` | `{files:[{path,staged_path,size,sha256,sample?}]}` | `{categories,items,ignored}` |
 | `raw save-package` | `{category,document_path,files:[{path,staged_path,expected_size,expected_sha256}]}` | `{name,path,kind,size,sha256}` |
 
 OpenFlow 的绑定响应使用 `ETag` 标识所选知识库。浏览器后续以 `If-Match` 传回该值，宿主对旧绑定的请求返回 `KNOWLEDGE_BINDING_CHANGED`。它与 CLI 的 `view_revision` 分别标识库绑定和发布版本。首次校验通过 `doctor` 检查配置和规则，再试读原件根目录。依赖缺失阻止校验时，宿主返回 `KNOWLEDGE_BINDING_DEPENDENCIES_REQUIRED`，界面引导先安装环境再校验。确认保存绑定时才尝试读取 `overview`，发布视图缺失时执行一次 `maintain reindex`。
@@ -163,6 +163,12 @@ P4 校验本批固定材料、计划和候选，P5 核对审阅范围后发布�
 OpenFlow 先在服务端完整接收上传，再将可信的绝对暂存文件名传给 `raw-save`。浏览器只提供业务相对路径和字节，由宿主构造 `staged_path`。CLI 流式校验并写到目标目录的临时文件，同目录原子提交完整字节。目标已存在或与同目录的名称只差大小写时，返回 `RAW_TARGET_EXISTS`。文件大小或 hash 对不上返回 `RAW_STAGE_MISMATCH`。暂存文件由宿主清理，返回文件相对路径与 SHA-256 即可确认保存。上传批次全部归档后，用户可点「开始入库」。OpenFlow 使用该批次已保存的回执启动知识入库工作流，由工作流登记来源与发布正式知识。
 
 OpenFlow 批量上传使用 `intake-preflight`。CLI 从暂存文件读取有限的样本，返回当前原件目录的分类、标题和短摘录，以及每个 Markdown 本地图片的匹配结果。分类来源是绑定库中实际存在的普通目录，支持诸如 `protocols/2026` 的多级路径。分类 ID 和显示名均使用该相对路径。`intake-categories` 可单独读取最新分类。图片按文档相对路径匹配上传文件。外部图片链接显示提示，内嵌位图随 Markdown 原文保存。
+
+CLI 0.26.29 为每个 `items[]` 增加 `sampling: {status,message,dependency?}`。`sampled` 表示取得了可用于分类的文字，`no_text` 表示未取得可用正文（例如图片、扫描件或取样范围内无正文），`missing_dependency` 明确缺少的基础解析包，`unreadable` 表示已知的加密或解析错误。`message` 是对应中文说明，`dependency` 仅在缺依赖时给出包名。PDF、DOCX、XLSX、PPTX 使用基础依赖做有限采样，DOCX/PPTX 包括少量表格；该过程不运行 Docling、OCR 或完整转换。普通图片可独立归档并手动分类；GIF 仅可作为配套附件。未支持的独立原件在 `ignored` 中说明格式及另存建议。
+
+CLI 0.26.30 支持逐文件可选布尔值 `sample:false`，供人工分类或宿主前置正文检查超时后跳过可选取样。该项返回 `sampling.status: skipped`、空 `excerpt`，不会加载 PDF/Office 正文解析包；Markdown 仍按原规则读取并检查随文图片。路径、大小、摘要和最终保存校验保持。该值不能表示格式有效或附件齐全，宿主仍应处理真实校验结果。MCP 的既有 intake-preflight 工具透传此字段；不支持该能力的 CLI 返回更新提示。
+
+采样错误按文件返回，其他正常文档继续处理；路径、权限、大小和暂存完整性校验仍按原边界拒绝。宿主保留采样说明，仅将 `sampled` 行送入内容分类模型，正文不足时直接引导手动分类，缺依赖时转已有环境检查/修复入口。已知不可读行需解密或更换文件，不参与宿主确认保存。现有 MCP `knowledge_intake_preflight` 透传这些可选输出字段，不增加工具或输入参数。P1 入库继续承担完整文档转换。
 
 用户为整批指定分类时，预检通过后宿主直接归档。分类失效或本地配图缺失时留在待处理状态。默认 AI 建议由宿主调用模型，用户可逐份修改并确认后归档。每份文档及其配图通过一次 `intake-save` 保存，CLI 复核分类目录、字节和附件关系，并按原相对路径提交资料包。并发提交时，CLI 在库的原件写入锁内复核分类目录和目标。相同目标和字节的重试返回原有回执，同名异内容返回冲突。宿主逐份保留成功回执，批内个别归档失败可重试未完成项。P1 只登记资料包的主文档，从清单校验并解析配图。需要修订图片时按新资料版本归档。
 

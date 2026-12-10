@@ -1,6 +1,6 @@
 schema_version: '2.0'
 contract_family: aiot-wifi
-tool_version: 0.26.28
+tool_version: 0.26.30
 files:
   contracts/__init__.py:
     path: runtime/governance/contracts/__init__.py
@@ -103,7 +103,7 @@ files:
     sha256: 1bfcee60d495241cc18784e7868bc95d013bafb373292572bee804043de2ded1
   contracts/intake.py:
     path: runtime/governance/contracts/intake.py
-    sha256: 8b482b0762c21c85671147539a53a126b3dc5515c0f3c7b1f8389eef39a212e2
+    sha256: bb73cbac3bc3f3332315aaf4693e1cade77898268e24933c44f7dd4b3dff225b
   contracts/markdown_images.py:
     path: runtime/governance/contracts/markdown_images.py
     sha256: 01816b999514f0129c467d00c36fe59c063169de0e59b341519e2272000633ee

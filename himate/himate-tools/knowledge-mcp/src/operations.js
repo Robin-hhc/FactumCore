@@ -8,7 +8,8 @@ const readId = z.string().regex(/^[a-f0-9]{32}$/);
 const parser = z.record(z.string(), z.json()).optional();
 const publication = { defer: z.boolean().optional(), reason: text.optional() };
 const stagedFile = saving => z.strictObject({ path: text, staged_path: text,
-  [saving ? 'expected_size' : 'size']: z.int().min(0).max(134217728), [saving ? 'expected_sha256' : 'sha256']: sha });
+  [saving ? 'expected_size' : 'size']: z.int().min(0).max(134217728), [saving ? 'expected_sha256' : 'sha256']: sha,
+  ...(!saving ? { sample: z.boolean().optional() } : {}) });
 export const extraDefinitions = [
   ['usage-export', 'knowledge_usage_export', { knowledge_base_id: z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/), knowledge_base_name: z.string().min(1).max(256).optional(), environment: z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$/).optional() }, 'Export complete daily usage counters from this execution endpoint. Requires CLI 0.26.22+. Does not export query, answer or card text, or configure a collector.'],
   ['usage-upload', 'knowledge_usage_upload', {}, 'When a user requests a manual report, upload pending usage counters to the collector already configured for this execution account. Requires CLI 0.26.22+. The OS daily task uses the same CLI; this tool does not install a task or change collector settings.'],

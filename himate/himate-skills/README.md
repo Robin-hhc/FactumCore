@@ -6,6 +6,8 @@
 
 已有 Knowledge MCP 工具时，Agent 沿用工具绑定的知识根。没有 Knowledge MCP 时，沿已确认的知识根、账户和执行端，通过本机终端或已授权的 SSH 工具、`ssh` 命令调用 CLI；远端命令和路径均在同一执行端核对。只在明确缺少 CLI、启动入口或运行依赖时加载 [`hs-knowledge-setup`](skills/hs-knowledge-setup/README.md)，就绪后继续原任务。Setup 准备该执行端的 CLI 和依赖，不以配置 MCP 为前提，也不自动修改各 harness 的 MCP 配置。
 
+直接使用 CLI 时，在实际执行账户运行 `knowledge bind "<知识根绝对路径>"` 设置这份 Knowledge CLI 的默认库，用 `knowledge bind --show --json` 查询当前绑定。默认库与任务匹配时，普通检索、读卡等命令可省略 `--knowledge-root`。单次指定别的库，以及固定工作流、来源身份或写入范围时，显式传入已核实的知识根。只有收到绑定或更换默认库的明确指令才改绑定。Windows 通过 Samba 访问 Linux 库时，绑定、诊断和业务命令在 SSH 对端的 Linux 账户执行。
+
 已采用 Knowledge MCP 的任务遇到工具缺失、权限拒绝、连接失败或 `blocked` 时，按该诊断处理，不自动改走终端或另一执行端绕过限制。独立使用 Skill 与宿主内受控 Workflow 的工具授权范围分别沿用所在环境的约束。
 
 ## 安装能力包

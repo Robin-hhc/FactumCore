@@ -7,7 +7,7 @@ import { createKnowledgeServer } from '../src/server.js';
 const { version } = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8'));
 const argv = process.argv.slice(2);
 if (argv.length === 1 && argv[0] === '--version') console.log(`knowledge-mcp ${version}`);
-else if (argv.length === 1 && ['--help', '-h'].includes(argv[0])) console.log('knowledge-mcp --knowledge-root NATIVE_ABSOLUTE_PATH [--config TRUSTED_JSON]\n\nWithout --config, KNOWLEDGE_MCP_CONFIG_JSON may supply the same trusted JSON.\nIndependent knowledge/1 MCP server over stdio. Install @himate/knowledge-cli separately.');
+else if (argv.length === 1 && ['--help', '-h'].includes(argv[0])) console.log('knowledge-mcp [--knowledge-root NATIVE_ABSOLUTE_PATH] [--config TRUSTED_JSON]\n\nWithout --knowledge-root, use the verified CLI default configured with knowledge bind.\nWithout --config, KNOWLEDGE_MCP_CONFIG_JSON may supply the same trusted JSON.\nIndependent knowledge/1 MCP server over stdio. Install @himate/knowledge-cli separately.');
 else {
   try {
     const config = await loadConfiguration(argv);
@@ -35,5 +35,5 @@ else {
     })();
     process.stdin.on('end', shutdown);
     for (const signal of ['SIGINT', 'SIGTERM']) process.once(signal, () => { shutdown().catch(error => { console.error(error.message); process.exitCode = 1; }); });
-  } catch (error) { console.error(`knowledge-mcp: ${error.message}`); process.exitCode = 1; }
+  } catch (error) { console.error(`knowledge-mcp: ${error.code ? `${error.code}: ` : ''}${error.message}`); process.exitCode = 1; }
 }

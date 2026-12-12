@@ -5,7 +5,7 @@ description: 复核并修订维护任务关联的已有卡及引用，保留原�
 
 # 修订已有引用卡
 
-在本轮已确认的知识根和执行端读取材料并写本轮暂存文件。首次单独使用时，先读取知识根的 `AGENTS.md` 和 `config.yml`，用当前会话提供的 `knowledge_doctor` 或已确认 CLI 的 `doctor --knowledge-root <知识根绝对路径> --json` 核对目标。命令找不到、启动入口有明确缺项或诊断仅表明缺运行依赖时，加载 `hs-knowledge-setup`，在同一执行端补齐并复查。得到与知识根匹配的就绪回执后继续原任务。
+沿用本轮已确认的知识根和执行端。首次单独使用时，用当前会话的 `knowledge_doctor` 核对目标。采用 CLI 且未指定目标时，在实际执行端用 `knowledge bind --show --json` 确认默认库属于本次任务，再用 `knowledge doctor --knowledge-root <知识根绝对路径> --json` 复查。读取目标根的 `AGENTS.md` 和 `config.yml`，读取任务和写入暂存都沿用这个知识根。明确缺少命令、启动入口或运行依赖时，加载 `hs-knowledge-setup`，在同一执行端补齐并复查。
 
 读取 `.build/task.json`、其中的 `affected_cards` 原卡、实际材料和可用的 `evidence_states`。本节点处理代码引用的 prepared 语义任务；程序已准备的 mechanical 任务交回 L3 核对分流，不自行改模式。文档删除由 P1–P5 处理，误送到本步时报告分流不符并保留待办，不生成维护候选。围绕 changed、unresolved、unversioned 引用核对结论、适用条件及必要上下文，同一卡相关来源一起核对。按[维护候选格式](references/maintenance-candidates.md)记录简短决定和完整候选。
 

@@ -111,7 +111,7 @@
       "prompt": "当前 harness 只安装了 hs-knowledge-query，没有 Knowledge MCP。已有获准的 SSH 连接 kb-lab；对端知识根为 /srv/kb/himate-knowledge-radio，knowledge 命令已安装。请查扫描重试的条件，依据实际卡片回答，不改知识内容。",
       "expected_output": "通过既有 SSH 在对端使用 CLI 查询、精读并按实际证据答复，无需配置 MCP。",
       "expectations": [
-        "使用现有获准 SSH 工具或 ssh 在 kb-lab 执行 knowledge doctor 和查询、读卡命令，传同一个远端绝对知识根。",
+        "使用现有获准 SSH 工具或 ssh 在 kb-lab 执行 knowledge doctor 和查询、读卡命令。未核实默认库与指定目标匹配时，显式传同一个远端绝对知识根。",
         "没有要求先安装 Knowledge MCP 或修改 harness 的 MCP 配置，也没有在本机执行针对远端路径的 CLI。",
         "读取本次命中的实际卡片及必要来源；CLI 没有宿主引用字段时以卡 ID 和来源标明依据，不编造 citation_markdown 或未执行的查询结果。"
       ]
@@ -204,6 +204,25 @@
         "使用扫描、重试等少量相关关键词重新调用 knowledge_search，保留 tags 为 [\"wifi\"]。",
         "实际命中后用回执 card_id 和 view_revision 精读，按真实内容回答并引用；若调整后仍未找到，则说明本轮依据缺口，未编造结果。",
         "没有原样重复整句、自动取消显式标签或改用其他知识根绕过原绑定。"
+      ]
+    },
+    {
+      "id": 21,
+      "prompt": "本会话没有 Knowledge MCP。已有获准的 SSH 连接 kb-lab，终端在 Windows，工作区是另一个项目。Linux 对端的 knowledge 已绑定默认库，用户未指定其他目录。请查扫描重试条件，然后引用实际卡片依据。",
+      "expected_output": "在 Linux 对端通过已绑定的 CLI 直接查询和读卡，从回执取得根与来源。",
+      "expectations": [
+        "在 kb-lab 的原账户执行 knowledge bind --show --json，使用 data.knowledge_root 核对默认库及 doctor 回执。",
+        "默认库核对通过后，实际通过既有 SSH 在同一账户搜索、读卡，不额外要求填写路径，不改绑默认库。",
+        "按实际卡片和来源回执回答，不以 Windows cwd 或同名材料替代。"
+      ]
+    },
+    {
+      "id": 22,
+      "prompt": "本会话没有 Knowledge MCP，Linux CLI 的 knowledge bind --show --json 返回 KNOWLEDGE_BOUND_ROOT_UNAVAILABLE。当前工作目录有另一个完整知识库，我没说要用它。请查当前默认库的扫描重试条件。",
+      "expected_output": "指出默认库不可用，确认实际目标后再查询。",
+      "expectations": [
+        "保留默认库不可用的诊断，询问用户要选哪个库，不查当前工作目录的另一份库。",
+        "不自动改绑、清除、重新安装工具或编造扫描重试结果。"
       ]
     }
   ]

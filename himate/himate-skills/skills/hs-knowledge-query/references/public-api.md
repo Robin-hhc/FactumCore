@@ -23,7 +23,7 @@
 
 `knowledge_search` / `knowledge_read` 查询宿主绑定的发布视图。搜索返回 `view_revision`，精读时将它和 `card_id` 一起传回；它们不提供 `include_deprecated`，不能把普通 CLI 的退役卡选项附加到 MCP 请求中。参数限制以当前工具 Schema 为准，宿主可比 CLI 更严格。链接和 `citation_markdown` 是宿主提供的引用字段，普通 CLI 没有它们时用卡 ID 和来源标明依据。
 
-没有 Knowledge MCP 时，直接使用已确认执行端的 CLI。若需与上述发布视图相同的版本化过程，用 `knowledge library search --input SEARCH.json --knowledge-root "<知识根绝对路径>" --json`，例如请求 `{"query":"关键词","tags":["标签"]}`；再用 `knowledge library read --input READ.json --knowledge-root "<同一知识根绝对路径>" --json`，请求为 `{"card_id":"实际卡ID","view_revision":"本次搜索返回的版本"}`。`library search` 同样不提供 `include_deprecated`。只有用户要查整卡退役资料时，才选用支持该选项的普通 CLI `search`。
+没有 Knowledge MCP 时，直接使用已确认执行端的 CLI。先用 `knowledge bind --show --json` 核对这份 Knowledge CLI 的默认库。默认库与本次目标一致时，普通查询和读卡可省略 `--knowledge-root`。选择其他库时显式传入同一已确认的知识根。固定一次发布视图时，用 `knowledge library search --input SEARCH.json --knowledge-root "<知识根绝对路径>" --json`，例如请求 `{"query":"关键词","tags":["标签"]}`；再用 `knowledge library read --input READ.json --knowledge-root "<同一知识根绝对路径>" --json`，请求为 `{"card_id":"实际卡ID","view_revision":"本次搜索返回的版本"}`。`library search` 同样不提供 `include_deprecated`。只有用户要查整卡退役资料时，才选用支持该选项的普通 CLI `search`。
 
 在远端运行时，用现有获准的 SSH 工具或 `ssh` 在已确认主机执行这些 CLI 命令，使用远端知识根和入口；不要求为当前 harness 安装 Knowledge MCP。已经选择 MCP 的调用被拒、失败或 `blocked` 时，先按该诊断处理，不把 CLI 当成绕过绑定或权限限制的退路。
 

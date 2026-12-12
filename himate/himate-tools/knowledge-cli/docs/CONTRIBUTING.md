@@ -2,7 +2,7 @@
 
 开发前从[工具入口](../AGENTS.md)和[开发文档](README.md)定位规则，结合领域知识仓中的设计、当前源码及适用测试确定修改范围。
 
-工具根的 `runtime/` 提供 CLI、业务执行和共用规则。独立的 `himate-skills/` 维护 `skills/`、`workflows/`、能力安装脚本及对应测试。Skill 提供节点操作、参考和写作模板，Workflow 维护节点顺序、角色、交接与出口。知识数据由命令的 `--knowledge-root` 指定。开发测试在 `evals/`，npm 安装与运行环境测试在 `evals/deploy/`，npm 实现和离线模型在 `distribution/`。
+工具根的 `runtime/` 提供 CLI、业务执行和共用规则。独立的 `himate-skills/` 维护 `skills/`、`workflows/`、能力安装脚本及对应测试。Skill 提供节点操作、参考和写作模板，Workflow 维护节点顺序、角色、交接与出口。独立 CLI 业务命令依次使用显式 `--knowledge-root`、本次安装记住的默认库和原有目录识别。工作流和已启动的 MCP 会话固定使用实际执行端的绝对知识根。默认绑定保存在安装状态目录 `state/binding.json`，升级保留。开发测试在 `evals/`，npm 安装与运行环境测试在 `evals/deploy/`，npm 实现和离线模型在 `distribution/`。
 
 业务 Skill 保留可独立指导本机或 SSH CLI 的任务方法、内容判断和模板，MCP 是可选的宿主工具适配；Setup 只准备实际执行端的 CLI 与依赖，不要求为所有 harness 注册 MCP。修改接口时同时核对 CLI-only 和 MCP 两种用法：参数、路径基准和返回值语义与运行实现一致，宿主额外缩限和工具授权由适配层明确保留。已采用 MCP 的受控任务按原工具诊断恢复，不以 CLI 入口绕过拒绝或 `blocked`。
 

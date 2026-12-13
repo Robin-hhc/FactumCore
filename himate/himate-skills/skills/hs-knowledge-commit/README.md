@@ -4,7 +4,7 @@
 
 将已确认的独立领域知识仓全仓提交，并按用户要求通过 `git mm upload . -y` 上传 CodeHub CR。Skill 负责摘要、DTS 交互和领域 Team 模板；固定 Git 执行、校验和本地记录由知识 CLI 负责，MCP 复用同一执行能力。
 
-沿用本轮已确认的知识根与执行端，没有目标时才询问。`knowledge repo status` 读取实际分支、全仓变更、`origin/master..HEAD` 未合入提交数、最新提交正文和 Change-Id，以及历史 DTS。
+沿用本轮已确认的知识根与执行端。使用 CLI 且未指定目标时，通过 `knowledge bind --show --json` 核对默认库。确认后在检查和提交命令中使用同一个根。`knowledge repo status` 读取实际分支、全仓变更、`origin/master..HEAD` 未合入提交数、最新提交正文和 Change-Id，以及历史 DTS。
 
 无未合入提交时，新建提交的正文为：
 

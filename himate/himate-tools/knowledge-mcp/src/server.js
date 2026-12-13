@@ -223,10 +223,13 @@ export function createKnowledgeServer(config, runner, packageVersion, { timeouts
         const environmentOperation = ['environment-check', 'environment-install'].includes(operation);
         const health = environmentOperation ? null : await cache.health(signal, operation === 'doctor');
         if (environmentOperation) {
-          const words = operation === 'environment-check' ? ['doctor', '--environment-only'] : ['setup', '--dependencies-only'];
+          const check = ['doctor', '--environment-only'];
+          // Startup already verified the managed npm launcher; the shell shim is optional.
+          if (config.managedCliVerified) check.push('--dependencies-only');
+          const words = operation === 'environment-check' ? check : ['setup', '--dependencies-only'];
           if (args.capability) words.push('--capability', args.capability);
           if (operation === 'environment-install') {
-            const preflight = await runner.run(['doctor', '--environment-only'], undefined, signal, timeouts.read_ms);
+            const preflight = await runner.run(check, undefined, signal, timeouts.read_ms);
             if (!preflight.data.toolkit_version) result = preflight;
             else if (!supportsCliVersion(preflight.data.toolkit_version)) result = failure('KNOWLEDGE_CLI_INCOMPATIBLE', `Environment setup requires CLI ${CLI_RANGE}.`, 'blocked');
           }

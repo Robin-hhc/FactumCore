@@ -3,12 +3,13 @@
 `@himate/knowledge-mcp` is an independent stdio adapter for the HiMate Knowledge CLI. It uses the official MCP SDK and exposes the `knowledge/1` business contract. Install the CLI separately; installing this package does not install, replace or upgrade the shared CLI runtime.
 
 ```sh
-npm install --global @himate/knowledge-cli@0.26.27 @himate/knowledge-mcp@0.4.4 --registry <internal-registry> --allow-scripts=@himate/knowledge-cli,@himate/knowledge-mcp
+npm install --global @himate/knowledge-cli@0.26.31 @himate/knowledge-mcp@0.4.8 --registry <internal-registry> --allow-scripts=@himate/knowledge-cli,@himate/knowledge-mcp
 knowledge-mcp --version
-knowledge-mcp --knowledge-root /absolute/native/knowledge-root
+knowledge bind /absolute/native/knowledge-root
+knowledge-mcp
 ```
 
-Requires Node.js 20 or newer and a compatible CLI (`>=0.26.21 <0.27.0`). CLI dependencies and workspace configuration must pass `knowledge doctor --knowledge-root <root> --json`. Missing CLI installations remain discoverable through `knowledge_system_info`, which returns an explicit blocked result.
+Requires Node.js 20 or newer and a compatible CLI (`>=0.26.21 <0.27.0`). CLI dependencies and workspace configuration must pass `knowledge doctor --json` for the bound library. Launching without `--knowledge-root` requires a CLI with `knowledge bind` (0.26.31 or newer) and a verified npm installation or explicit trusted CLI configuration. A launch with an explicit `--knowledge-root` retains compatibility with older supported CLI versions and can use `knowledge_system_info` to diagnose a missing CLI.
 
 Version 0.4.1 adds manual `knowledge_usage_export`, `knowledge_usage_upload` and `knowledge_usage_upload_status` tools. These require CLI 0.26.22 or newer; ordinary reading remains compatible with 0.26.21. Upload uses the execution account's existing collector configuration, never a caller-supplied URL or token. Configure and register daily reporting with the CLI on the actual execution endpoint; the MCP does not own a daily timer or install the collector. `knowledge_system_info.capabilities.usage_reporting` reports whether an allowed reporting operation is supported by the current CLI.
 
@@ -21,6 +22,15 @@ Version 0.4.4 recommends CLI 0.26.27. Internal CLI releases may carry an embedde
 A managed host can explicitly allow `prepare-update` under `profile: "host"` to expose `knowledge_prepare_update`. It accepts no installation parameters, blocks new business calls, waits for already admitted calls, drains every retained usage batch and confirms durable incomplete-coverage acknowledgments. An `ok` / `prepared` result has `data.update_ready: true` and `pending_events: 0`; incomplete coverage stays incomplete. After success the instance permits diagnosis and repeated preparation, but business calls require a replacement connection. A failed preparation retains pending events, permits normal work again and can be retried. The tool is absent from model and default host scopes. It never downloads or installs a package. Older releases lack this preparation contract and must not be assumed safe to replace while active.
 
 Any MCP harness can launch the server using its usual `command`/`args` configuration:
+
+```json
+{
+  "command": "knowledge-mcp",
+  "args": []
+}
+```
+
+With no root argument, the adapter reads `knowledge bind --show --json` on the execution endpoint when it starts. It holds that native path for the connection. Rebinding the CLI changes new connections. Reconnect an existing client to switch libraries. Hosts can select a particular library for a connection with an explicit argument:
 
 ```json
 {
@@ -44,7 +54,7 @@ The optional trusted JSON fixes the CLI argv, execution identity and exposed ope
 }
 ```
 
-By default the server resolves the installed `knowledge` command from PATH. Windows npm and HiMate dispatch shims are resolved into explicit executable argv without a shell. CLI entries inside the knowledge root are rejected. The root, CLI and operation scope cannot be changed by a tool request. `knowledge_system_info` remains available in every scope for diagnosis.
+Without explicit CLI argv, the server uses the execution account's verified npm installation in `~/.himate/knowledge/.install.json`. It invokes the absolute npm launcher with the Node.js executable already running the MCP, so `knowledge` need not be on a non-interactive SSH session's PATH. For a launch with an explicit knowledge root, PATH discovery remains available when no managed installation marker exists, including Windows npm and HiMate command shims. With a known root, a malformed or mismatched managed installation is reported by `knowledge_system_info`. CLI entries inside the knowledge root are rejected. Tool requests cannot change the root, CLI or operation scope.
 
 Cancellation stops the owned CLI process tree and returns `KNOWLEDGE_CANCELLED`; a stage timeout returns `KNOWLEDGE_CLI_TIMEOUT`. Stdin closure or SIGINT/SIGTERM stops new business admission and interrupts owned business CLI work, then uses the remaining reported `shutdown_ms` budget (10 seconds) to drain usage before closing the runner. Unconfirmed usage or process-tree stops are diagnosed on stderr and exit with failure. An OS stop failure returns `KNOWLEDGE_STOP_UNCONFIRMED` and blocks subsequent calls on that instance. Verify remaining processes before replacing it. A closed stdio transport alone does not prove remote descendants stopped. A client that force-kills earlier than the shutdown budget can still prevent a graceful drain; managed updates must first receive `knowledge_prepare_update` readiness, then close the instance. A legal JSON success emitted before an abnormal CLI exit cannot turn the exit into a successful tool result.
 
@@ -90,7 +100,7 @@ If the queue overflows, `dropped_events` records the loss and this instance rema
 
 A trusted host may submit CLI-compatible `cache_read` and `citation` events through `knowledge_usage_sync`, with `days`, `limit` and `include_card_counts`. With CLI 0.26.22+, a host can also send `incomplete: true` to persist a known collection gap, even with no events; it must require `acknowledged_incomplete: true` before treating that gap as confirmed. The flag is monotonic: false is omitted, never clears an existing gap, and legacy event-only synchronization still works with 0.26.21. Models cannot supply the flag. A host must retain unacknowledged events and retry the same event payload. Emit citations only for completed answers; tool responses and prefetch do not establish completed-answer citations. The CLI provides the persistent ledger and deduplication.
 
-`knowledge_environment_check` calls public `doctor --environment-only`, optionally with `capability: "documents"` or `"libreoffice"`. It preserves the actual readiness stage and dependency details. `knowledge_environment_install` additionally requires `profile: "host"` and explicit inclusion of `environment-install` in `allowed_operations`; it calls public `setup --dependencies-only`. It prepares the chosen Python dependencies without installing the CLI package or registering a new command. Check the MCP/Node package installation and Python document capabilities separately. Missing CLI packages require the operator's ordinary package installation and reconnection. Installation has the advertised bounded environment timeout and supports normal request cancellation.
+`knowledge_environment_check` calls public `doctor --environment-only`, optionally with `capability: "documents"` or `"libreoffice"`. It preserves the actual readiness stage and dependency details. If the MCP verified a managed npm launcher at startup, both the check and installation preflight add `--dependencies-only` because a shell shim is optional. `knowledge_environment_install` additionally requires `profile: "host"` and explicit inclusion of `environment-install` in `allowed_operations`; it calls public `setup --dependencies-only`. It prepares the chosen Python dependencies without installing the CLI package or registering a new command. Check the MCP/Node package installation and Python document capabilities separately. Missing CLI packages require the operator's ordinary package installation and reconnection. Installation has the advertised bounded environment timeout and supports normal request cancellation.
 
 Discovery retains `timeouts.read_ms` (30 seconds), `refresh_ms` (120 seconds), `environment_ms` (900 seconds) and `shutdown_ms` (10 seconds). Its `operations_ms` contains only exposed operations and describes the main single CLI stage: source resolve/extract, repository commit, ingestion scan, maintenance prepare and patrol sync use 630 seconds; other original extra commands use 120 seconds. Health checks, compatibility path lookup, usage synchronization and shutdown are separate stages. These values are not an overall RPC deadline.
 

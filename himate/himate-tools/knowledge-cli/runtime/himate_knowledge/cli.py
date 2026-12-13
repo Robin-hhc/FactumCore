@@ -12,6 +12,7 @@ import sys
 import unicodedata
 
 from .protocol import FRAMEWORK_LOCK, NodeError as CommandError, domain, envelope, relative_to_existing_root
+from .binding import read_binding, save_binding
 
 
 HELP_FLAGS = {"-h", "--help", "-help"}
@@ -28,7 +29,7 @@ RAW_ACTIONS = {
 }
 INGEST_ALIASES = {"review": "check", "apply": "commit", "status": "status"}
 COMMAND_GROUPS = (
-    ("Set up the execution environment", ("doctor", "setup", "install-command")),
+    ("Set up the execution environment", ("doctor", "setup", "install-command", "bind")),
     ("Find and read knowledge", ("search", "read", "library", "usage")),
     ("Manage raw materials and evidence", ("raw", "source")),
     ("Publish knowledge", ("ingest", "repo")),
@@ -36,6 +37,8 @@ COMMAND_GROUPS = (
     ("Compatibility commands", ("query", "panel", "review", "lint", "apply", "status")),
 )
 COMMAND_HELP = {
+    "bind": ("[DIRECTORY | --show | --clear]", "Set, show or clear this installation's default knowledge library.\n\n"
+             "Run on the execution machine. An explicit --knowledge-root still overrides the default on business commands."),
     "repo": ("{status,commit}", "Inspect or commit the independent knowledge Git repository.\n\n"
              "  status  Read the branch, pending commits, latest message and local DTS record.\n"
              "  commit  Stage all changes, create or amend a commit, and optionally upload.\n"
@@ -130,6 +133,9 @@ def parser(version):
     result.add_argument("--capability", choices=("documents", "libreoffice"),
                         help="check or prepare optional document conversion dependencies")
     result.add_argument("--add-path", action="store_true")
+    binding = result.add_mutually_exclusive_group()
+    binding.add_argument("--show", action="store_true", help="show the saved knowledge binding")
+    binding.add_argument("--clear", action="store_true", help="clear the saved knowledge binding")
     result.add_argument("--include-deprecated", action="store_true", default=None)
     result.add_argument("--full", action="store_true", default=None, help="rebuild the index from scratch with reindex")
     result.add_argument("--usage-origin", choices=("tool", "background"), default="tool", help=argparse.SUPPRESS)
@@ -238,6 +244,54 @@ def _knowledge_root(reference, tool_root, *, diagnostic=False):
         return knowledge_root
     raise CommandError("KNOWLEDGE_ROOT_UNAVAILABLE", "Select a knowledge data directory with --knowledge-root",
                        reference or "")
+
+
+def _binding_root(reference, tool_root):
+    if os.name == "nt":
+        import ctypes
+        drive = Path(os.path.abspath(reference)).anchor
+        if drive.startswith("\\\\") or ctypes.windll.kernel32.GetDriveTypeW(ctypes.c_wchar_p(drive)) == 4:
+            raise CommandError("KNOWLEDGE_BIND_REMOTE_REQUIRED", "Run knowledge bind on the Linux execution host through SSH.", reference)
+    root = _knowledge_root(reference, tool_root)
+    configuration = root / "config.yml"
+    directories = (root / "docs-raw", root / "knowledge")
+    if _linked(configuration) or not configuration.is_file() or any(_linked(item) or not item.is_dir() for item in directories):
+        raise CommandError("KNOWLEDGE_ROOT_INVALID", "Choose a knowledge root containing config.yml, docs-raw and knowledge.",
+                           root)
+    return root
+
+
+def _bound_root(tool_root):
+    reference = read_binding(tool_root)
+    if reference is None:
+        return None
+    try:
+        return _binding_root(reference, tool_root)
+    except (OSError, CommandError) as error:
+        failure = CommandError("KNOWLEDGE_BOUND_ROOT_UNAVAILABLE",
+                               "The default knowledge library is unavailable. Run knowledge bind again.", reference)
+        failure.data = {"knowledge_root": reference}
+        raise failure from error
+
+
+def _bind(args, tool_root):
+    if any(value is not None for value in (
+            args.action, args.input, args.output, args.knowledge_root, args.rules_digest,
+            args.source, args.path, args.receipt, args.bin_dir, args.purpose, args.top_k,
+            args.include_deprecated, args.full)) or args.add_path:
+        raise CommandError("INVALID_ARGUMENT", "Use knowledge bind DIRECTORY, knowledge bind --show, or knowledge bind --clear.")
+    if ((args.show or args.clear) and args.arguments) or len(args.arguments) > 1:
+        raise CommandError("INVALID_ARGUMENT", "Choose one binding action.")
+    if args.clear:
+        root = None
+        save_binding(tool_root, root)
+    elif args.arguments:
+        root = _binding_root(args.arguments[0], tool_root)
+        save_binding(tool_root, root)
+    else:
+        root = _bound_root(tool_root)
+    return envelope("ok", "bound" if root is not None else "unbound",
+                    data={"knowledge_root": str(root) if root is not None else None})
 
 
 def _output_path(root, tool_root, reference, command):
@@ -434,6 +488,11 @@ def main(argv=None, *, tool_root, manifest):
             raise CommandError("INVALID_ARGUMENT", "--dependencies-only is for setup or doctor --environment-only")
         if args.dependencies_only and args.bin_dir is not None:
             raise CommandError("INVALID_ARGUMENT", "--dependencies-only cannot be combined with --bin-dir")
+        if args.command == "bind":
+            emit(_bind(args, tool_root), args.json, failed=False)
+            return 0
+        if args.show or args.clear:
+            raise CommandError("INVALID_ARGUMENT", "--show and --clear are for knowledge bind")
         if args.environment_only or args.command == "setup":
             if args.arguments or args.add_path or any(option is not None for option in (
                     args.action, args.output, args.rules_digest,
@@ -458,7 +517,10 @@ def main(argv=None, *, tool_root, manifest):
         if rootless_usage and args.knowledge_root is not None:
             raise CommandError("INVALID_ARGUMENT", "This account-level usage action accepts no knowledge root")
         if not rootless_usage and (args.command != "install-command" or args.knowledge_root is not None):
-            root = _knowledge_root(args.knowledge_root, tool_root, diagnostic=args.command == "doctor")
+            if args.knowledge_root is None:
+                root = _bound_root(tool_root)
+            if root is None:
+                root = _knowledge_root(args.knowledge_root, tool_root, diagnostic=args.command == "doctor")
         output = _output_path(root, tool_root, args.output, args.command) if args.output else None
         if args.command == "doctor":
             if args.arguments or args.action:

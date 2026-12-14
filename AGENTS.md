@@ -22,12 +22,15 @@
 
 全流程稳定性与入库质量验收统一从[验收目录](docs/ACCEPTANCE.md)选择；用 `python dev/acceptance.py list` 查看用例。质量轮次先冻结输入和独立判据，再执行真实工作流，分别报告流程完成与内容质量，不把历史种子、End 或机器检查通过当成本轮质量通过。
 
+收到周版发布前验收请求时按 [Beta 周版验收](docs/WEEKLY_BETA.md) 手动执行。取 OpenFlow 和 FactumCore 两仓最新 main，只叠加本轮指定的 PR。旧版本取实际发布清单。Linux 本地和 Windows 经 Samba、SSH 各跑冷装与升级，代码和知识根都放在 Linux。每组都要验收真实样本与万卡基础性能，汇总四组证据后再报告结论。
+
 ## 分支约定
 
 WiFi 知识根位于 `himate/himate-knowledge-wifi-mp/`。
 
 - `main` 存放开发代码、测试和迁移模板。可复用的测试用例、合成夹具和冻结 seed 属于开发资产，放在 `dev/` 等测试目录，随代码同步到 `test`。领域知识根的 `docs-raw/`、`knowledge/` 保留目录骨架、配套说明和示例配置，来源登记为空。
 - `test` 同步 `main` 的开发版本，用于本地及 OpenFlow 验收。源文档和随文附件按目录分类放入 `docs-raw/` 并提交到 `test`。入库复核后，将 `knowledge/` 中的卡片与 `governance/sources.lock.yaml` 一起提交。配套源码样本保存在根目录的 `main/`，对应配置随样本保存。
+- 只长期维护 `main` 和 `test`。测试数据单向保留在 `test`，周版按冻结提交导出数据副本，禁止把测试资料反向合并到 `main`。万卡历史数据保留在标签 `perf-10k-v1`，两版[性能夹具](dev/performance/README.md)按需生成。功能分支在 PR 合入后核对最新提交已进入 `main`，确认没有后续工作再清理。
 - Git 提交和推送按本轮授权范围执行。按文件暂存，保留其他任务的本地修改。
 
 ## 开发与验收流程

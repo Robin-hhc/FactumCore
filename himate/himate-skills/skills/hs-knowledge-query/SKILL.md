@@ -9,11 +9,11 @@ description: 用于知识库里的项目术语、模块、能力、实际实现�
 
 沿用本轮已确认的知识根和执行端。当前会话提供本步骤所需的 Knowledge MCP 工具时，调用该工具并沿用已确认的绑定。采用 MCP 时，缺少工具则报告工具名，调用被拒、失败或返回 `blocked` 时按实际诊断处理，不改用 CLI 绕过原绑定或授权。
 
-没有 Knowledge MCP 时，直接使用 CLI。远端通过现有且获准的 SSH 工具或 `ssh` 在已确认的主机和账户执行，Windows 映射盘上的项目也由对应的 Linux 对端执行。执行端或入口仍不明确时，一次说明仍缺的信息。
+没有 Knowledge MCP 时，直接使用 CLI。远端通过现有且获准的 SSH 工具或 `ssh` 在已确认的主机和账户执行，Windows 映射盘上的项目也由对应的 Linux 对端执行。使用用户指定的知识根或当前工作区内唯一可核实的知识根。目标、执行端或入口仍不明确时，先询问用户。
 
 沿用已确认的执行端直接查询和读卡。自检或只读调用明确返回 `KNOWLEDGE_CLI_NOT_FOUND`、`KNOWLEDGE_REMOTE_CLI_NOT_FOUND`，或确认缺少启动入口、基础依赖时，用 `hs-knowledge-setup` 修复同一知识根的实际执行端。复查通过后继续使用原来的调用方式。环境仍阻塞时报告安装器回执。正式检索和读卡以知识工具的结果为准。绑定不明、权限、连接以及业务诊断按实际错误处理。
 
-使用 CLI 时，回到该执行端已确认的 `knowledge` 入口，用 `knowledge bind --show --json` 核对这份 Knowledge CLI 的默认库。用户指定的知识根优先。没有指定也没有绑定时，可采用当前工作区内唯一可核实的知识根，仍有歧义则询问。已绑定的目录失效时，先确认要用的目录。首次单独使用 CLI 时，读取实际知识根的 `AGENTS.md` 和 `config.yml`，用 `knowledge doctor --json` 核对目标和版本。仅在默认库已确认与本次目标一致时省略路径，否则为 doctor、查询、读卡及回源都加同一个显式 `--knowledge-root`。仅在用户要求绑定或更换默认库时运行 `knowledge bind <目录>`。
+使用 CLI 时，首次单独使用前读取目标知识根的 `AGENTS.md` 和 `config.yml`，用 `knowledge doctor --knowledge-root "<知识根绝对路径>" --json` 核对目标和版本。搜索、读卡和回源时，每步都显式传入同一个已核实的 `--knowledge-root`。
 
 ## 检索
 
@@ -22,8 +22,8 @@ description: 用于知识库里的项目术语、模块、能力、实际实现�
 当前会话提供 `knowledge_search` 和 `knowledge_read` 时，用 `knowledge_search` 查询，传入 `query` 和所需的 `tags`。选出相关卡后调用 `knowledge_read`，传入 `card_id` 和搜索返回的 `view_revision`。采用 CLI 时用已核实的命令入口执行。若 Setup 回执给出了 `knowledge.argv`，用它替换示例里的 `knowledge`。
 
 ```sh
-knowledge search "关键词" --json
-knowledge read CARD_ID --json
+knowledge search "关键词" --knowledge-root "<知识根绝对路径>" --json
+knowledge read CARD_ID --knowledge-root "<知识根绝对路径>" --json
 ```
 
 搜索返回完整卡的相关候选，不认证当前适用或已实现。CLI 需要标签时用 `--input`；普通 CLI `search` 的 `--include-deprecated` 可额外检索整卡退役资料，MCP 的发布视图搜索不支持此选项。CLI 需要按同一发布版本搜索、精读时，用 `library search/read`；请求和结果字段见[公开 API](references/public-api.md)。

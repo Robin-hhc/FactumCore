@@ -1,0 +1,467 @@
+'use strict';
+
+// node dev/beta/browser.cjs cold|update|rebind|verify CONFIG.json NEW_EVIDENCE_DIR
+// The runner owns the isolated host, test registry and test data. All mutations
+// below are browser clicks. There is no API shortcut to install or bind.
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const { setTimeout: delay } = require('node:timers/promises');
+const { allInvocations, allMessages } = require('../acceptance/openflow.cjs');
+
+const binding = '/api/knowledge/binding';
+const environment = '/api/knowledge/environment';
+const updates = environment + '/updates';
+const hub = '.skill-hub-detail-pane:visible';
+const hubRow = '.skill-hub-row:is([data-mcp-server-id="knowledge-mcp"],[data-mcp-server-id="openflow-knowledge"]) .skill-hub-row-select';
+const stages = ['cold', 'update', 'rebind', 'verify'];
+
+function configuration(stage, config) {
+  assert.ok(stages.includes(stage), 'Expected cold, update, rebind or verify');
+  const url = new URL(config.baseUrl);
+  assert.ok(['http:', 'https:'].includes(url.protocol) && ['127.0.0.1', 'localhost', '[::1]'].includes(url.hostname)
+    && url.href === url.origin + '/' && url.port, 'Use the isolated loopback host or loopback proxy with an explicit port');
+  assert.ok(['linux', 'windows-ssh'].includes(config.deployment), 'Unknown deployment');
+  const ssh = config.deployment === 'windows-ssh';
+  assert.ok(config.hubBinding === undefined || typeof config.hubBinding === 'boolean', 'hubBinding must be a boolean');
+  const pair = (cli, mcp) => {
+    for (const version of [cli, mcp]) assert.match(version, /^\d+\.\d+\.\d+$/u, 'Expected paired npm versions');
+    return [cli, mcp];
+  };
+  function target(input, remote, canonical) {
+    const api = ssh ? path.win32 : path.posix;
+    assert.ok(typeof input === 'string' && api.isAbsolute(input) && !/[\0\r\n]/u.test(input), 'Expected absolute library path');
+    if (ssh) assert.match(input, /^(?:[a-z]:[\\/]|[\\/]{2}[^\\/]+[\\/][^\\/]+)/iu, 'Expected mapped or UNC path');
+    const execution = ssh ? remote : input;
+    assert.ok(typeof execution === 'string' && execution.startsWith('/') && !/[\0\r\n]/u.test(execution),
+      'Expected absolute Linux root (remoteRoot and otherRemoteRoot for windows-ssh)');
+    if (canonical) assert.ok(ssh && api.isAbsolute(canonical), 'Invalid canonical Windows root');
+    return { input, canonical, execution: normalized(execution), mode: ssh ? 'ssh_mcp' : 'local' };
+  }
+  const a = target(config.root, config.remoteRoot, config.canonicalRoot);
+  const b = stage === 'rebind' && target(config.otherRoot, config.otherRemoteRoot, config.otherCanonicalRoot);
+  if (b) {
+    assert.notEqual(a.execution, b.execution, 'Rebind requires two different Linux roots');
+    assert.notEqual(normalized(a.input, ssh), normalized(b.input, ssh), 'Rebind requires two different host paths');
+  }
+  const timeoutMs = config.timeoutMs ?? 1200000;
+  assert.ok(Number.isSafeInteger(timeoutMs) && timeoutMs > 0 && timeoutMs <= 2147483647, 'Invalid timeoutMs');
+  assert.ok(path.isAbsolute(config.playwright), 'playwright must be an absolute local module path');
+  if (config.executablePath) assert.ok(path.isAbsolute(config.executablePath), 'Expected absolute Chromium executable path');
+  return { stage, baseUrl: url.origin, a, b, hubBinding: config.hubBinding !== false,
+    deployment: config.deployment, pair: pair(config.cliVersion, config.mcpVersion),
+    previous: stage === 'update' && pair(config.previousCliVersion, config.previousMcpVersion),
+    playwright: config.playwright, executablePath: config.executablePath, timeoutMs };
+}
+
+function normalized(value, windows = false) {
+  const api = windows ? path.win32 : path.posix;
+  const result = api.normalize(value).replace(/[\\/]$/u, '');
+  assert.ok(result && result !== api.parse(value).root.replace(/[\\/]$/u, ''), 'A drive or filesystem root is not a test library');
+  return windows ? result.toLowerCase() : result;
+}
+
+// Windows may persist a mapped path as UNC. Check the full Linux destination
+// as well as the host path, then require the exact saved path in both UIs.
+function checkDestination(target, saved, execution) {
+  assert.equal(execution.mode, target.mode);
+  assert.equal(normalized(execution.knowledgeRoot), target.execution);
+  const windows = target.mode === 'ssh_mcp';
+  const actual = normalized(saved, windows);
+  const expected = normalized(target.canonical || target.input, windows);
+  if (windows && !target.canonical && /^[a-z]:\\/u.test(expected) && actual.startsWith('\\\\')) {
+    assert.ok(actual.endsWith(expected.slice(2)), 'UNC path does not match mapped directory');
+  } else assert.equal(actual, expected);
+}
+
+function checkOffer(update, current, desired, mode) {
+  assert.deepEqual([update.currentVersion, update.currentMcpVersion], current, 'Unexpected installed pair');
+  assert.match(update.executionLabel, mode === 'ssh_mcp' ? /^SSH\b/u : /^本机/u);
+  const changed = current.some((version, i) => desired[i] !== version);
+  assert.equal(update.status, changed ? 'available' : 'current', 'Unexpected update status');
+  if (changed) {
+    assert.ok(update.checkId && !update.blockedReason, 'Update is not authorized or still blocked');
+    assert.deepEqual([update.targetVersion || current[0], update.targetMcpVersion || current[1]], desired,
+      'Refusing to click update for a different pair');
+  }
+  return changed;
+}
+
+// Older Hub versions can show zero tools until the on-demand server is probed.
+// Require a live MCP read against the checked binding, including after A → B.
+async function checkHubRead(get, current, state, count) {
+  const status = await get('/api/mcp/status');
+  const server = status.servers.find(item => item.name === 'knowledge-mcp' || item.name === 'openflow-knowledge');
+  assert.ok(status.enabled && server?.configured && server.runtimeEligible
+    && ['configured', 'running'].includes(server.status), 'Knowledge MCP is not available to the runtime');
+  assert.equal(server.executionMode, current.mode);
+  assert.notEqual(server.probe?.status, 'failed', 'Knowledge MCP probe failed');
+  const label = state.replace(/^[✓●]\s*/u, '');
+  if (server.bindingPlaceholder) assert.match(label, /^已绑定(?: · 会话按需启用)?$/u);
+  else if (label !== '已绑定 · 待检查') {
+    assert.match(label, /^(?:已就绪(?: · 会话按需启用)?|运行中(?: · 已发现 \d+ 个工具)?)$/u);
+    assert.match(count, /^[1-9]\d* 个$/u);
+  }
+  assert.ok(current.tag, 'Missing binding ETag');
+  const result = await get('/api/knowledge/read-context', { 'If-Match': current.tag });
+  assert.equal(result.status, 'ok');
+  assert.equal(result.data.contract, 'knowledge/1');
+  assert.equal(result.data.binding_tag, current.tag);
+  assert.equal(result.data.root_id, current.id);
+  assert.equal(result.data.knowledge_root, current.execution);
+  return { server: server.name, state, count, executionMode: server.executionMode, readContextRootId: result.data.root_id };
+}
+
+function setupProof(invocations, messages, mode) {
+  assert.ok(invocations.length && invocations.every(row => row.status === 'succeeded'), 'Setup did not finish successfully');
+  const tools = [];
+  function collect(blocks) {
+    for (const block of blocks || []) {
+      if (block.type === 'tool' || block.toolName) {
+        const input = JSON.stringify(block.toolParams || block.arguments || {});
+        tools.push({ name: block.toolName || block.name, status: block.status,
+          skill: /hs-knowledge-setup[\\/]+SKILL\.md/iu.test(input),
+          install: /setup\.cjs\b.*?\binstall\b/isu.test(input) });
+      }
+      collect(block.children);
+      collect(block.blocks);
+    }
+  }
+  for (const message of messages) collect(message.contentBlocks || message.blocks);
+  const successful = tools.filter(tool => tool.status === 'success');
+  assert.ok(successful.some(tool => tool.skill), 'No successful setup Skill read');
+  const installs = successful.filter(tool => tool.install);
+  assert.ok(installs.length && installs.every(tool => /ssh_exec/iu.test(tool.name) === (mode === 'ssh_mcp')),
+    'No successful installer command on expected execution side');
+  return { invocations: invocations.map(({ id, status, startedAt, finishedAt }) => ({ id, status, startedAt, finishedAt })), tools };
+}
+
+async function exercise(page, config, report, dir, save) {
+  const { baseUrl, stage, pair, a, b } = config;
+  const local = selector => page.locator(selector);
+  const click = selector => local(selector).click();
+  const visible = selector => local(selector).waitFor({ state: 'visible' });
+  const note = (event, detail = {}) => {
+    report.steps.push({ event, at: new Date().toISOString(), ...detail });
+    save();
+  };
+  const shot = name => page.screenshot({ path: path.join(dir, name + '.png') });
+  const get = async (route, headers) => {
+    const response = await page.request.get(baseUrl + route, { maxRedirects: 0, headers });
+    assert.equal(response.status(), 200, 'GET ' + route + ': ' + response.status());
+    const data = await response.json();
+    if (route === binding) data.etag = response.headers().etag;
+    return data;
+  };
+  const submit = async (selector, route, status = 200) => {
+    const begin = Date.now();
+    const [response] = await Promise.all([page.waitForResponse(r =>
+      r.url() === baseUrl + route && r.request().method() === 'POST'), click(selector)]);
+    const payload = await response.json();
+    note('submit', { route, http: response.status(), status: payload.status, code: payload.code,
+      diagnostics: payload.diagnostics?.map(d => d.code), elapsedMs: Date.now() - begin });
+    assert.equal(response.status(), status, 'POST ' + route + ': ' + response.status());
+    return payload;
+  };
+  const pageNav = '.app-nav-button[data-app-view="knowledge"]';
+  async function navigate(where) {
+    if (where === 'hub') {
+      if (!await local(hubRow + '[aria-pressed="true"]').isVisible()) {
+        await click('#hubNavBtn');
+        await click('#mcpHubBtn');
+        await click(hubRow);
+        await visible(hubRow + '[aria-pressed="true"]');
+      }
+    } else {
+      if (!await local('#knowledgeWorkspace').isVisible()) await click(pageNav);
+      await visible('#knowledgeWorkspace');
+      await visible('#knowledgeWorkspaceEnabled:enabled');
+    }
+  }
+
+  async function checkedBinding(target) {
+    const data = await get(binding);
+    assert.equal(data.status, 'ready', 'Binding unavailable: ' + (data.code || data.status));
+    const saved = data.binding.knowledgeRoot;
+    checkDestination(target, saved, data.execution);
+    assert.ok(data.rootId, 'Missing root identity');
+    note('binding', { saved, rootId: data.rootId, execution: data.execution.knowledgeRoot, mode: data.execution.mode });
+    return { saved, id: data.rootId, tag: data.etag, execution: target.execution, mode: target.mode };
+  }
+
+  async function checkBoth(current, label) {
+    await navigate('page');
+    await visible('#knowledgeLayout');
+    await local('#knowledgeBindingIdentity').filter({ hasText: current.saved }).waitFor();
+    const identity = await local('#knowledgeBindingIdentity').innerText();
+    assert.ok(identity === current.saved || identity.startsWith(current.saved + ' · '), 'Knowledge page shows a stale binding');
+    await shot(label + '-page');
+    await navigate('hub');
+    if (!config.hubBinding) {
+      // Baselines without Hub rebinding expose a connection state only.
+      const detail = local(hub + ' .mcp-hub-connection-value').first();
+      await detail.filter({ hasNotText: /正在检查/u }).waitFor();
+      assert.equal(await local(hub + ' [data-mcp-bind-knowledge]').count(), 0, 'Source has Hub binding, check hubBinding');
+      const count = await local(hub + ' .mcp-hub-frame-count').first().innerText();
+      const proof = await checkHubRead(get, current, (await detail.innerText()).trim(), count);
+      note('hub-availability', { label, ...proof });
+      await shot(label + '-hub');
+      return;
+    }
+    await visible(hub + ' [data-mcp-bind-knowledge]');
+    const details = local(hub + ' .mcp-hub-metadata');
+    const directory = details.locator('.skill-hub-ref-line').filter({ hasText: '知识库目录' }).locator('.mcp-hub-source');
+    await directory.filter({ hasText: current.saved }).waitFor();
+    assert.equal(await directory.innerText(), current.saved);
+    assert.match(await details.locator('.mcp-hub-execution-mode').innerText(), a.mode === 'ssh_mcp' ? /SSH MCP/u : /宿主本地/u);
+    note('both-views', { label, directory: current.saved });
+    await shot(label + '-hub');
+  }
+
+  async function select(target, where, label) {
+    await navigate(where);
+    if (where === 'hub') await click(hub + ' [data-mcp-bind-knowledge]');
+    else if (stage !== 'cold') await click('#knowledgeChangeBinding');
+    await local('#knowledgeProjectRoot').fill(target.input);
+    await shot(label + '-confirm');
+    return submit('#knowledgeConfirmBinding', binding + '/check');
+  }
+
+  async function cold() {
+    const existing = await get(binding + '/configuration');
+    assert.equal(existing.status, 'unconfigured', 'Cold install requires an unbound test host');
+    const check = await select(a, 'page', 'cold');
+    assert.equal(check.status, 'needs_setup');
+    assert.ok(check.planned?.includes('install_cli') && check.planned.includes('install_mcp'), 'Not a cold installation');
+    assert.equal(check.execution, a.mode === 'ssh_mcp' ? 'ssh' : 'local');
+    assert.ok(check.repairable && check.checkId, 'Setup plan cannot be installed');
+    checkDestination(a, check.knowledgeRoot, { mode: check.remoteRoot ? 'ssh_mcp' : 'local',
+      knowledgeRoot: check.remoteRoot || check.knowledgeRoot });
+    await visible('#knowledgeBindingSetup[open]');
+    await shot('cold-missing');
+    const job = await submit('#knowledgeBindingSetupStart', binding + '/setup', 202);
+    assert.ok(job.setupId && job.conversationId && job.status === 'running');
+    assert.equal(job.setupId, check.checkId, 'Setup job does not belong to the checked directory');
+    const id = job.conversationId;
+    assert.match(id, /^[\w-]+$/u);
+    report.conversationId = id;
+    report.setupId = job.setupId;
+    note('setup-start', { planned: check.planned });
+    const route = binding + '/setup/' + encodeURIComponent(job.setupId);
+    for (;;) {
+      const task = await get(route);
+      assert.equal(task.setupId, job.setupId);
+      assert.equal(task.conversationId, id);
+      if (task.status === 'ready') break;
+      assert.equal(task.status, 'running', 'Setup failed: ' + (task.code || task.status));
+      const asks = (await get('/api/conversations/' + id + '/openflow-ask-user')).requests;
+      assert.ok(!asks?.some(r => r.status === 'pending'), 'Setup waiting for user input, inspect the isolated conversation');
+      await delay(2500);
+    }
+    const [invocations, messages] = await Promise.all([allInvocations({ config }, id), allMessages({ config }, id)]);
+    note('setup-ready', setupProof(invocations, messages.messages, a.mode));
+    await shot('cold-finished');
+    await navigate('page');
+  }
+
+  async function rebind(initial) {
+    const back = config.hubBinding ? 'hub' : 'page';
+    for (const [where, target, label] of [['page', b, 'a-b'], [back, a, 'b-a'], ['page', a, 'a-a']]) {
+      note('rebind', { where, label });
+      const result = await select(target, where, label);
+      assert.equal(result.status, 'ready');
+      assert.equal(result.binding?.status, 'ready');
+      if (where === 'hub') await local('#knowledgeHubBinding').waitFor({ state: 'hidden' });
+      const current = await checkedBinding(target);
+      if (target === a) assert.equal(current.id, initial.id);
+      else assert.notEqual(current.id, initial.id, 'Library B reused the original root identity');
+      await checkBoth(current, label);
+    }
+  }
+
+  async function inspectPair(current, target) {
+    let { update } = await submit('#knowledgeEnvironmentCheckUpdates', updates + '/check', 202);
+    while (update.status === 'checking' || (update.status === 'available' && update.blockedReason)) {
+      await delay(1500);
+      ({ update } = await get(updates));
+    }
+    note('versions', { status: update.status, cli: update.currentVersion, mcp: update.currentMcpVersion,
+      targetCli: update.targetVersion, targetMcp: update.targetMcpVersion });
+    const changed = checkOffer(update, current, target, a.mode);
+    await visible('#knowledgeEnvironmentCheckUpdates:enabled');
+    const versionText = ([cli, mcp]) => 'CLI ' + cli + ' · MCP ' + mcp;
+    assert.equal(await local('#knowledgeEnvironmentUpdateCurrent').innerText(), versionText(current));
+    if (changed) {
+      await visible('#knowledgeEnvironmentUpdateCli:enabled');
+      assert.equal(await local('#knowledgeEnvironmentUpdateTarget').innerText(), versionText(target));
+      await shot('update-offer');
+    } else assert.equal(await local('#knowledgeEnvironmentUpdateCli').isVisible(), false);
+    return changed;
+  }
+
+  async function updatePackages() {
+    const { job } = await submit('#knowledgeEnvironmentUpdateCli', updates, 202);
+    assert.ok(job.id && ['running', 'completed'].includes(job.status), 'Missing update job');
+    report.jobId = job.id;
+    let current = job;
+    while (current.status === 'running') {
+      if (report.steps.at(-1)?.phase !== current.phase) note('updating', { phase: current.phase });
+      await delay(1500);
+      current = (await get(updates)).job;
+      assert.equal(current?.id, job.id, 'Update job changed during polling');
+    }
+    assert.equal(current.status, 'completed', 'Update failed: ' + (current.error?.code || current.status));
+    assert.equal(current.report?.status, 'ready');
+    assert.deepEqual([current.report.toolkit_version, current.report.mcp_version], pair);
+    await visible('#knowledgeEnvironmentCheckUpdates:enabled');
+    await inspectPair(pair, pair);
+  }
+
+  async function checkEnvironment(initial) {
+    await navigate('page');
+    await visible('#knowledgeLayout');
+    await click('#knowledgeEnvironmentOpen');
+    await visible('#knowledgeEnvironment[open]');
+    if (!await local('#knowledgeEnvironmentDetails').evaluate(el => el.open)) await click('#knowledgeEnvironmentDetails > summary');
+    const installed = config.previous || pair;
+    // Fetch the live doctor result even when the dialog restores an earlier task.
+    const doctor = async cli => {
+      const check = await submit('#knowledgeEnvironmentRecheck', environment + '/check');
+      assert.equal(check.status, 'ready');
+      assert.equal(check.toolkit_version, cli);
+      await visible('#knowledgeEnvironmentRecheck:enabled');
+      assert.equal((await local('#knowledgeEnvironmentToolkit').innerText()).split(' · ')[0], cli);
+    };
+    await doctor(installed[0]);
+    const changed = await inspectPair(installed, pair);
+    if (config.previous) report.previous = { cli: installed[0], mcp: installed[1] };
+    if (changed) {
+      await updatePackages();
+      await doctor(pair[0]);
+      assert.deepEqual(await checkedBinding(a), initial, 'Upgrade changed the selected library');
+    }
+    assert.equal(report.installs, Number(changed), 'Unexpected number of install requests');
+    report.versions = { cli: pair[0], mcp: pair[1] };
+    await shot('environment');
+    await click('#knowledgeEnvironmentClose');
+  }
+
+  async function probe() {
+    const button = local(hub + ' button[data-mcp-probe-action="confirm"]:visible').first();
+    const server = await button.getAttribute('data-mcp-server-id');
+    assert.ok(['knowledge-mcp', 'openflow-knowledge'].includes(server));
+    await button.click();
+    const response = await submit(hub + ' [data-mcp-probe-action="start"]', '/api/mcp/servers/' + server + '/probe');
+    assert.equal(response.success, true);
+    const tools = response.tools.map(tool => tool.name);
+    for (const name of ['knowledge_search', 'knowledge_read']) assert.ok(tools.includes(name), 'Missing ' + name);
+    await local('.mcp-hub-probe-head:visible').filter({ hasText: '探测完成' }).first().waitFor();
+    note('hub-probe', { server, tools });
+    await shot('probe');
+  }
+
+  async function views() {
+    await navigate('page');
+    const overview = '#knowledgeOverview .knowledge-metrics';
+    await click('[data-knowledge-view="overview"]');
+    await visible(overview);
+    await page.waitForFunction(() => /\d/u.test(document.querySelector('[data-usage-metric="searches"]')?.textContent));
+    const counts = await local(overview + ' strong').allTextContents();
+    assert.ok(counts.length >= 3 && counts.every(n => /^\d+$/u.test(n)));
+    await shot('overview');
+    await click('[data-knowledge-view="cards"]');
+    if (Number(counts[0])) {
+      const first = local('#knowledgeCardList [data-card-id]').first();
+      const title = await first.locator('.knowledge-card-entry-title').innerText();
+      await first.click();
+      await local('#knowledgeCardDetail .knowledge-card-reader-title').filter({ hasText: title }).waitFor();
+    } else await local('#knowledgeCardList').filter({ hasText: '没有符合条件的知识卡' }).waitFor();
+    await shot('cards');
+    await click('[data-knowledge-view="graph"]');
+    const graph = local('#knowledgeGraphStats').filter({ hasText: /\d+ 个节点|还没有可显示的关系节点/u });
+    await graph.waitFor();
+    note('basic-views', { counts, graph: await graph.innerText() });
+    await shot('graph');
+  }
+
+  let browserErrors = 0;
+  report.installs = 0;
+  page.on('pageerror', () => browserErrors++);
+  page.on('request', req => {
+    if (req.method() === 'POST' && req.url() === baseUrl + updates) report.installs++;
+  });
+  await page.addLocatorHandler(local('[data-bootcamp-action="decline"]'), button => button.click());
+  await page.addLocatorHandler(local('#knowledgeGuideSkip'), button => button.click());
+  await page.goto(baseUrl, { waitUntil: 'domcontentloaded' });
+  assert.equal(new URL(page.url()).origin, baseUrl, 'Unexpected OpenFlow host');
+  await page.waitForFunction(() => !!window.OpenFlowAppShell);
+  await navigate('page');
+  const toggle = local('#knowledgeWorkspaceEnabled');
+  if (stage === 'cold') {
+    if (!await toggle.isChecked()) {
+      assert.equal(await local('#knowledgeSavedBinding').isVisible(), false, 'Cold install found a previous binding');
+      await click('#knowledgeEnable');
+      await visible('#knowledgeWorkspaceEnabled:checked:enabled');
+    }
+    await cold();
+  }
+  assert.ok(await toggle.isChecked(), 'Knowledge did not stay enabled');
+  const initial = await checkedBinding(a);
+  await checkEnvironment(initial);
+  if (stage === 'rebind') await rebind(initial);
+  else {
+    await checkBoth(initial, stage);
+    if (stage === 'verify') {
+      if (config.hubBinding) await probe();
+      await views();
+    }
+  }
+  assert.equal(browserErrors, 0, 'Uncaught page errors');
+}
+
+async function main(args = process.argv.slice(2)) {
+  const [stage, file, dir] = args;
+  if (args.length !== 3) throw Error('Usage: node browser.cjs cold|update|rebind|verify CONFIG.json NEW_EVIDENCE_DIR');
+  fs.mkdirSync(path.dirname(path.resolve(dir)), { recursive: true });
+  fs.mkdirSync(dir);
+  const output = path.join(dir, 'browser.json');
+  const report = { stage, status: 'RUNNING', startedAt: new Date().toISOString(), steps: [] };
+  const save = () => fs.writeFileSync(output, JSON.stringify(report, null, 2) + '\n', { mode: 0o600 });
+  save();
+  let browser, page, timeout;
+  try {
+    const config = configuration(stage, JSON.parse(fs.readFileSync(file, 'utf8').replace(/^\uFEFF/u, '')));
+    report.deployment = config.deployment;
+    report.hubBinding = config.hubBinding;
+    report.root = config.a.input;
+    if (config.b) report.otherRoot = config.b.input;
+    if (config.a.mode === 'ssh_mcp') {
+      report.remoteRoot = config.a.execution;
+      if (config.b) report.otherRemoteRoot = config.b.execution;
+    }
+    report.mode = config.a.mode;
+    const { chromium } = require(config.playwright);
+    browser = await chromium.launch({ headless: true, executablePath: config.executablePath });
+    report.chromium = browser.version();
+    page = await browser.newPage({ viewport: { width: 1520, height: 940 }, locale: 'zh-CN', reducedMotion: 'reduce' });
+    page.setDefaultTimeout(Math.min(config.timeoutMs, 180000));
+    await Promise.race([exercise(page, config, report, dir, save), new Promise((_, reject) => {
+      timeout = setTimeout(() => reject(Error('Browser stage timeout. Inspect any active setup conversation or update before retrying.')), config.timeoutMs);
+    })]);
+    report.status = 'PASS';
+  } catch (error) {
+    report.status = 'FAIL';
+    report.error = error.message.slice(0, 1000);
+    await page?.screenshot({ path: path.join(dir, 'failure.png'), timeout: 5000 }).catch(() => {});
+    throw error;
+  } finally {
+    clearTimeout(timeout);
+    report.finishedAt = new Date().toISOString();
+    save();
+    await browser?.close();
+  }
+  console.log(JSON.stringify({ stage, status: report.status, output }));
+}
+
+module.exports = { configuration, checkDestination, checkOffer, checkHubRead, setupProof, main };
+if (require.main === module) main().catch(error => { console.error(error.message); process.exitCode = 1; });

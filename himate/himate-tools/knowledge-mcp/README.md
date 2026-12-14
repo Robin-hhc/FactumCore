@@ -3,13 +3,13 @@
 `@himate/knowledge-mcp` is an independent stdio adapter for the HiMate Knowledge CLI. It uses the official MCP SDK and exposes the `knowledge/1` business contract. Install the CLI separately; installing this package does not install, replace or upgrade the shared CLI runtime.
 
 ```sh
-npm install --global @himate/knowledge-cli@0.26.32 @himate/knowledge-mcp@0.4.9 --registry <internal-registry> --allow-scripts=@himate/knowledge-cli,@himate/knowledge-mcp
+npm install --global @himate/knowledge-cli@0.26.33 @himate/knowledge-mcp@0.4.10 --registry <internal-registry> --allow-scripts=@himate/knowledge-cli,@himate/knowledge-mcp
 knowledge-mcp --version
-knowledge bind /absolute/native/knowledge-root
-knowledge-mcp
+knowledge doctor --knowledge-root /absolute/native/knowledge-root --json
+knowledge-mcp --knowledge-root /absolute/native/knowledge-root
 ```
 
-Requires Node.js 20 or newer and a compatible CLI (`>=0.26.21 <0.27.0`). CLI dependencies and workspace configuration must pass `knowledge doctor --json` for the bound library. Launching without `--knowledge-root` requires a CLI with `knowledge bind` (0.26.31 or newer) and a verified npm installation or explicit trusted CLI configuration. A launch with an explicit `--knowledge-root` retains compatibility with older supported CLI versions and can use `knowledge_system_info` to diagnose a missing CLI.
+Requires Node.js 20 or newer and a compatible CLI (`>=0.26.21 <0.27.0`). Each MCP process requires an explicit knowledge root on its execution host. Run the doctor check above to verify the workspace and CLI dependencies. If the CLI is missing, use `knowledge_system_info` to diagnose the installation.
 
 Version 0.4.1 adds manual `knowledge_usage_export`, `knowledge_usage_upload` and `knowledge_usage_upload_status` tools. These require CLI 0.26.22 or newer; ordinary reading remains compatible with 0.26.21. Upload uses the execution account's existing collector configuration, never a caller-supplied URL or token. Configure and register daily reporting with the CLI on the actual execution endpoint; the MCP does not own a daily timer or install the collector. `knowledge_system_info.capabilities.usage_reporting` reports whether an allowed reporting operation is supported by the current CLI.
 
@@ -21,16 +21,7 @@ Version 0.4.4 recommends CLI 0.26.27. Internal CLI releases may carry an embedde
 
 A managed host can explicitly allow `prepare-update` under `profile: "host"` to expose `knowledge_prepare_update`. It accepts no installation parameters, blocks new business calls, waits for already admitted calls, drains every retained usage batch and confirms durable incomplete-coverage acknowledgments. An `ok` / `prepared` result has `data.update_ready: true` and `pending_events: 0`; incomplete coverage stays incomplete. After success the instance permits diagnosis and repeated preparation, but business calls require a replacement connection. A failed preparation retains pending events, permits normal work again and can be retried. The tool is absent from model and default host scopes. It never downloads or installs a package. Older releases lack this preparation contract and must not be assumed safe to replace while active.
 
-Any MCP harness can launch the server using its usual `command`/`args` configuration:
-
-```json
-{
-  "command": "knowledge-mcp",
-  "args": []
-}
-```
-
-With no root argument, the adapter reads `knowledge bind --show --json` on the execution endpoint when it starts. It holds that native path for the connection. Rebinding the CLI changes new connections. Reconnect an existing client to switch libraries. Hosts can select a particular library for a connection with an explicit argument:
+Pass the native absolute path with `--knowledge-root` at startup. The server keeps that root for its entire connection and ignores any default left by an older CLI. Start another connection with a different root to access another library. For example, a harness can launch the server with this configuration.
 
 ```json
 {

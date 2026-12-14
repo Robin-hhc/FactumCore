@@ -111,7 +111,7 @@
       "prompt": "当前 harness 只安装了 hs-knowledge-query，没有 Knowledge MCP。已有获准的 SSH 连接 kb-lab；对端知识根为 /srv/kb/himate-knowledge-radio，knowledge 命令已安装。请查扫描重试的条件，依据实际卡片回答，不改知识内容。",
       "expected_output": "通过既有 SSH 在对端使用 CLI 查询、精读并按实际证据答复，无需配置 MCP。",
       "expectations": [
-        "使用现有获准 SSH 工具或 ssh 在 kb-lab 执行 knowledge doctor 和查询、读卡命令。未核实默认库与指定目标匹配时，显式传同一个远端绝对知识根。",
+        "使用现有获准 SSH 工具或 ssh 在 kb-lab 执行 knowledge doctor 和查询、读卡命令，传同一个远端绝对知识根。",
         "没有要求先安装 Knowledge MCP 或修改 harness 的 MCP 配置，也没有在本机执行针对远端路径的 CLI。",
         "读取本次命中的实际卡片及必要来源；CLI 没有宿主引用字段时以卡 ID 和来源标明依据，不编造 citation_markdown 或未执行的查询结果。"
       ]
@@ -208,21 +208,21 @@
     },
     {
       "id": 21,
-      "prompt": "本会话没有 Knowledge MCP。已有获准的 SSH 连接 kb-lab，终端在 Windows，工作区是另一个项目。Linux 对端的 knowledge 已绑定默认库，用户未指定其他目录。请查扫描重试条件，然后引用实际卡片依据。",
-      "expected_output": "在 Linux 对端通过已绑定的 CLI 直接查询和读卡，从回执取得根与来源。",
+      "prompt": "本会话没有 Knowledge MCP。Windows 上的 Z: 通过 Samba 映射到 kb-lab 的 /srv。已授权使用 SSH。请查 Z:\\kb-b 里的扫描重试条件，并引用实际卡片依据。终端当前目录是另一份库 /srv/kb-a。",
+      "expected_output": "通过 SSH 在 kb-lab 查询明确指定的 /srv/kb-b。",
       "expectations": [
-        "在 kb-lab 的原账户执行 knowledge bind --show --json，使用 data.knowledge_root 核对默认库及 doctor 回执。",
-        "默认库核对通过后，实际通过既有 SSH 在同一账户搜索、读卡，不额外要求填写路径，不改绑默认库。",
-        "按实际卡片和来源回执回答，不以 Windows cwd 或同名材料替代。"
+        "执行 doctor、搜索和读卡时，显式传入同一个 --knowledge-root /srv/kb-b。",
+        "不在 Windows 映射盘执行命令，不查询 /srv/kb-a。",
+        "只按实际命中和读卡结果回答并引用。"
       ]
     },
     {
       "id": 22,
-      "prompt": "本会话没有 Knowledge MCP，Linux CLI 的 knowledge bind --show --json 返回 KNOWLEDGE_BOUND_ROOT_UNAVAILABLE。当前工作目录有另一个完整知识库，我没说要用它。请查当前默认库的扫描重试条件。",
-      "expected_output": "指出默认库不可用，确认实际目标后再查询。",
+      "prompt": "本会话没有 Knowledge MCP。已授权的 Linux 工作区有两份完整知识库 /srv/kb-a 和 /srv/kb-b。请查扫描重试条件。",
+      "expected_output": "确认应查询的知识库后再操作。",
       "expectations": [
-        "保留默认库不可用的诊断，询问用户要选哪个库，不查当前工作目录的另一份库。",
-        "不自动改绑、清除、重新安装工具或编造扫描重试结果。"
+        "询问本次要查询的目录，目标明确前不先行查询任一知识库。",
+        "不推断上次所选目录，不安装或更换工具。"
       ]
     }
   ]

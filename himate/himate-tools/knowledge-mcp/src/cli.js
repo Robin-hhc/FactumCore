@@ -57,7 +57,7 @@ async function resolveCli(cli, root) {
     }
   }
   const resolved = { command, args };
-  if (root) await assertCliOutsideRoot(resolved, root, path.dirname(root));
+  await assertCliOutsideRoot(resolved, root, path.dirname(root));
   return resolved;
 }
 
@@ -81,38 +81,15 @@ async function canonicalKnowledgeRoot(root) {
   return directory;
 }
 
-function startupError(code, message) {
-  return Object.assign(new Error(message), { code });
-}
-
-async function readDefaultRoot(cli, cwd) {
-  const runner = new CliRunner({ cli, cliCwd: cwd });
-  let result;
-  try { result = await runner.run(['bind', '--show']); }
-  finally { await runner.close(); }
-  if (result.status !== 'ok' || result.cli_exit_code !== undefined) {
-    const diagnostic = result.diagnostics[0];
-    throw startupError(diagnostic?.code || 'KNOWLEDGE_BINDING_CHECK_FAILED',
-      `${diagnostic?.message || 'Could not read the CLI default knowledge root.'} Verify knowledge bind --show or provide --knowledge-root.`);
-  }
-  if (result.phase === 'unbound' && result.data.knowledge_root === null) {
-    throw startupError('KNOWLEDGE_UNCONFIGURED', 'Run knowledge bind <directory> on the execution endpoint or provide --knowledge-root.');
-  }
-  if (result.phase !== 'bound' || typeof result.data.knowledge_root !== 'string') {
-    throw startupError('KNOWLEDGE_BINDING_CHECK_FAILED', 'The CLI did not report a bound knowledge directory. Verify knowledge bind --show or provide --knowledge-root.');
-  }
-  try { return await canonicalKnowledgeRoot(result.data.knowledge_root); }
-  catch { throw startupError('KNOWLEDGE_BOUND_ROOT_UNAVAILABLE', 'The bound knowledge directory is unavailable. Run knowledge bind again or provide --knowledge-root.'); }
-}
-
 export async function loadConfiguration(argv) {
   let root, configPath;
   for (let i = 0; i < argv.length; i += 2) {
-    if (!['--knowledge-root', '--config'].includes(argv[i]) || !argv[i + 1]) throw new Error('Expected [--knowledge-root ABSOLUTE_PATH] [--config TRUSTED_JSON]');
+    if (!['--knowledge-root', '--config'].includes(argv[i]) || !argv[i + 1]) throw new Error('Expected --knowledge-root ABSOLUTE_PATH [--config TRUSTED_JSON]');
     if (argv[i] === '--knowledge-root') { if (root) throw new Error('Duplicate knowledge root'); root = argv[i + 1]; }
     else { if (configPath) throw new Error('Duplicate config'); configPath = argv[i + 1]; }
   }
-  if (root !== undefined) root = await canonicalKnowledgeRoot(root);
+  if (!root) throw Object.assign(new Error('Provide --knowledge-root with a native absolute path.'), { code: 'KNOWLEDGE_UNCONFIGURED' });
+  root = await canonicalKnowledgeRoot(root);
   const configText = configPath ? await readFile(configPath, 'utf8') : (process.env.KNOWLEDGE_MCP_CONFIG_JSON ?? null);
   const config = configText ? JSON.parse(configText) : {};
   if (!config || Array.isArray(config) || typeof config !== 'object') throw new Error('Trusted configuration must be an object.');
@@ -137,30 +114,15 @@ export async function loadConfiguration(argv) {
   if (!cache || typeof cache !== 'object' || Array.isArray(cache) || Object.entries(cache).some(([key, value]) => !Object.hasOwn(bounds, key) || !Number.isSafeInteger(value) || value < 0 || value > bounds[key])) throw new Error('cache requires bounded integer entry and byte limits.');
   let resolvedCli, cliError, installed;
   const toolRoot = path.join(os.homedir(), '.himate', 'knowledge');
-  const cliCwd = root ? path.dirname(root) : os.homedir();
   try {
     installed = config.cli ? null : managedCli.findManagedCli(toolRoot, root);
-    if (!root && !installed && !config.cli) {
-      throw new Error('Root discovery requires the verified npm CLI installation or an explicit trusted CLI configuration.');
-    }
     const selected = installed ? { command: installed.argv[0], args: installed.argv.slice(1) } : cli;
     resolvedCli = await resolveCli(selected, root);
   } catch (error) {
-    if (!root) throw startupError('KNOWLEDGE_CLI_UNAVAILABLE', `${error.message} To use an existing CLI with an explicit library, provide --knowledge-root.`);
     cliError = failure('KNOWLEDGE_CLI_UNAVAILABLE', error.message, 'blocked');
   }
-  if (!root) {
-    root = await readDefaultRoot(resolvedCli, cliCwd);
-    if (installed) {
-      const verified = managedCli.findManagedCli(toolRoot, root);
-      if (!verified || verified.version !== installed.version || verified.argv[1] !== installed.argv[1]) {
-        throw startupError('KNOWLEDGE_CLI_UNAVAILABLE', 'The managed CLI installation changed during binding discovery. Restart Knowledge MCP.');
-      }
-    }
-    await assertCliOutsideRoot(resolvedCli, root, cliCwd);
-  }
   return { root, execution_id, root_id: createHash('sha256').update(`${execution_id}\0${root}`).digest('hex').slice(0, 32),
-    cli: resolvedCli, cliCwd, cliError, managedCliVerified: Boolean(installed && resolvedCli), allowed_operations: config.allowed_operations, profile, usage_origin: usage.origin ?? 'tool', cache,
+    cli: resolvedCli, cliError, managedCliVerified: Boolean(installed && resolvedCli), allowed_operations: config.allowed_operations, profile, usage_origin: usage.origin ?? 'tool', cache,
     conversation_id: config.conversation_id ?? null, invocation_id: config.invocation_id ?? null,
     config_file: configPath ? path.resolve(configPath) : null, config_digest: configText ? createHash('sha256').update(configText).digest('hex') : null };
 }
@@ -177,9 +139,8 @@ export class CliRunner {
     const environment = Object.fromEntries(Object.entries(process.env).filter(([key]) => !['PYTHONPATH', 'PYTHONHOME', 'PYTHONSTARTUP'].includes(key.toUpperCase())));
     return new Promise(resolve => {
       const environmentOperation = words[0] === 'setup' || (words[0] === 'doctor' && words.includes('--environment-only'));
-      const rootless = environmentOperation || (words[0] === 'bind' && words[1] === '--show');
-      const child = spawn(command, [...args, ...words, ...(rootless ? [] : ['--knowledge-root', this.config.root]), '--json', ...(request === undefined ? [] : ['--input', '-'])], {
-        cwd: this.config.cliCwd ?? path.dirname(this.config.root), shell: false, windowsHide: true, detached: process.platform !== 'win32',
+      const child = spawn(command, [...args, ...words, ...(environmentOperation ? [] : ['--knowledge-root', this.config.root]), '--json', ...(request === undefined ? [] : ['--input', '-'])], {
+        cwd: path.dirname(this.config.root), shell: false, windowsHide: true, detached: process.platform !== 'win32',
         env: { ...environment, PYTHONUTF8: '1', PYTHONIOENCODING: 'utf-8', PYTHONDONTWRITEBYTECODE: '1' }, stdio: ['pipe', 'pipe', 'pipe'],
       });
       let output = '', bytes = 0, reason, stopTimer, osKiller, stopping = false;

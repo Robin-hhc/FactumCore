@@ -1,0 +1,467 @@
+"""Manual beta acceptance. Pin two repositories and four independent test cells."""
+import argparse
+from datetime import datetime, timezone
+import hashlib
+import json
+import math
+from pathlib import Path
+import re
+import subprocess
+import sys
+import zipfile
+
+HERE = Path(__file__).resolve().parent
+PROJECT = HERE.parents[1]
+CELLS = ("linux-cold", "linux-upgrade", "windows-ssh-cold", "windows-ssh-upgrade")
+TERMINAL = {"PASS", "FAIL", "BLOCKED", "NOT_RUN"}
+SHA = re.compile(r"[0-9a-f]{40}")
+VERSION = re.compile(r"\d+\.\d+\.\d+")
+CONTROLS = tuple("beta/" + item for item in (
+    "weekly.py", "branches.cjs", "routes.json", "cases.json", "browser.cjs", "fixture.py",
+    "skills.cjs", "registry.py", "operations.py", "samples.py"
+)) + ("performance/check.py", "performance/generate.py", "performance/fixtures.json")
+LIBRARY = "himate/himate-knowledge-wifi-mp"
+SAMPLE_PATHS = ["main"] + [f"{LIBRARY}/{name}" for name in (
+    "config.yml", "AGENTS.md", "docs-raw", "knowledge", "governance"
+)]
+
+
+def controls():
+    return {name: hashlib.sha256((HERE.parent / name).read_bytes()).hexdigest() for name in CONTROLS}
+
+
+def read(path):
+    return json.loads(path.read_text(encoding="utf-8-sig"))
+
+
+def save(path, obj):
+    with path.open("x", encoding="utf-8") as f:
+        json.dump(obj, f, indent=2, ensure_ascii=False)
+        f.write("\n")
+
+
+def git(repo, *args):
+    # The release source is selected from git objects, never from a dirty worktree.
+    result = subprocess.run(["git", "-C", str(repo), *args], stdout=subprocess.PIPE,
+                            encoding="utf-8", errors="replace", timeout=600, check=True)
+    return result.stdout.strip()
+
+
+def refs(repo, requested):
+    return {ref: sha for sha, ref in (line.split() for line in
+            git(repo, "ls-remote", "origin", *requested).splitlines())}
+
+
+def pin(repo, previous, prs, *, with_samples=False):
+    if not isinstance(previous, str) or not SHA.fullmatch(previous):
+        raise ValueError("Supply the full previous release commit from the actual release list")
+    if len(set(prs)) != len(prs) or any(i <= 0 for i in prs):
+        raise ValueError("PR numbers must be distinct positive integers")
+    requested = ["refs/heads/main"] + [f"refs/pull/{n}/head" for n in prs]
+    # Only the product PRs participate in the merge. The test commit supplies data.
+    fetched = requested + (["refs/heads/test"] if with_samples else [])
+    frozen = refs(repo, fetched)
+    if set(frozen) != set(fetched):
+        raise ValueError(f"Missing remote refs in {repo}: {set(fetched) - frozen.keys()}")
+    git(repo, "fetch", "--no-tags", "--no-write-fetch-head", "--refmap=", "origin", *fetched)
+    if refs(repo, fetched) != frozen:
+        raise ValueError("Remote changed while fetching, prepare a new run")
+    try:
+        git(repo, "cat-file", "-e", previous + "^{commit}")
+    except subprocess.CalledProcessError:
+        git(repo, "fetch", "--no-tags", "--no-write-fetch-head", "--refmap=", "origin", previous)
+        git(repo, "cat-file", "-e", previous + "^{commit}")
+    head = frozen[requested[0]]
+    for ref in requested[1:]:
+        target = frozen[ref]
+        if git(repo, "merge-base", head, target) == target:
+            continue
+        try:
+            tree = git(repo, "merge-tree", "--write-tree", head, target)
+        except subprocess.CalledProcessError as e:
+            raise ValueError(f"{repo.name} {ref} conflict or merge failure\n{e.stdout[-1500:]}") from e
+        head = git(repo, "-c", "user.name=Beta acceptance", "-c", "user.email=beta@example.invalid",
+                   "-c", "commit.gpgSign=false", "commit-tree", tree, "-p", head, "-p", target,
+                   "-m", "Local beta preview " + ref)
+    return {"previous": previous, "refs": frozen, "candidate": head,
+            "tree": git(repo, "rev-parse", head + "^{tree}")}
+
+
+def versions(repo, ref):
+    result = {}
+    for tool in ("cli", "mcp"):
+        file = f"himate/himate-tools/knowledge-{tool}/package.json"
+        pkg = json.loads(git(repo, "show", f"{ref}:{file}"))
+        if pkg["name"] != "@himate/knowledge-" + tool or not VERSION.fullmatch(pkg["version"]):
+            raise ValueError("Unknown package or version: " + file)
+        result[tool] = pkg["version"]
+    return result
+
+
+def inventory(repo, ref):
+    skills = {}
+    base = "himate/himate-skills/skills"
+    for name in git(repo, "ls-tree", "--name-only", f"{ref}:{base}").splitlines():
+        if name.startswith("hs-knowledge-"):
+            file = f"{base}/{name}/SKILL.md"
+            source = git(repo, "show", f"{ref}:{file}")
+            if not re.search(r"^name:\s*" + re.escape(name) + r"\s*$", source, re.M):
+                raise ValueError("Unexpected skill name: " + name)
+            skills[name] = git(repo, "rev-parse", f"{ref}:{file}")
+    if not skills:
+        raise ValueError("Empty skill inventory")
+    return skills
+
+
+def prepare(args):
+    prev = read(args.previous)
+    root = args.out.absolute()
+    if root.exists():
+        raise FileExistsError("Use a new report directory")
+    repos = {"factumcore": args.factumcore.resolve(strict=True), "openflow": args.openflow.resolve(strict=True)}
+    if repos["factumcore"] == repos["openflow"]:
+        raise ValueError("Choose distinct repositories")
+    pinned = {k: pin(repo, prev[k], getattr(args, k + "_pr"), with_samples=k == "factumcore")
+              for k, repo in repos.items()}
+    kb = repos["factumcore"]
+    before = versions(kb, prev["factumcore"])
+    after = versions(kb, pinned["factumcore"]["candidate"])
+    if any(before[k] != prev[k] for k in before):
+        raise ValueError(f"Release list and source disagree. Source versions: {before}")
+    if any(tuple(map(int, before[k].split("."))) > tuple(map(int, after[k].split("."))) for k in before):
+        raise ValueError("Refusing a tool downgrade")
+    for k, repo in repos.items():
+        if refs(repo, list(pinned[k]["refs"])) != pinned[k]["refs"]:
+            raise ValueError(f"{k} changed during preparation")
+    skills = inventory(kb, pinned["factumcore"]["candidate"])
+    matrix = read(HERE / "cases.json")
+    hub = {key: "data-mcp-bind-knowledge" in git(repos["openflow"], "show",
+            pinned["openflow"][key] + ":public/js/mcp-hub.js") for key in ("previous", "candidate")}
+    root.mkdir(parents=True)
+    save(root / "sources.json", {"prepared": datetime.now(timezone.utc).isoformat(), "sources": pinned, "hubBinding": hub,
+                                "previous": before, "candidate": after, "skills": skills, "cases": matrix,
+                                "controls": controls()})
+    for cell in CELLS:
+        folder = root / cell
+        folder.mkdir()
+        cases = {k: {"title": item["title"], "expect": item["expect"], "status": "NOT_RUN",
+                     "evidence": [], "note": ""} for k, item in matrix.items()
+                 if applies(cell, item)}
+        save(folder / "checks.json", cases)
+        save(folder / "sessions.json", {g: [] for g in ("setup", "query", "capture", "maintain", "commit", "ingest", "lint")})
+        deployment, scenario = cell.rsplit("-", 1)
+        template = {"baseUrl": "", "deployment": deployment, "root": "", "otherRoot": "", "playwright": ""}
+        if deployment == "windows-ssh":
+            template.update(remoteRoot="", otherRemoteRoot="")
+        if scenario == "upgrade":
+            save(folder / "previous.json", {**template, "cliVersion": before["cli"], "mcpVersion": before["mcp"],
+                                             "hubBinding": hub["previous"]})
+            template.update(previousCliVersion=before["cli"], previousMcpVersion=before["mcp"])
+        save(folder / "candidate.json", {**template, "cliVersion": after["cli"], "mcpVersion": after["mcp"],
+                                          "hubBinding": hub["candidate"]})
+    print(json.dumps({"root": str(root), "sources": pinned, "previous": before, "candidate": after,
+                      "skills": len(skills), "state": "PREPARED_ONLY"}, ensure_ascii=False, indent=2))
+
+
+def export_samples(repo, ref, path):
+    if not SHA.fullmatch(ref):
+        raise ValueError("Invalid test revision")
+    git(repo, "-c", "core.autocrlf=false", "archive", "--format=zip", "--output=" + str(path.absolute()),
+        ref, "--", *SAMPLE_PATHS)
+
+
+def export(args):
+    data = read(args.run / "sources.json")
+    if data["controls"] != controls():
+        raise ValueError("Controller changed after preparation")
+    args.out.mkdir(parents=True)
+    artifacts = {}
+    export_samples(args.factumcore, data["sources"]["factumcore"]["refs"]["refs/heads/test"], args.out / "test.zip")
+    for name in ("factumcore", "openflow"):
+        item = data["sources"][name]
+        repo = getattr(args, name)
+        for phase in ("previous", "candidate"):
+            path = args.out / f"{name}-{phase}.zip"
+            ref = item[phase]
+            if not SHA.fullmatch(ref):
+                raise ValueError("Invalid revision")
+            # Export only release inputs. No .git, local business documents or caches.
+            paths = ["dev/package_knowledge_tools.py", "himate/himate-skills", "himate/himate-tools",
+                     ":(exclude)himate/himate-tools/knowledge-cli/distribution/models"] if name == "factumcore" else [
+                "src", "public", "config", "extensions", "resources", "scripts", "package.json",
+                "package-lock.json", "start.js", "vendor", "message-ui", "workflow-modeler"]
+            git(repo, "-c", "core.autocrlf=false", "archive", "--format=zip", "--output=" + str(path.absolute()), ref, "--", *paths)
+    # Keep the driver separate: the two release trees need not include this test suite.
+    control = args.out / "control.zip"
+    git(args.factumcore, "-c", "core.autocrlf=false", "archive", "--format=zip", "--output=" + str(control.absolute()),
+        data["sources"]["factumcore"]["candidate"], "--", "dev/acceptance", "dev/openflow_host.cjs",
+        "dev/package_knowledge_tools.py", "himate/himate-tools/knowledge-mcp/src")
+    with zipfile.ZipFile(control, "a", compression=zipfile.ZIP_DEFLATED) as archive:
+        for name in CONTROLS:
+            archive.write(HERE.parent / name, "dev/" + name)
+        for blob in data["skills"].values():
+            if not SHA.fullmatch(blob):
+                raise ValueError("Invalid Skill object")
+            body = subprocess.check_output(["git", "-C", str(args.factumcore), "cat-file", "blob", blob])
+            archive.writestr("dev/beta/expected-skills/" + blob, body)
+    for path in sorted(args.out.glob("*.zip")):
+        with path.open("rb") as f:
+            artifacts[path.name] = hashlib.file_digest(f, 'sha256').hexdigest()
+        print(artifacts[path.name], path.name)
+    save(args.run / "archives.json", artifacts)
+
+
+def applies(cell, item):
+    platform, scenario = cell.rsplit("-", 1)
+    if item["scope"] not in ("all", "linux", "windows-ssh", "cold", "upgrade"):
+        raise ValueError("Invalid case scope")
+    return item["scope"] in ("all", platform, scenario)
+
+
+def document(folder, filename):
+    if Path(filename).anchor or ".." in Path(filename).parts:
+        raise ValueError("Use relative evidence inside this cell")
+    path = (folder / filename).resolve(strict=True)
+    if (not path.is_relative_to(folder.resolve()) or not path.is_file() or path.stat().st_size == 0
+            or path.name in {"checks.json", "candidate.json", "previous.json", "sessions.json"}):
+        raise ValueError(f"Missing, empty or external evidence: {filename}")
+    return path
+
+
+def fresh(data, timestamp):
+    t = datetime.fromisoformat(timestamp.replace("Z", "+00:00"))
+    if t < datetime.fromisoformat(data["prepared"]):
+        raise ValueError("Evidence predates this run")
+    return t
+
+
+def audit_datasets(folder, data, deployment, passed, unique):
+    def receipt(name):
+        row = passed(name + ".json")
+        fresh(data, row["startedAt"])
+        if (row["deployment"] != deployment or row["cli_version"] != data["candidate"]["cli"]
+                or not row["fixture"].startswith("/")):
+            raise ValueError(f"Wrong endpoint, fixture or CLI in {name}")
+        unique(("dataset", deployment, row["fixture"]))
+        return row
+
+    samples = receipt("samples")
+    sha = read(document(folder.parent, "archives.json"))["test.zip"]
+    if (not re.fullmatch("[a-f0-9]{64}", sha) or samples["archive_sha256"] != sha
+            or samples["test_commit"] != data["sources"]["factumcore"]["refs"]["refs/heads/test"]):
+        raise ValueError("Real sample export does not match this run")
+    for name, minimum in {"cards": 10, "raw": 8, "code": 7, "queries": 9, "code_refs": 14}.items():
+        if type(samples[name]) is not int or samples[name] < minimum:
+            raise ValueError("Incomplete real sample coverage: " + name)
+    if len(set(samples["verified"])) != samples["cards"] or samples["qos_source"] not in {"archive", "offline", "download"}:
+        raise ValueError("Missing real card or IEEE source evidence")
+
+    perf = receipt("performance")
+    fingerprints = read(HERE.parent / "performance/fixtures.json")
+    for variant in ("v1", "v2"):
+        if perf["fixtures"][variant]["content_sha256"] != fingerprints[variant]["content_sha256"]:
+            raise ValueError("Unexpected performance corpus " + variant)
+    results = perf["results"]
+    expected = {"full": {"mode": "full", "updated_cards": 10000},
+                "unchanged": {"mode": "unchanged", "updated_cards": 0},
+                "search": {"card_id": "perf-card-10000"},
+                "overview": {"card_count": 10000, "document_count": 1000, "code_count": 10000},
+                "graph": {"node_count": 21000, "edge_count": 30000, "components": 1}}
+    elapsed = {}
+    for name, fields in expected.items():
+        row = results[name]
+        ms = row["milliseconds"]
+        if (not fields.items() <= row.items() or type(ms) not in (int, float)
+                or not math.isfinite(ms) or ms < 0):
+            raise ValueError("Invalid performance result: " + name)
+        elapsed[name] = ms
+    return {"sampleCards": samples["cards"], "sampleQueries": samples["queries"], "performanceMs": elapsed}
+
+
+def audit_cell(folder, data, used, digests, totals):
+    cases = {k: v for k, v in data["cases"].items() if applies(folder.name, v)}
+    checks = read(folder / "checks.json")
+    if set(cases) != set(checks):
+        raise ValueError("Missing or unexpected case IDs")
+    errors = []
+    for key, row in checks.items():
+        status = row["status"]
+        if status not in TERMINAL:
+            raise ValueError(f"{key} invalid status")
+        if status != "PASS":
+            errors.append(f"{key} {status}")
+            continue
+        try:
+            if not isinstance(row["evidence"], list) or not row["evidence"] or not row["note"].strip():
+                raise ValueError("PASS requires the observed result and evidence")
+            for name in row["evidence"]:
+                document(folder, name)
+        except (OSError, ValueError, TypeError) as e:
+            errors.append(f"{key} {e}")
+    if errors:
+        return errors
+
+    def unique(key):
+        if key in used:
+            raise ValueError("Reused environment or evidence " + str(key))
+        used.add(key)
+
+    def passed(name):
+        row = read(document(folder, name))
+        if row.get("status") != "PASS":
+            raise ValueError(name + " did not pass")
+        return row
+
+    deployment, scenario = folder.name.rsplit("-", 1)
+    phases = ["cold", "rebind", "verify"]
+    upgrade = scenario == "upgrade"
+    if upgrade:
+        phases.insert(1, "update")
+    registry = read(document(folder, "registry.json"))
+    previous_time = fresh(data, registry["startedAt"])
+    required = [data["previous"], data["candidate"]] if upgrade else [data["candidate"]]
+    if registry["status"] != "stopped" or len(registry["rounds"]) != len(required):
+        raise ValueError("Missing or incomplete Verdaccio rounds")
+    for packages, pair in zip(registry["rounds"], required):
+        if len(packages) != 2 or {p["name"]: p["version"] for p in packages} != {
+                "@himate/knowledge-" + k: v for k, v in pair.items()} or not all(
+                re.fullmatch(r"[a-f0-9]{64}", p["sha256"]) for p in packages):
+            raise ValueError("Unverified Verdaccio versions/digests")
+        for p in packages:
+            key = (p["name"], p["version"])
+            if digests.setdefault(key, p["sha256"]) != p["sha256"]:
+                raise ValueError("Different package bytes for " + str(key))
+    original = None
+    for stage in phases:
+        browser = passed(stage + "/browser.json")
+        which = "previous" if upgrade and stage == "cold" else "candidate"
+        if (browser["stage"] != stage or browser["versions"] != data[which]
+                or browser["deployment"] != deployment or browser["hubBinding"] != data["hubBinding"][which]):
+            raise ValueError("Unexpected browser phase " + stage)
+        if stage == "update" and (browser["previous"] != data["previous"]
+                                  or browser["installs"] != int(data["previous"] != data["candidate"])):
+            raise ValueError("Wrong starting pair or update count")
+        started = fresh(data, browser["startedAt"])
+        if started < previous_time or fresh(data, browser["finishedAt"]) < started:
+            raise ValueError("Old or out-of-order browser evidence")
+        previous_time = fresh(data, browser["finishedAt"])
+        actual = browser["remoteRoot"] if deployment == "windows-ssh" else browser["root"]
+        if not actual.startswith("/") or browser["mode"] != ("ssh_mcp" if deployment == "windows-ssh" else "local"):
+            raise ValueError("Unexpected execution host")
+        if stage == "cold":
+            original = actual
+            unique(("library", deployment, original))
+            unique(("install", browser["conversationId"]))
+        if actual != original:
+            raise ValueError("Changed execution root across stages")
+    commands = passed("commands.json")
+    fresh(data, commands["startedAt"])
+    unique(("commands", deployment, commands["fixture"]))
+    if commands["deployment"] != deployment or not commands["steps"] or any(
+            item["outcome"] not in ("PASS", "EXPECTED_BLOCK") for item in commands["steps"]):
+        raise ValueError("Unverified command execution")
+    refusal = {"cli": "KNOWLEDGE_ROOT_UNAVAILABLE", "mcp": "KNOWLEDGE_UNCONFIGURED"}
+    expected = ["seven", "three", "seven"]
+    if commands.get("root_isolation") != {"clean": refusal, "legacy": refusal, "cli": expected, "mcp": expected}:
+        raise ValueError("Missing isolation evidence for explicit roots and ignored legacy state")
+    negatives = set()
+    for item in commands["steps"]:
+        if item["channel"] not in ("cli", "mcp"):
+            raise ValueError("Unknown command channel")
+        if item["outcome"] == "EXPECTED_BLOCK":
+            if item["codes"] != [item["expected_error"]]:
+                raise ValueError("Unexpected refusal code")
+            negatives.add((item["channel"], item["name"], item["expected_error"]))
+        elif item["status"] != "ok" or item.get("exit_code", 0) or item.get("is_error", False):
+            raise ValueError("Command returned an error")
+    if negatives != {("mcp", "knowledge_usage_upload", "USAGE_REPORTING_NOT_CONFIGURED"),
+                     ("cli", "usage upload", "USAGE_UPLOAD_UNREACHABLE"),
+                     ("cli", "usage collector", "USAGE_COLLECTOR_MOVED")}:
+        raise ValueError("Missing expected refusal or offline recovery scenario")
+    collector = commands["collector"]
+    if collector["first_upload"] < 1 or collector["repeated_upload"] != 0 or not collector["dashboard_reachable"]:
+        raise ValueError("Missing usage recovery and deduplication evidence")
+    for key in ("cli", "mcp"):
+        items = commands[key]
+        successful = {s["name"] for s in commands["steps"] if s["channel"] == key and s["outcome"] == "PASS"}
+        if (not isinstance(items, list) or not items or len(items) != len(set(items))
+                or set(items) != set(commands["advertised_" + key]) or successful != set(items)
+                or commands[key + "_version"] != data["candidate"][key]):
+            raise ValueError("Incomplete command inventory " + key)
+    proof = passed("skills.json")
+    fresh(data, proof["capturedAt"])
+    if (proof["candidateTree"] != data["sources"]["factumcore"]["tree"] or proof["cell"] != folder.name
+            or not proof["sessions"] or proof["missing"] or set(proof["skills"]) != set(data["skills"])):
+        raise ValueError("Skill evidence does not cover the frozen inventory")
+    for row in proof["sessions"]:
+        unique(("session", row["id"]))
+    datasets = audit_datasets(folder, data, deployment, passed, unique)
+    totals[folder.name] = {**datasets, "cases": len(checks), "skills": len(proof["skills"]), "sessions": len(proof["sessions"]),
+                           "cli": len(commands["cli"]), "mcp": len(commands["mcp"]),
+                           "calls": len(commands["steps"]), "expectedBlocks": len(negatives)}
+    return []
+
+
+def report(root):
+    data = read(root / "sources.json")
+    problems = {}
+    if data["cases"] != read(HERE / "cases.json") or data["controls"] != controls():
+        problems["cases"] = ["Controller or case definitions changed. Prepare a new run."]
+    used, digests, totals = set(), {}, {}
+    for cell in CELLS:
+        try:
+            errors = audit_cell(root / cell, data, used, digests, totals)
+        except (ValueError, TypeError, KeyError, OSError, AttributeError) as e:
+            errors = [str(e)]
+        if errors:
+            problems[cell] = errors
+    expected = {(flow, node, exit_id, to) for flow, nodes in read(HERE / "routes.json").items()
+                for node, (_, _, exits) in nodes.items() for exit_id, to in exits.items()}
+    try:
+        runtime = read(document(root, "branches.json"))
+        fresh(data, runtime["capturedAt"])
+        actual = {(r["flow"], r["node"], r["exit"], r["target"]) for r in runtime["edges"]}
+        if runtime.get("status") != "PASS" or not expected or actual != expected or len(runtime["edges"]) != len(expected):
+            raise ValueError("Missing or changed workflow branch")
+    except (ValueError, TypeError, OSError, KeyError, AttributeError) as e:
+        problems["routing"] = [str(e)]
+    result = {"status": "INCOMPLETE" if problems else "PASS", "cells": list(CELLS),
+              "sources": data["sources"], "previous": data["previous"], "candidate": data["candidate"],
+              "verified": totals, "workflowExits": len(expected) if "routing" not in problems else 0,
+              "issues": problems}
+    filename = root / ("summary-" + datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ") + ".json")
+    save(filename, result)
+    print(result["status"], filename)
+    for cell, issues in problems.items():
+        print(cell, *issues, sep="\n  ")
+    return 1 if problems else 0
+
+
+def main():
+    cli = argparse.ArgumentParser(description=__doc__)
+    subs = cli.add_subparsers(dest="action", required=True)
+    prepare_cmd = subs.add_parser("prepare")
+    prepare_cmd.add_argument("--previous", type=Path, required=True)
+    extract = subs.add_parser("export")
+    for cmd in (prepare_cmd, extract):
+        cmd.add_argument("--out", type=Path, required=True)
+        cmd.add_argument("--openflow", type=Path, required=True)
+        cmd.add_argument("--factumcore", type=Path, default=PROJECT)
+    for name in ("openflow", "factumcore"):
+        prepare_cmd.add_argument("--" + name + "-pr", action="append", type=int, default=[])
+    for cmd in (extract, subs.add_parser("report")):
+        cmd.add_argument("--run", type=Path, required=True)
+    args = cli.parse_args()
+    if args.action == "prepare":
+        prepare(args)
+    elif args.action == "export":
+        export(args)
+    else:
+        return report(args.run)
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main())
+    except (ValueError, KeyError, OSError, subprocess.SubprocessError) as exc:
+        sys.exit(str(exc))

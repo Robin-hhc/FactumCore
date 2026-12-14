@@ -390,7 +390,7 @@ Skill 包提供指引、参考和写作模板。Workflow 与 Skill 同在独立�
 
 用户通过 npm 安装模型和 CLI，运行 `knowledge --version` 检查入口，再运行 `knowledge setup` 安装锁定依赖。模型包校验并合并分片，生成执行账户可复用的完整 OCR 模型。解析器执行 standard OCR 时，默认读取本机模型；显式配置的知识库内模型继续使用原路径与校验。能力仓 `himate-skills` 的 `deploy.sh` 和 `deploy.ps1` 从本仓安装 OpenFlow Skill、CAC Skill、OpenFlow Workflow。知识根的 `config.yml` 和 `AGENTS.md` 由维护者按实际项目更新。部署顺序与选项见[使用指南](HiMate知识库使用指南.md)。
 
-OpenFlow 检查通过后，在实际执行端调用 `knowledge bind`，把目录保存为该 CLI 安装的默认库。宿主记录所选目录和执行路由，页面请求及已经确定知识根的流程继续使用各自所选的知识根。直接调用 CLI 或连接 MCP 时可以省略路径。需要固定解释器时可设 `HIMATE_KNOWLEDGE_PYTHON`，也可由宿主通过 `OPENFLOW_KNOWLEDGE_PYTHON` 单独覆盖。Windows 连接 Samba 知识库时使用 SSH 执行端的 CLI、路径和权限。
+OpenFlow 检查通过后，宿主记录所选目录和执行路由。启动 Knowledge MCP 时显式传入 `--knowledge-root`，后续业务命令沿用该连接核实的知识根。独立调用 CLI 也为每条业务命令指定同一个绝对知识根。需要固定解释器时可设 `HIMATE_KNOWLEDGE_PYTHON`，也可由宿主通过 `OPENFLOW_KNOWLEDGE_PYTHON` 单独覆盖。Windows 连接 Samba 知识库时使用 SSH 执行端的 CLI、路径和权限。
 
 OpenFlow 绑定时先检查目录和执行路由，再用 Setup 安装器检查实际执行端的工具与依赖。需要安装或更新时，用户可创建会话，由 Agent 使用 `hs-knowledge-setup` 补齐环境，宿主复查就绪后保存绑定。终端能否直接找到命令取决于其 PATH。能力包由 `himate-skills` 仓内的 deploy 脚本安装，模型由 npm 模型包准备。
 

@@ -11,6 +11,12 @@ import { extraDefinitions, ordinaryOperations, reportingOperations, writers, com
 import requestBudgets from './request-budgets.cjs';
 import { RequestBudget } from './request-context.js';
 
+const queryInstructions = [
+  '已绑定知识库时，开发修改现有功能、查配置、定位故障或补充任何技术事实与背景，都先查库。即使未提项目或只问通用协议也查。纯改写、限定只看给定材料、不依赖项目事实的独立新设计除外。',
+  '先读 hs-knowledge-query，再 knowledge_search → knowledge_read → 按证据核对当前源码。读卡返回前不并行定位特性代码。先搜一个特征词，搜空换短词或别名，证据不全针对缺口补搜。没有适用卡就说明缺口。',
+  '命中适用卡，每轮最终答复必须在结论旁保留对应 citation_markdown，短答和追问也一样。交付修改结果时，即使确认前已经引用，也要在最终回复中再次附上仍有效的原卡链接，说明原有依据。新行为由改动和测试证明。',
+].join('\n\n');
+
 const revision = z.string().min(1).max(128).optional();
 const id = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._:-]{0,159}$/);
 const text = length => z.string().max(length).regex(/^[^\u0000]*$/u);
@@ -108,7 +114,11 @@ export function createKnowledgeServer(config, runner, packageVersion, { timeouts
       return failure('KNOWLEDGE_REQUEST_FAILED', error.message);
     } finally { budget.dispose(); }
   }
-  const server = new McpServer({ name: '@himate/knowledge-mcp', version: packageVersion }, { capabilities: { tools: {} } });
+  const canQuery = config.profile === 'model' && allowed.has('published-search') && allowed.has('published-read');
+  const server = new McpServer({ name: '@himate/knowledge-mcp', version: packageVersion }, {
+    capabilities: { tools: {} },
+    instructions: canQuery ? queryInstructions : undefined,
+  });
   const context = view_revision => ({ contract: CONTRACT, root_id: config.root_id, knowledge_root: config.root,
     execution_id: config.execution_id, view_revision, projection_version: PROJECTION });
   const ok = (data, phase = 'listed') => ({ schema_version: '2.0', record_kind: 'result', status: 'ok', phase, data, diagnostics: [] });

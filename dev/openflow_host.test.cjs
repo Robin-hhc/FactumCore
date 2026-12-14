@@ -102,6 +102,7 @@ for (const override of [undefined, false]) {
     f.write();
     const config = loadConfig(f.filename);
     const env = environment(config, { PATH: 'original', SSH_AUTH_SOCK: 'existing-agent',
+      HIMATE_KNOWLEDGE_NPM_REGISTRY: 'http://127.0.0.1:14873',
       OPENFLOW_KNOWLEDGE_TOOLKIT_ROOT: 'unrelated-toolkit', OPENFLOW_KNOWLEDGE_PYTHON: 'unrelated-python',
       openflow_knowledge_toolkit_root: 'lower-toolkit', OpenFlow_Knowledge_Python: 'mixed-python', openflow_home: 'wrong-home' });
     assert.equal(env.OPENFLOW_KNOWLEDGE_TOOLKIT_ROOT, undefined);
@@ -115,6 +116,7 @@ for (const override of [undefined, false]) {
     assert.deepEqual(env.PATH.split(path.delimiter).slice(0, 3),
       [config.npmBin, path.dirname(config.python), path.dirname(process.execPath)]);
     assert.equal(env.SSH_AUTH_SOCK, 'existing-agent');
+    assert.equal(env.HIMATE_KNOWLEDGE_NPM_REGISTRY, 'http://127.0.0.1:14873');
     assert.equal(fs.existsSync(config.home), false);
   });
 }

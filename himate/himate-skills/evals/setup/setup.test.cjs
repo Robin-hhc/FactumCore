@@ -65,7 +65,7 @@ function fixture(t) {
     if (args.length >= 3 && args.includes("-c")) return respond(args.at(-1).includes("find_spec") ? "" : "3.12", state.pip || !args.at(-1).includes("find_spec") ? 0 : 1);
     if (args[0] === "config") return respond(args[2] === "@himate:registry" ? state.registry : "false");
     if (args[0] === "install") {
-      assert.deepEqual(args.slice(3), ["--registry", REGISTRY, "--allow-scripts=" + args[2]]);
+      assert.deepEqual(args.slice(3), ["--registry", state.expectedRegistry || REGISTRY, "--allow-scripts=" + args[2]]);
       if (args[2] === MODELS) installModels();
       if (args[2] === CLI && state.cliInstallError) return respond("", 1);
       if (args[2] === CLI) {
@@ -108,7 +108,7 @@ function fixture(t) {
       diagnostics: state.brokenConfig ? [{ code: "CONFIG_INVALID", message: "invalid config" }] : report.diagnostics,
     }, valid ? 0 : 3);
   };
-  const context = { toolRoot, execute, find: (name) => name.startsWith("npm") ? npm : name.startsWith("python") ? python : null };
+  const context = { toolRoot, execute, environment: {}, find: (name) => name.startsWith("npm") ? npm : name.startsWith("python") ? python : null };
   const setup = (action, scope) => runSetup([action, "--knowledge-root", root,
     ...(scope ? ["--capability", scope] : []), "--json"], context);
   const changes = () => probes.filter(([action]) => action === "install" || action === "setup");
@@ -163,6 +163,49 @@ function mcpFixture(t, create = fixture) {
   return { ...f, home, activeFile, compatibility, calls,
     withMcp: action => runSetup([action, "--knowledge-root", f.root, "--with-mcp", "--json"], f.context) };
 }
+
+test("one registry override covers release discovery, installation, activation and the offline recheck", t => {
+  const f = mcpFixture(t);
+  const registry = "http://127.0.0.1:14873/team";
+  f.context.environment.HIMATE_KNOWLEDGE_NPM_REGISTRY = registry + "/";
+  f.state.registry = registry;
+  assert.equal(f.withMcp("check").status, "needs_setup");
+  assert.equal(f.withMcp("install").status, "ready");
+  const calls = f.calls.filter(([command]) => ["view", "install"].includes(command));
+  assert.ok(calls.some(([command]) => command === "view"));
+  assert.equal(calls.filter(([command]) => command === "install").length, 2);
+  for (const args of calls) assert.equal(args[args.indexOf("--registry") + 1], registry);
+  assert.equal(JSON.parse(fs.readFileSync(f.activeFile)).registry, registry);
+  f.context.environment.HIMATE_KNOWLEDGE_NPM_REGISTRY = registry;
+  f.state.registryOffline = true;
+  assert.equal(f.withMcp("check").status, "ready");
+  delete f.context.environment.HIMATE_KNOWLEDGE_NPM_REGISTRY;
+  assert.equal(f.withMcp("check").diagnostics.at(-1).code, "KNOWLEDGE_MCP_INSTALL_UNVERIFIED");
+});
+
+test("standalone CLI and optional models use the same override, default remains the internal registry", t => {
+  const f = fixture(t);
+  f.state.expectedRegistry = "https://registry.example.test/verdaccio";
+  f.context.environment.HIMATE_KNOWLEDGE_NPM_REGISTRY = "https://Registry.Example.test:443/verdaccio/";
+  assert.equal(f.setup("install", "ocr").status, "ready");
+  assert.deepEqual(f.changes().filter(([cmd]) => cmd === "install").map(args => args[2]).sort(), [CLI, MODELS]);
+});
+
+test("an invalid or conflicting source never falls through to npm view or install", t => {
+  const f = mcpFixture(t);
+  for (const value of ["", "file:///tmp", "https://user:secret@example.test", "http://x/?token=secret",
+    "https://example.test/#secret", "https://example.test/\nother", "http://x/$(whoami)"]) {
+    f.context.environment.HIMATE_KNOWLEDGE_NPM_REGISTRY = value;
+    const report = f.withMcp("install");
+    assert.equal(report.diagnostics.at(-1).code, "NPM_REGISTRY_INVALID");
+    assert.ok(!JSON.stringify(report).includes("secret"));
+  }
+  f.context.environment.HIMATE_KNOWLEDGE_NPM_REGISTRY = "http://127.0.0.1:14873";
+  f.state.registry = REGISTRY;
+  assert.equal(f.withMcp("check").diagnostics.at(-1).code, "NPM_REGISTRY_CONFLICT");
+  assert.deepEqual(f.calls, []);
+  assert.deepEqual(f.changes(), []);
+});
 
 test("a host binding prepares the recommended CLI when the existing one cannot bind", t => {
   const f = mcpFixture(t);

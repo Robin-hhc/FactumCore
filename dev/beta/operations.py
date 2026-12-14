@@ -7,6 +7,7 @@ collector runs on loopback and crontab is a private file adapter.
 
 import argparse
 import ast
+from contextlib import contextmanager
 from datetime import datetime, timezone
 import hashlib
 import json
@@ -55,9 +56,6 @@ def cli_commands(help_text, command_help):
         elif group == 'query':
             commands.add(group)
             actions = re.findall(r'\| ([a-z][\w-]+) ', syntax)
-        elif group == 'bind':
-            commands.add(group)
-            actions = re.findall(r'--[\w-]+', syntax)
         else:
             commands.add(group)
             continue
@@ -123,6 +121,15 @@ def checked_result(value):
             and all(isinstance(item, dict) for item in value['diagnostics'])):
         raise ValueError('Expected a complete Knowledge 2.0 result envelope')
     return value
+
+
+def root_option(args, root):
+    """Keep machine setup and account-level tasks independent of the library."""
+    if (args[0] in ('--version', 'setup', 'install-command')
+            or (args[0] == 'doctor' and '--environment-only' in args)
+            or args[:2] in (('usage', 'run'), ('usage', 'schedule'), ('usage', 'collector'))):
+        return []
+    return ['--knowledge-root', str(root)]
 
 
 def mcp_definitions(source):
@@ -215,6 +222,7 @@ class Stdio:
             self.stream.terminate()
             self.stream.wait(timeout=5)
         self.reader.close()
+        self.stream.stdout.close()
 
 
 class Matrix:
@@ -223,6 +231,10 @@ class Matrix:
         self.work = Path(args.run)
         if not self.work.is_absolute() or self.work.resolve() != self.work:
             raise ValueError('--run must be a new absolute directory without symlinks or traversal')
+        # Rootless negative tests must never fall back to an operator's library.
+        if any((p / 'governance/sources.lock.yaml').is_file()
+               or ((p / 'knowledge').is_dir() and (p / 'docs-raw').is_dir()) for p in self.work.parents):
+            raise ValueError('--run must be outside any knowledge library')
         self.work.mkdir(mode=0o700)
         self.library = self.work / 'library'
         self.report = {'deployment': args.deployment, 'fixture': str(self.library),
@@ -252,7 +264,7 @@ class Matrix:
         if (cli_package / 'runtime/deployment/team-usage-policy.json').exists():
             raise ValueError('Use a test build without an external usage endpoint')
         # Reuse the installed npm launcher and its unmodified postinstall, but
-        # give it an entirely separate installation, binding and usage DB.
+        # give it an entirely separate installation, state and usage DB.
         subprocess.run([self.args.node, cli_package / 'distribution/npm/install.js'],
                        cwd=self.work, env=self.env, check=True, capture_output=True, timeout=60)
         self.report['manifest_sha256'] = digest(self.work / 'HOME/.himate/knowledge/runtime/manifest.json')
@@ -294,9 +306,10 @@ class Matrix:
             self.report['steps'].append(step)
             self.save()
 
-    def cli(self, *args, request=None, expected=None):
+    def cli(self, *args, request=None, expected=None, root=None):
         def invoke(step):
             options = [] if args == ('--version',) else ['--json']
+            options += root_option(args, root or self.library)
             if request is not None:
                 options += ['--input', '-']
             output = subprocess.run([self.args.cli, *args, *options], cwd=self.work, env=self.env,
@@ -314,7 +327,7 @@ class Matrix:
             return checked_result(response)
         name = args[0]
         if len(args) > 1 and (args[0] in ('source', 'repo', 'usage', 'library', 'raw', 'panel', 'maintain', 'ingest', 'patrol')
-                              or args[:2] in (('query', 'read'), ('query', 'search'), ('bind', '--clear'), ('bind', '--show'))):
+                              or args[:2] in (('query', 'read'), ('query', 'search'))):
             name += ' ' + args[1]
         return self.record('cli', name, invoke, expected)
 
@@ -327,22 +340,30 @@ class Matrix:
         return self.record('mcp', f'knowledge_{name}', invoke, expected)
 
     def fixture(self):
-        root = self.library
         shim = self.work / 'bin' / 'crontab'
         write(shim, '#!/bin/sh\nset -eu\nfile="$HOME/acceptance-crontab"\n'
               'case "$1" in\n-l) if [ -f "$file" ]; then cat "$file"; else echo "no crontab" >&2; exit 1; fi ;;\n'
               '-) cat > "$file" ;;\n*) exit 2 ;;\nesac\n')
         shim.chmod(0o700)
         self.report['scheduler_environment'] = 'owned crontab adapter fixture'
+        (self.work / 'empty-hooks').mkdir()
+        self.cli('--version')
+        self.cli('doctor', '--environment-only', '--dependencies-only')
+        self.seed(self.library, 7, 'seven')
+        self.other = self.work / 'alternate' / 'library'
+        self.seed(self.other, 3, 'three')
+
+    def seed(self, root, count, word):
+        code = root.parent / 'code'
+        body = f'# Aster retry\n\nAster retries exactly {word} times.\n'
         write(root / 'config.yml', "schema_version: '2.0'\nworkspace_id: full-operations\ncode_root: ../code\nmodules:\n- path: radio\n")
         write(root / 'governance/sources.lock.yaml', "schema_version: '2.0'\nresources: []\nsnapshots: []\n")
         write(root / '.gitignore', '.build/\n.scratch/\nartifacts/\n')
-        write(root / 'docs-raw/specs/aster.md', '# Aster retry\n\nAster retries exactly seven times.\n')
-        write(self.work / 'code/radio/retry.c', 'int retries(void) { return 7; }\n')
+        write(root / 'docs-raw/specs/aster.md', body)
+        write(code / 'radio/retry.c', f'int retries(void) {{ return {count}; }}\n')
         (root / 'knowledge/rules').mkdir(parents=True)
         empty_hooks = self.work / 'empty-hooks'
-        empty_hooks.mkdir()
-        for repo in (root, self.work / 'code'):
+        for repo in (root, code):
             def git(*words):
                 subprocess.run(['git', '-C', str(repo), *words], text=True, check=True, capture_output=True, env=self.env, timeout=20)
             git('init', '--quiet', '--initial-branch=master')
@@ -352,25 +373,22 @@ class Matrix:
             git('add', '.')
             git('commit', '--quiet', '-m', 'Synthetic baseline')
             git('update-ref', 'refs/remotes/origin/master', 'HEAD')
-        self.cli('--version')
-        self.cli('doctor', '--environment-only', '--dependencies-only')
-        assert self.cli('bind', '--show').get('knowledge_root') is None
-        self.cli('bind', str(root))
-        assert self.cli('bind', '--show').get('knowledge_root') == str(root)
-        self.cli('source', 'register', request={'path': 'docs-raw/specs/aster.md', 'source_id': 'doc-aster'})
-        self.cli('source', 'register', request={'kind': 'code', 'path': 'code/radio/retry.c', 'source_id': 'code-retry'})
+        self.cli('source', 'register', root=root, request={'path': 'docs-raw/specs/aster.md', 'source_id': 'doc-aster'})
+        self.cli('source', 'register', root=root, request={'kind': 'code', 'path': 'code/radio/retry.c', 'source_id': 'code-retry'})
         write(root / 'knowledge/rules/shared.md', '---\n' + json.dumps({'id': 'shared', 'tags': ['radio'],
               'doc_ref': [{'doc_id': 'doc-aster', 'line_start': 1, 'line_end': 3}],
               'code_ref': [{'code_id': 'code-retry', 'line_start': 1, 'line_end': 1, 'symbol': 'retries'}]})
-              + '\n---\n# Aster retry\n\nAster retries exactly seven times.\n')
-        self.cli('maintain', 'reindex')
+              + '\n---\n' + body)
+        self.cli('maintain', 'reindex', root=root)
 
-    def run_tools(self):
-        with (self.work / 'mcp.stderr').open('w', encoding='utf-8') as stderr:
+    @contextmanager
+    def connected(self, root):
+        with (self.work / 'mcp.stderr').open('a', encoding='utf-8') as stderr:
             config = self.work / 'host-profile.json'
             declarations = self.report['command_map']
             write(config, json.dumps({'profile': 'host', 'allowed_operations': list(declarations)}))
-            self.client = Stdio([self.args.node, self.args.mcp, '--config', str(config)], self.work, stderr, self.env)
+            self.client = Stdio([self.args.node, self.args.mcp, '--knowledge-root', str(root), '--config', str(config)],
+                                self.work, stderr, self.env)
             try:
                 self.client.send('initialize', {'protocolVersion': '2025-11-25', 'capabilities': {},
                                                 'clientInfo': {'name': 'beta-acceptance', 'version': '1'}})
@@ -390,9 +408,49 @@ class Matrix:
                 self.save()
                 if sorted(names) != sorted(declarations.values()):
                     raise ValueError('tools/list differs from the installed MCP declarations')
-                self.exercise_tools()
+                yield
             finally:
                 self.client.close()
+
+    def missing_root(self):
+        # These are the only deliberately unscoped library requests.
+        def probe(*args):
+            return subprocess.run(args, cwd=self.work, env=self.env, encoding='utf-8',
+                                  input='', capture_output=True, timeout=30)
+        cli = probe(self.args.cli, 'read', 'shared', '--json')
+        refusal = checked_result(json.loads(cli.stdout))
+        codes = [item['code'] for item in refusal['diagnostics']]
+        assert (cli.returncode, refusal['status'], refusal['phase'], codes) == (
+            2, 'error', 'invalid', ['KNOWLEDGE_ROOT_UNAVAILABLE']), refusal
+        mcp = probe(self.args.node, self.args.mcp)
+        assert mcp.returncode == 1 and 'KNOWLEDGE_UNCONFIGURED' in mcp.stderr and '--knowledge-root' in mcp.stderr, mcp
+        return {'cli': codes[0], 'mcp': 'KNOWLEDGE_UNCONFIGURED'}
+
+    def run_tools(self):
+        # Test a legacy per-installation record only under this fresh, private HOME.
+        old = self.work / 'HOME/.himate/knowledge/state/binding.json'
+        assert not old.exists()
+        evidence = {'clean': self.missing_root(), 'cli': [], 'mcp': []}
+        old.parent.mkdir(parents=True, exist_ok=True)
+        with old.open('x', encoding='utf-8') as stream:
+            json.dump({'knowledge_root': str(self.other)}, stream)
+        before = digest(old)
+        evidence['legacy'] = self.missing_root()
+
+        for root, word in [(self.library, 'seven'), (self.other, 'three'), (self.library, 'seven')]:
+            cli = self.cli('read', 'shared', root=root)
+            with self.connected(root):
+                context = self.tool('read_context')
+                assert context['knowledge_root'] == str(root), context
+                mcp = self.tool('read', {'card_id': 'shared', 'view_revision': context['view_revision']})
+            for name, data in [('cli', cli), ('mcp', mcp)]:
+                assert data['card_id'] == 'shared' and f'exactly {word} times.' in data['body'], data
+                evidence[name].append(word)
+        with self.connected(self.library):
+            self.exercise_tools()
+        self.direct_cli()
+        assert digest(old) == before, 'Commands changed the old installation state'
+        self.report['root_isolation'] = evidence
 
     def exercise_tools(self):
         tool = self.tool
@@ -596,8 +654,6 @@ class Matrix:
         cli('repo', 'status')
         cli('repo', 'commit', request={'approved': True, 'upload': False,
              'message': 'test: finish direct CLI acceptance fixture'})
-        cli('bind', '--clear')
-        assert cli('bind', '--show').get('knowledge_root') is None
 
     def plan(self, task):
         data = {'cards': []}
@@ -611,7 +667,6 @@ class Matrix:
             self.prepare()
             self.fixture()
             self.run_tools()
-            self.direct_cli()
             if not coverage(self.report):
                 raise ValueError('Execution did not cover the advertised CLI and MCP interfaces')
             self.report['status'] = 'PASS'

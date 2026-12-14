@@ -44,13 +44,13 @@ function fixture(t) {
   const state = { dependencies: false, documents: false, libreOfficeGap: null, pip: true, cliInstallError: false,
     brokenConfig: false, registry: "undefined", reportedRoot: root, setupPython: python };
   const probes = [];
-  const installCli = (version = VERSION) => {
+  const installCli = () => {
     write(path.join(toolRoot, "knowledge.py"), "# fixture");
-    write(path.join(toolRoot, "runtime", "manifest.json"), { version });
-    write(path.join(packageRoot, "package.json"), { name: CLI, version, bin: { knowledge: "distribution/npm/knowledge.js" } });
+    write(path.join(toolRoot, "runtime", "manifest.json"), { version: VERSION });
+    write(path.join(packageRoot, "package.json"), { name: CLI, version: VERSION, bin: { knowledge: "distribution/npm/knowledge.js" } });
     const script = "// dispatcher test fixture";
     write(dispatcher, script);
-    write(path.join(toolRoot, ".install.json"), { package: CLI, version, packageRoot,
+    write(path.join(toolRoot, ".install.json"), { package: CLI, version: VERSION, packageRoot,
       launcherSha256: createHash("sha256").update(script).digest("hex") });
   };
   const installModels = () => {
@@ -164,19 +164,15 @@ function mcpFixture(t, create = fixture) {
     withMcp: action => runSetup([action, "--knowledge-root", f.root, "--with-mcp", "--json"], f.context) };
 }
 
-test("a host binding prepares the recommended CLI when the existing one cannot bind", t => {
+test("an unsupported binding option fails before inspecting or changing the installation", t => {
   const f = mcpFixture(t);
-  f.installCli("0.26.30");
-  const run = action => runSetup([action, "--knowledge-root", f.root, "--with-mcp", "--require-bind", "--json"], f.context);
-  const check = run("check");
-  assert.equal(check.status, "needs_setup", JSON.stringify(check));
-  assert.ok(check.planned.includes("install_cli"));
-  assert.equal(check.mcp.cliVersion, VERSION);
-  assert.ok(check.diagnostics.some(diagnostic => diagnostic.code === "KNOWLEDGE_CLI_UPDATE_REQUIRED"));
-  const ready = run("install");
-  assert.equal(ready.status, "ready", JSON.stringify(ready));
-  assert.equal(ready.knowledge.version, VERSION);
-  assert.equal(ready.mcp.cliVersion, VERSION);
+  for (const action of ["check", "install"]) {
+    const result = runSetup([action, "--knowledge-root", f.root, "--with-mcp", "--require-bind", "--json"], f.context);
+    assert.equal(result.status, "blocked");
+    assert.equal(result.diagnostics[0].code, "INVALID_ARGUMENT");
+  }
+  assert.deepEqual(f.probes, []);
+  assert.deepEqual(f.calls, []);
 });
 
 test("with-mcp cold install fixes one published pair and verifies it without asking for global MCP changes", t => {

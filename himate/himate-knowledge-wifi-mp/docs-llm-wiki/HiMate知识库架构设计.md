@@ -141,7 +141,7 @@ L3—L6 使用各自专用的备料、修订、独立审阅和发布 Skill，只
 
 ### 5.2 运行位置与组件分发
 
-执行端的 `knowledge` 通过 `bind` 记住一个默认知识根。CLI 调用可省略根目录，单次指定的 `--knowledge-root` 优先。未显式指定知识根的 MCP 在连接初始化时读取这个默认值，连接存续期间使用同一库。OpenFlow 的知识库页面和 MCP Hub 共用绑定入口，先确定执行端和目录，再在实际执行端保存绑定。Windows 选择 Samba 目录时，OpenFlow 通过 SSH 用 Linux 绝对路径调用远端 CLI。知识根决定配置、原件、卡片、索引和其他业务输出。
+OpenFlow 在知识库页面保存所选目录和执行方式。启动 Knowledge MCP 或直接使用 CLI 访问知识库时，通过 `--knowledge-root` 指定执行端的绝对知识根。MCP 在本次连接期间使用该根。Windows 选择 Samba 目录时，OpenFlow 通过 SSH 在 Linux 端执行命令，传入映射对应的 Linux 路径。知识根决定配置、原件、卡片、索引和其他业务输出。
 
 工具包提供安装入口、运行依赖、共用规则、CLI 和离线模型。能力包提供自带参考与模板的 Skill，以及引用 Skill ID 的 Workflow。Agent 在节点加载对应 Skill，结合任务输入查阅随包材料并调用已安装的 CLI。
 
@@ -149,7 +149,7 @@ L3—L6 使用各自专用的备料、修订、独立审阅和发布 Skill，只
 
 终端、自动化、Agent 和 OpenFlow 统一使用 `knowledge`。工作台用 `doctor --environment-only --json` 检查宿主环境，用 `setup --jsonl` 安装环境。CLI 用选定的 Python 运行 pip，在该解释器的安装位置补齐锁定依赖，并用同一解释器复查。环境检查和安装可以在绑定前执行。模型 npm 包在执行账户的工具目录准备完整模型，standard OCR 默认从该位置读取，显式配置的知识库内模型继续可用。
 
-npm 在全局命令目录注册 `knowledge`，`setup` 会复用该启动器。宿主须继承包含 npm 命令目录的 PATH。手动部署时，Windows 在 `%LOCALAPPDATA%\HiMate\bin` 生成 `knowledge.cmd` 并更新执行账户的 PATH，Linux 默认在 `~/.local/bin` 生成 `knowledge`。旧源码部署可显式配置 `OPENFLOW_KNOWLEDGE_TOOLKIT_ROOT`，宿主的 `OPENFLOW_KNOWLEDGE_PYTHON` 是可选的解释器覆盖项。
+npm 在全局命令目录注册 `knowledge`，`setup` 会复用该启动器。终端按命令名调用时需要 npm 命令目录在 PATH 中。宿主可沿用 Setup 核验的受管入口，旧版宿主或安装器可能仍依赖 PATH。手动部署时，Windows 在 `%LOCALAPPDATA%\HiMate\bin` 生成 `knowledge.cmd` 并更新执行账户的 PATH，Linux 默认在 `~/.local/bin` 生成 `knowledge`。旧源码部署可显式配置 `OPENFLOW_KNOWLEDGE_TOOLKIT_ROOT`，宿主的 `OPENFLOW_KNOWLEDGE_PYTHON` 是可选的解释器覆盖项。
 
 ### 5.3 HiMate Knowledge目录架构
 

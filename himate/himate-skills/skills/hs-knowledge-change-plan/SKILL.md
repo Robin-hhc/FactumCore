@@ -5,7 +5,7 @@ description: 阅读本批文档或来源撤回任务，决定知识卡编辑动�
 
 # 制定简短编辑计划
 
-沿用本轮已确认的知识根和执行端。首次单独使用时，用当前会话的 `knowledge_doctor` 核对目标。采用 CLI 且未指定目标时，在实际执行端用 `knowledge bind --show --json` 确认默认库属于本次任务，再用 `knowledge doctor --knowledge-root <知识根绝对路径> --json` 复查。读取目标根的 `AGENTS.md` 和 `config.yml`，交接和暂存都沿用这个知识根。明确缺少命令、启动入口或运行依赖时，加载 `hs-knowledge-setup`，在同一执行端补齐并复查。
+沿用本轮已确认的知识根和执行端。首次单独使用时，目标不明确就先询问用户。用当前会话的 `knowledge_doctor` 核对目标。使用 CLI 时，运行 `knowledge doctor --knowledge-root "<知识根绝对路径>" --json` 核对目标和版本，后续每步都显式传入同一 `--knowledge-root`。读取目标根的 `AGENTS.md` 和 `config.yml`，交接和暂存都沿用这个知识根。明确缺少命令、启动入口或运行依赖时，加载 `hs-knowledge-setup`，在同一执行端补齐并复查。
 
 ## 阅读和决策
 

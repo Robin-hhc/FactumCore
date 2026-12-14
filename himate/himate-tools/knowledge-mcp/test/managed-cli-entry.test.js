@@ -97,41 +97,15 @@ test('verified metadata cannot make an entry inside the library executable', asy
   assert.match(blocked.cliError.diagnostics[0].message, /outside the knowledge root/iu);
 });
 
-function bindingReply(knowledgeRoot, diagnostic) {
-  return `
-const assert = require('node:assert/strict');
-assert.deepEqual(process.argv.slice(2), ['bind', '--show', '--json']);
-console.log(JSON.stringify(${JSON.stringify({ schema_version: '2.0', record_kind: 'result',
-    status: diagnostic ? 'blocked' : 'ok', phase: diagnostic ? 'blocked' : (knowledgeRoot ? 'bound' : 'unbound'),
-    data: { knowledge_root: knowledgeRoot }, diagnostics: diagnostic ? [diagnostic] : [] })}));
-process.exitCode = ${diagnostic ? 2 : 0};
-`;
-}
-
-test('rootless MCP resolves a binding through the managed dispatcher with no CLI on PATH', async t => {
+test('missing roots fail before any managed CLI or PATH discovery', async t => {
   const f = await fixture(t);
-  const entry = await f.install(path.join(f.base, 'verified-rootless-prefix'), '0.26.31', bindingReply(f.root));
-  const config = await loadConfiguration([]);
-  assert.equal(config.root, f.root);
-  assert.deepEqual(config.cli, { command: process.execPath, args: [entry] });
-  assert.equal(config.managedCliVerified, true);
-});
-
-test('rootless MCP does not fall back to the working directory for unbound or stale CLI state', async t => {
-  const f = await fixture(t);
-  const prefix = path.join(f.base, 'rootless-binding-errors');
-  await f.install(prefix, '0.26.31', bindingReply(null));
-  await assert.rejects(loadConfiguration([]), { code: 'KNOWLEDGE_UNCONFIGURED' });
-  await f.install(prefix, '0.26.31', bindingReply(f.root, {
-    code: 'KNOWLEDGE_BOUND_ROOT_UNAVAILABLE', message: 'The bound knowledge root is unavailable.'
-  }));
-  await assert.rejects(loadConfiguration([]), { code: 'KNOWLEDGE_BOUND_ROOT_UNAVAILABLE' });
-  await f.install(prefix, '0.26.31', bindingReply(path.join(f.base, 'library-unavailable')));
-  await assert.rejects(loadConfiguration([]), { code: 'KNOWLEDGE_BOUND_ROOT_UNAVAILABLE' });
-});
-
-test('rootless MCP requires a managed or explicitly configured CLI before root discovery', async t => {
-  const f = await fixture(t);
+  const missing = { code: 'KNOWLEDGE_UNCONFIGURED', message: /--knowledge-root/u };
+  await assert.rejects(loadConfiguration([]), missing);
   await f.addPathEntry();
-  await assert.rejects(loadConfiguration([]), { code: 'KNOWLEDGE_CLI_UNAVAILABLE' });
+  await assert.rejects(loadConfiguration([]), missing);
+  await f.install(path.join(f.base, 'verified-prefix'));
+  await assert.rejects(loadConfiguration([]), missing);
+  await assert.rejects(loadConfiguration(['--config', path.join(f.base, 'missing.json')]), missing);
+  await assert.rejects(loadConfiguration(['--knowledge-root', '.']), /native absolute path/u);
+  await assert.rejects(loadConfiguration(['--knowledge-root', f.root, '--knowledge-root', f.root]), /Duplicate knowledge root/u);
 });

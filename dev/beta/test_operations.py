@@ -27,7 +27,6 @@ class CommandsTest(unittest.TestCase):
                      'Upload intake: intake-preflight, intake-save.',
             'source': '[ACTION]\n\nActions: list (default), extract.',
             'query': '[TEXT | search TEXT | read CARD_ID]',
-            'bind': '[DIRECTORY | --show | --clear]',
             'new-command': '[--flag]',
         }
         listing = '\n'.join(f'  {name:<17} Summary' for name in lines)
@@ -36,7 +35,7 @@ class CommandsTest(unittest.TestCase):
             '--version', 'future list', 'future refresh', 'future added',
             'panel raw-save', 'panel raw-mkdir', 'panel raw-rmdir', 'panel intake-preflight',
             'panel intake-save', 'source', 'source list', 'source extract', 'query', 'query search', 'query read',
-            'bind', 'bind --show', 'bind --clear', 'new-command',
+            'new-command',
         })
         with self.assertRaises(ValueError):
             operations.cli_commands('  group  Summary', lambda _: 'usage: knowledge group ACTION')
@@ -44,14 +43,54 @@ class CommandsTest(unittest.TestCase):
     def test_registration_and_undocumented_aliases_are_independent_of_help(self):
         runtime = Path(__file__).resolve().parents[2] / 'himate/himate-tools/knowledge-cli/runtime'
         with self.assertRaisesRegex(ValueError, 'registration differs'):
-            operations.declared_cli(runtime, ['bind'])
-        groups = ('doctor setup bind install-command search read library usage raw source ingest repo maintain '
+            operations.declared_cli(runtime, ['read'])
+        groups = ('doctor setup install-command search read library usage raw source ingest repo maintain '
                   'patrol query panel review lint apply status').split()
         full = operations.declared_cli(runtime, groups)
         for action in ('source resolve-source', 'maintain references', 'maintain audit-references',
                        'panel raw-save', 'panel intake-save', 'raw preflight', 'ingest check'):
             self.assertIn(action, full)
         self.assertNotIn('usage collector', full)
+
+    def test_only_business_calls_receive_the_explicit_target(self):
+        root = self.base / 'library A'
+        for call in ('read shared', 'doctor', 'query search Aster', 'maintain reindex',
+                     'usage upload', 'usage summary', 'usage configure', 'repo commit', 'raw save'):
+            with self.subTest(call=call):
+                self.assertEqual(operations.root_option(tuple(call.split()), root), ['--knowledge-root', str(root)])
+        for call in ('--version', 'setup --dependencies-only', 'install-command --bin-dir /bin',
+                     'doctor --environment-only --dependencies-only', 'usage run', 'usage schedule', 'usage collector'):
+            with self.subTest(call=call):
+                self.assertEqual(operations.root_option(tuple(call.split()), root), [])
+
+    def test_unscoped_check_cannot_run_below_an_existing_library(self):
+        for subdir in ('docs-raw', 'knowledge', 'child'):
+            (self.base / subdir).mkdir()
+        target = self.base / 'child/matrix'
+        with self.assertRaisesRegex(ValueError, 'outside any knowledge library'):
+            operations.Matrix(Namespace(run=target, deployment='linux'))
+        self.assertFalse(target.exists())
+
+    def test_rootless_probes_require_specific_cli_and_mcp_errors(self):
+        runner = operations.Matrix(Namespace(run=self.base / 'isolated', deployment='linux',
+                                             cli='cli', node='node', mcp='mcp'))
+        runner.env = {'HOME': str(runner.work / 'HOME')}
+        rejected = {'schema_version': '2.0', 'record_kind': 'result', 'status': 'error', 'phase': 'invalid',
+                    'data': {}, 'diagnostics': [{'code': 'KNOWLEDGE_ROOT_UNAVAILABLE'}]}
+        cli = Namespace(returncode=2, stdout=json.dumps(rejected))
+        mcp = Namespace(returncode=1, stderr='knowledge-mcp: KNOWLEDGE_UNCONFIGURED: Provide --knowledge-root')
+        with patch.object(operations.subprocess, 'run', side_effect=[cli, mcp]) as probe:
+            self.assertEqual(runner.missing_root(),
+                             {'cli': 'KNOWLEDGE_ROOT_UNAVAILABLE', 'mcp': 'KNOWLEDGE_UNCONFIGURED'})
+            self.assertEqual(probe.call_args_list[0].args[0], ('cli', 'read', 'shared', '--json'))
+            self.assertEqual(probe.call_args_list[1].args[0], ('node', 'mcp'))
+            for call in probe.call_args_list:
+                self.assertEqual(call.kwargs['cwd'], runner.work)
+                self.assertEqual(call.kwargs['env'], runner.env)
+        for outputs in ([cli, Namespace(returncode=1, stderr='unrelated error')],
+                        [Namespace(returncode=0, stdout=json.dumps(rejected))]):
+            with patch.object(operations.subprocess, 'run', side_effect=outputs), self.assertRaises(AssertionError):
+                runner.missing_root()
 
     def test_malformed_or_truncated_success_does_not_pass(self):
         result = {'schema_version': '2.0', 'record_kind': 'result', 'status': 'ok',
@@ -74,8 +113,8 @@ class CommandsTest(unittest.TestCase):
         self.assertEqual(operations.mcp_definitions(self.base), {'op': 'knowledge_op', 'new-op': 'knowledge_new_op'})
 
     def test_added_tools_and_expected_blocks_cannot_replace_success(self):
-        report = {'advertised_cli': ['bind'], 'advertised_mcp': ['knowledge_op'], 'steps': [
-            {'name': 'bind', 'channel': 'cli', 'outcome': 'PASS'},
+        report = {'advertised_cli': ['read'], 'advertised_mcp': ['knowledge_op'], 'steps': [
+            {'name': 'read', 'channel': 'cli', 'outcome': 'PASS'},
             {'name': 'knowledge_op', 'channel': 'mcp', 'outcome': 'EXPECTED_BLOCK'},
         ]}
         self.assertFalse(operations.coverage(report))
@@ -85,8 +124,8 @@ class CommandsTest(unittest.TestCase):
         report['advertised_cli'].append('future added')
         self.assertFalse(operations.coverage(report))
         self.assertEqual(report['missing_cli'], ['future added'])
-        report['advertised_cli'] = ['bind']
-        report['steps'].append({'name': 'bind', 'channel': 'cli', 'outcome': 'FAIL'})
+        report['advertised_cli'] = ['read']
+        report['steps'].append({'name': 'read', 'channel': 'cli', 'outcome': 'FAIL'})
         self.assertFalse(operations.coverage(report))
 
     def test_machine_status_and_error_code_must_both_match(self):

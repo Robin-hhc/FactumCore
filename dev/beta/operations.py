@@ -1,0 +1,645 @@
+"""Exercise the installed Knowledge CLI and stdio MCP on a Linux execution host.
+
+Run locally or via SSH with a new --run directory. The deployment label does
+not attest to transport or UI coverage. Drafts and reviews are scripted, the
+collector runs on loopback and crontab is a private file adapter.
+"""
+
+import argparse
+import ast
+from datetime import datetime, timezone
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import selectors
+import socket
+import subprocess
+import sys
+import time
+from urllib.request import build_opener, ProxyHandler
+
+
+def write(path, value):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(value, encoding="utf-8")
+
+
+def digest(path):
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def cli_commands(help_text, command_help):
+    """Parse public help from the executable, independently of the scripted calls."""
+    commands = {'--version'}
+    groups = re.findall(r'^  ([a-z][\w-]+) +\S', help_text, re.M)
+    if not groups or len(set(groups)) != len(groups):
+        raise ValueError('Cannot identify CLI command groups')
+    for group in groups:
+        text = command_help(group)
+        usage, _, description = text.partition('\n\n')
+        usage = ' '.join(usage.split())
+        prefix = f'usage: knowledge {group} '
+        if not usage.startswith(prefix):
+            raise ValueError(f'Unknown help format for {group}')
+        syntax = usage[len(prefix):]
+        choices = re.match(r'\[?\{([^}]+)\}', syntax)
+        if choices:
+            actions = [item.strip() for item in choices[1].split(',')]
+        elif syntax.startswith(('ACTION', '[ACTION]')):
+            if syntax.startswith('[ACTION]'):
+                commands.add(group)
+            rows = re.findall(r'^[\w ]+: ([a-z, ()-]+)\.$', description, re.M)
+            actions = [item.strip().removesuffix(' (default)') for row in rows for item in row.split(',')]
+        elif group == 'query':
+            commands.add(group)
+            actions = re.findall(r'\| ([a-z][\w-]+) ', syntax)
+        elif group == 'bind':
+            commands.add(group)
+            actions = re.findall(r'--[\w-]+', syntax)
+        else:
+            commands.add(group)
+            continue
+        if syntax.startswith('[{'):
+            commands.add(group)
+        if not actions or any(not re.fullmatch(r'(?:--)?[a-z][\w-]*', item) for item in actions):
+            raise ValueError(f'Cannot enumerate CLI actions for {group}')
+        commands.update(f'{group} {action}' for action in actions)
+    return sorted(commands)
+
+
+def declared_cli(runtime, advertised):
+    """Cross-check help against registration and include unlisted compatibility actions."""
+    def module(file):
+        return ast.parse((runtime / file).read_text(encoding='utf-8-sig'))
+
+    cli = module('himate_knowledge/cli.py')
+    tables = {node.targets[0].id: node.value for node in cli.body
+              if isinstance(node, ast.Assign) and isinstance(node.targets[0], ast.Name)}
+    registered = {ast.literal_eval(key) for key in tables['COMMAND_HELP'].keys}
+    listed = {item.split()[0] for item in advertised} - {'--version'}
+    if registered != listed:
+        raise ValueError(f'CLI registration differs from --help: {sorted(registered ^ listed)}')
+
+    def actions(body):
+        for statement in body:
+            for node in ast.walk(statement):
+                if not isinstance(node, ast.Compare) or not isinstance(node.left, ast.Name) or node.left.id != 'action':
+                    continue
+                value = node.comparators[0]
+                for element in getattr(value, 'elts', [value]):
+                    if isinstance(element, ast.Constant) and isinstance(element.value, str):
+                        yield element.value
+
+    commands = set(advertised)
+    for group, table in [('raw', 'RAW_ACTIONS'), ('library', 'LIBRARY_ACTIONS')]:
+        commands.update(f'{group} {item}' for item in ast.literal_eval(tables[table]))
+    # The public CLI dispatches source/patrol/panel through the governance code.
+    for group, file, function in [
+        ('source', 'governance/contracts/library.py', 'sources'),
+        ('patrol', 'governance/contracts/library.py', 'patrol'),
+        ('panel', 'governance/contracts/panel.py', 'run'),
+        ('usage', 'himate_knowledge/usage_reporting.py', 'dispatch'),
+        ('repo', 'himate_knowledge/repository.py', 'run'),
+    ]:
+        handler = next(node for node in module(file).body if isinstance(node, ast.FunctionDef) and node.name == function)
+        for item in actions(handler.body):
+            if (group, item) != ('usage', 'collector'):  # Retired command, explicit refusal tested below.
+                commands.add(f'{group} {item}')
+    for branch in (node for node in ast.walk(cli) if isinstance(node, ast.If)):
+        test = branch.test
+        if (isinstance(test, ast.Compare) and isinstance(test.left, ast.Name) and test.left.id == 'command'
+                and isinstance(test.ops[0], ast.Eq) and isinstance(test.comparators[0], ast.Constant)):
+            group = test.comparators[0].value
+            commands.update(f'{group} {item}' for item in actions(branch.body))
+    return sorted(commands)
+
+
+def checked_result(value):
+    if not (isinstance(value, dict) and value.get('schema_version') == '2.0' and value.get('record_kind') == 'result'
+            and isinstance(value.get('status'), str) and isinstance(value.get('phase'), str) and value['phase'].strip()
+            and isinstance(value.get('data'), dict) and isinstance(value.get('diagnostics'), list)
+            and all(isinstance(item, dict) for item in value['diagnostics'])):
+        raise ValueError('Expected a complete Knowledge 2.0 result envelope')
+    return value
+
+
+def mcp_definitions(source):
+    # Host defaults intentionally omit some tools. Request every operation
+    # declared by this exact installed package, then compare with tools/list.
+    entries = []
+    for name in ('server.js', 'operations.js'):
+        text = (source / name).read_text(encoding='utf-8')
+        entries.extend(re.findall(r"""\[\s*['"]([\w-]+)['"]\s*,\s*['"](knowledge_[\w-]+)['"]""", text))
+    if not entries or len(set(dict(entries).values())) != len(entries):
+        raise ValueError('Missing or duplicate MCP declarations')
+    return dict(entries)
+
+
+def coverage(report):
+    """Count only actual successes. Expected refusals cannot hide an untested action."""
+    passed = True
+    for channel in ('cli', 'mcp'):
+        expected = set(report.get('advertised_' + channel, []))
+        exercised = {row['name'] for row in report['steps']
+                     if row['channel'] == channel and row['outcome'] == 'PASS'}
+        report[channel] = sorted(exercised)
+        report['missing_' + channel] = sorted(expected - exercised)
+        report['unexpected_' + channel] = sorted(exercised - expected)
+        passed = passed and bool(expected) and expected == exercised
+    return passed and all(row['outcome'] in {'PASS', 'EXPECTED_BLOCK'} for row in report['steps'])
+
+
+def isolated_environment(work, node):
+    home = work / 'HOME'
+    home.mkdir(mode=0o700)
+    private_bin = work / 'bin'
+    private_bin.mkdir()
+    (private_bin / 'node').symlink_to(node)
+    # Do not inherit GIT_DIR, GIT_CONFIG_*, proxies, Python paths, scheduler
+    # settings, npm configuration or an operator's knowledge profile.
+    return {
+        'HOME': str(home), 'XDG_CONFIG_HOME': str(home / '.config'),
+        'PATH': f'{private_bin}:/usr/bin:/bin', 'LANG': 'C.UTF-8', 'TMPDIR': str(work),
+        'HIMATE_KNOWLEDGE_PYTHON': sys.executable, 'PYTHONDONTWRITEBYTECODE': '1',
+        'PYTHONUTF8': '1', 'PIP_NO_INDEX': '1', 'PIP_CONFIG_FILE': os.devnull,
+        'GIT_CONFIG_NOSYSTEM': '1', 'GIT_CONFIG_GLOBAL': os.devnull, 'GIT_ALLOW_PROTOCOL': '',
+        'HF_HUB_OFFLINE': '1', 'TRANSFORMERS_OFFLINE': '1'
+    }
+
+
+class Stdio:
+    def __init__(self, command, cwd, stderr, env):
+        self.stream = subprocess.Popen(command, cwd=cwd, env=env, stdin=subprocess.PIPE,
+                                       stdout=subprocess.PIPE, stderr=stderr)
+        self.reader = selectors.DefaultSelector()
+        self.reader.register(self.stream.stdout, selectors.EVENT_READ)
+        self.remaining = b""
+        self.counter = 0
+
+    def receive(self, timeout):
+        deadline = time.monotonic() + timeout
+        while b"\n" not in self.remaining:
+            if not self.reader.select(max(deadline - time.monotonic(), 0)):
+                raise TimeoutError("MCP response timed out")
+            chunk = os.read(self.stream.stdout.fileno(), 65536)
+            if not chunk:
+                raise RuntimeError(f"MCP exited {self.stream.poll()}")
+            self.remaining += chunk
+        line, self.remaining = self.remaining.split(b"\n", 1)
+        return json.loads(line)
+
+    def send(self, method, params=None, *, notify=False, timeout=180):
+        message = {"jsonrpc": "2.0", "method": method}
+        if params is not None:
+            message["params"] = params
+        if not notify:
+            self.counter += 1
+            message["id"] = self.counter
+        self.stream.stdin.write(json.dumps(message).encode() + b"\n")
+        self.stream.stdin.flush()
+        if not notify:
+            while True:
+                result = self.receive(timeout)
+                if result.get("id") == self.counter:
+                    if "error" in result:
+                        raise RuntimeError(json.dumps(result["error"], ensure_ascii=False))
+                    return result["result"]
+
+    def close(self):
+        self.stream.stdin.close()
+        try:
+            self.stream.wait(timeout=15)
+        except subprocess.TimeoutExpired:
+            self.stream.terminate()
+            self.stream.wait(timeout=5)
+        self.reader.close()
+
+
+class Matrix:
+    def __init__(self, args):
+        self.args = args
+        self.work = Path(args.run)
+        if not self.work.is_absolute() or self.work.resolve() != self.work:
+            raise ValueError('--run must be a new absolute directory without symlinks or traversal')
+        self.work.mkdir(mode=0o700)
+        self.library = self.work / 'library'
+        self.report = {'deployment': args.deployment, 'fixture': str(self.library),
+                       'startedAt': datetime.now(timezone.utc).isoformat(),
+                       'scope': 'Linux execution host, scripted CLI and full host stdio profile',
+                       'status': 'RUNNING', 'steps': []}
+
+    def save(self):
+        write(self.work / 'commands.json', json.dumps(self.report, ensure_ascii=False, indent=2) + '\n')
+
+    def prepare(self):
+        for key in ('cli', 'node', 'mcp', 'collector'):
+            file = Path(getattr(self.args, key)).resolve(strict=True)
+            if not file.is_file():
+                raise ValueError(f'Expected a file for --{key}')
+            setattr(self.args, key, file)
+        self.env = isolated_environment(self.work, self.args.node)
+        cli_package = self.args.cli.parents[2]
+        mcp_package = self.args.mcp.parents[1]
+        for package, name, entry in ((cli_package, 'cli', 'distribution/npm/knowledge.js'),
+                                     (mcp_package, 'mcp', 'bin/knowledge-mcp.js')):
+            metadata = json.loads((package / 'package.json').read_text(encoding='utf-8'))
+            if metadata['name'] != '@himate/knowledge-' + name or package / entry != getattr(self.args, name):
+                raise ValueError(f'Expected an npm installation for --{name}')
+            self.report[name + '_version'] = metadata['version']
+            self.report[name + '_entry_sha256'] = digest(package / entry)
+        if (cli_package / 'runtime/deployment/team-usage-policy.json').exists():
+            raise ValueError('Use a test build without an external usage endpoint')
+        # Reuse the installed npm launcher and its unmodified postinstall, but
+        # give it an entirely separate installation, binding and usage DB.
+        subprocess.run([self.args.node, cli_package / 'distribution/npm/install.js'],
+                       cwd=self.work, env=self.env, check=True, capture_output=True, timeout=60)
+        self.report['manifest_sha256'] = digest(self.work / 'HOME/.himate/knowledge/runtime/manifest.json')
+
+        def help_for(*argv):
+            return subprocess.check_output([self.args.cli, *argv], cwd=self.work, env=self.env,
+                                           encoding='utf-8', timeout=30)
+        self.report['cli_help'] = cli_commands(help_for('--help'), lambda name: help_for('help', name))
+        self.report['advertised_cli'] = declared_cli(cli_package / 'runtime', self.report['cli_help'])
+        self.report['command_map'] = mcp_definitions(mcp_package / 'src')
+        self.save()
+
+    def record(self, channel, name, invoke, expected=None):
+        started = time.monotonic()
+        step = {'channel': channel, 'name': name, 'outcome': 'FAIL'}
+        if expected:
+            step['expected_error'] = expected
+        try:
+            result = invoke(step)
+            codes = [item.get('code') for item in result.get('diagnostics', [])]
+            data = result.get('data') or {}
+            if data.get('error'):
+                codes.append(data['error'])
+            step.update(status=result.get('status'), phase=result.get('phase'), codes=codes)
+            if expected:
+                offline = expected == 'USAGE_UPLOAD_UNREACHABLE'
+                status, phase, exit_code = ('failed', 'failed', 1) if offline else ('error', 'invalid', 2)
+                assert (step['status'], step['phase'], codes) == (status, phase, [expected]), step
+                assert step.get('exit_code', exit_code) == exit_code and step.get('is_error', True), step
+                step['outcome'] = 'EXPECTED_BLOCK'
+            else:
+                assert step.get('exit_code', 0) == 0 and step.get('is_error', False) is False, step
+                assert not result.get('cli_exit_code') and step['status'] == 'ok', step
+                assert step['phase'] not in (None, 'blocked', 'failed', 'invalid', 'error') and not data.get('error'), step
+                step['outcome'] = 'PASS'
+            return data
+        finally:
+            step['milliseconds'] = round((time.monotonic() - started) * 1000)
+            self.report['steps'].append(step)
+            self.save()
+
+    def cli(self, *args, request=None, expected=None):
+        def invoke(step):
+            options = [] if args == ('--version',) else ['--json']
+            if request is not None:
+                options += ['--input', '-']
+            output = subprocess.run([self.args.cli, *args, *options], cwd=self.work, env=self.env,
+                                    encoding='utf-8', input=None if request is None else json.dumps(request),
+                                    capture_output=True, timeout=180)
+            step.update(exit_code=output.returncode, stdout_sha256=hashlib.sha256(output.stdout.encode()).hexdigest())
+            if args == ('--version',):
+                assert output.stdout.strip() == 'knowledge ' + self.report['cli_version']
+                return {'status': 'ok', 'phase': 'version'}
+            response = json.loads(output.stdout.strip())
+            if args[0] == 'setup' or '--environment-only' in args:
+                assert response.get('status') == 'ready' and response.get('toolkit_version') == self.report['cli_version']
+                assert response.get('tool_root') == str(self.work / 'HOME/.himate/knowledge')
+                return {'status': 'ok', 'phase': 'ready', 'data': response}
+            return checked_result(response)
+        name = args[0]
+        if len(args) > 1 and (args[0] in ('source', 'repo', 'usage', 'library', 'raw', 'panel', 'maintain', 'ingest', 'patrol')
+                              or args[:2] in (('query', 'read'), ('query', 'search'), ('bind', '--clear'), ('bind', '--show'))):
+            name += ' ' + args[1]
+        return self.record('cli', name, invoke, expected)
+
+    def tool(self, name, values=None, *, expected=None):
+        def invoke(step):
+            result = self.client.send('tools/call', {'name': f'knowledge_{name}', 'arguments': values or {}})
+            step.update(request_id=self.client.counter, is_error=result.get('isError', False),
+                        result_sha256=hashlib.sha256(json.dumps(result, sort_keys=True).encode()).hexdigest())
+            return checked_result(result['structuredContent'])
+        return self.record('mcp', f'knowledge_{name}', invoke, expected)
+
+    def fixture(self):
+        root = self.library
+        shim = self.work / 'bin' / 'crontab'
+        write(shim, '#!/bin/sh\nset -eu\nfile="$HOME/acceptance-crontab"\n'
+              'case "$1" in\n-l) if [ -f "$file" ]; then cat "$file"; else echo "no crontab" >&2; exit 1; fi ;;\n'
+              '-) cat > "$file" ;;\n*) exit 2 ;;\nesac\n')
+        shim.chmod(0o700)
+        self.report['scheduler_environment'] = 'owned crontab adapter fixture'
+        write(root / 'config.yml', "schema_version: '2.0'\nworkspace_id: full-operations\ncode_root: ../code\nmodules:\n- path: radio\n")
+        write(root / 'governance/sources.lock.yaml', "schema_version: '2.0'\nresources: []\nsnapshots: []\n")
+        write(root / '.gitignore', '.build/\n.scratch/\nartifacts/\n')
+        write(root / 'docs-raw/specs/aster.md', '# Aster retry\n\nAster retries exactly seven times.\n')
+        write(self.work / 'code/radio/retry.c', 'int retries(void) { return 7; }\n')
+        (root / 'knowledge/rules').mkdir(parents=True)
+        empty_hooks = self.work / 'empty-hooks'
+        empty_hooks.mkdir()
+        for repo in (root, self.work / 'code'):
+            def git(*words):
+                subprocess.run(['git', '-C', str(repo), *words], text=True, check=True, capture_output=True, env=self.env, timeout=20)
+            git('init', '--quiet', '--initial-branch=master')
+            git('config', 'user.name', 'Synthetic Acceptance')
+            git('config', 'user.email', 'acceptance@example.invalid')
+            git('config', 'core.hooksPath', str(empty_hooks))
+            git('add', '.')
+            git('commit', '--quiet', '-m', 'Synthetic baseline')
+            git('update-ref', 'refs/remotes/origin/master', 'HEAD')
+        self.cli('--version')
+        self.cli('doctor', '--environment-only', '--dependencies-only')
+        assert self.cli('bind', '--show').get('knowledge_root') is None
+        self.cli('bind', str(root))
+        assert self.cli('bind', '--show').get('knowledge_root') == str(root)
+        self.cli('source', 'register', request={'path': 'docs-raw/specs/aster.md', 'source_id': 'doc-aster'})
+        self.cli('source', 'register', request={'kind': 'code', 'path': 'code/radio/retry.c', 'source_id': 'code-retry'})
+        write(root / 'knowledge/rules/shared.md', '---\n' + json.dumps({'id': 'shared', 'tags': ['radio'],
+              'doc_ref': [{'doc_id': 'doc-aster', 'line_start': 1, 'line_end': 3}],
+              'code_ref': [{'code_id': 'code-retry', 'line_start': 1, 'line_end': 1, 'symbol': 'retries'}]})
+              + '\n---\n# Aster retry\n\nAster retries exactly seven times.\n')
+        self.cli('maintain', 'reindex')
+
+    def run_tools(self):
+        with (self.work / 'mcp.stderr').open('w', encoding='utf-8') as stderr:
+            config = self.work / 'host-profile.json'
+            declarations = self.report['command_map']
+            write(config, json.dumps({'profile': 'host', 'allowed_operations': list(declarations)}))
+            self.client = Stdio([self.args.node, self.args.mcp, '--config', str(config)], self.work, stderr, self.env)
+            try:
+                self.client.send('initialize', {'protocolVersion': '2025-11-25', 'capabilities': {},
+                                                'clientInfo': {'name': 'beta-acceptance', 'version': '1'}})
+                self.client.send('notifications/initialized', notify=True)
+                names = []
+                options = {}
+                while True:
+                    page = self.client.send('tools/list', options)
+                    names.extend(tool['name'] for tool in page['tools'])
+                    cursor = page.get('nextCursor')
+                    if not cursor:
+                        break
+                    if not page['tools'] or len(names) >= len(declarations):
+                        raise ValueError('MCP tools/list pagination did not finish')
+                    options = {'cursor': cursor}
+                self.report['advertised_mcp'] = sorted(names)
+                self.save()
+                if sorted(names) != sorted(declarations.values()):
+                    raise ValueError('tools/list differs from the installed MCP declarations')
+                self.exercise_tools()
+            finally:
+                self.client.close()
+
+    def exercise_tools(self):
+        tool = self.tool
+        info = tool('system_info')
+        assert info['context']['knowledge_root'] == str(self.library), info
+        assert info['cli']['runtime_version'] == self.report['cli_version']
+        assert info['package_version'] == self.report['mcp_version']
+        tool('read_context')
+        tool('overview')
+        tool('cards')
+        tool('graph', {'scope': 'global'})
+        found = tool('search', {'query': 'Aster retry'})
+        assert any(item['card_id'] == 'shared' for item in found['matches']), found
+        assert 'exactly seven' in tool('read', {'card_id': 'shared', 'view_revision': found['view_revision']})['body']
+        tool('read_path', {'path': 'knowledge/rules/shared.md'})
+        tool('refresh')
+        tool('doctor')
+        tool('environment_check')
+        tool('environment_install')
+        tool('usage_summary', {'days': 7})
+        event = {'event_id': 'acceptance-citation', 'type': 'citation', 'card_id': 'shared',
+                 'title': 'Aster retry', 'occurred_at': int(time.time() * 1000)}
+        recorded = tool('usage_sync', {'events': [event]})
+        repeated = tool('usage_sync', {'events': [event]})
+        assert recorded['totals'] == repeated['totals'], 'Retry duplicated a usage event'
+        tool('usage_export', {'knowledge_base_id': 'isolated-acceptance', 'environment': 'test'})
+        tool('usage_upload_status')
+        tool('usage_upload', expected='USAGE_REPORTING_NOT_CONFIGURED')
+        self.collector(tool)
+        tool('source_list')
+        tool('source_resolve', {'source_id': 'doc-aster'})
+        material = tool('source_extract', {'source_id': 'doc-aster'})
+        if material.get('read_id'):
+            tool('source_renew', {'read_id': material['read_id'], 'ttl_seconds': 120})
+            tool('source_release', {'read_id': material['read_id']})
+        tool('raw_list', {'path': '', 'limit': 40})
+        tool('raw_path', {'path': 'specs/aster.md'})
+        tool('raw_mkdir', {'path': 'empty-category'})
+        tool('raw_rmdir', {'path': 'empty-category'})
+        stage = self.work / 'staging.md'
+        write(stage, '# Upload intake\n\nAn isolated fixture with unusual whitespace.\n')
+        entry = {'staged_path': str(stage), 'expected_size': stage.stat().st_size, 'expected_sha256': digest(stage)}
+        tool('raw_save', {**entry, 'path': 'specs/raw-upload.md'})
+        tool('intake_categories')
+        name = 'intake.md'
+        tool('intake_preflight', {'files': [{'path': name, 'staged_path': str(stage),
+              'size': stage.stat().st_size, 'sha256': digest(stage), 'sample': True}]})
+        tool('intake_save', {'category': 'specs', 'document_path': name, 'files': [{**entry, 'path': name}]})
+        for path in ('docs-raw/specs/raw-upload.md', f'docs-raw/specs/{name}'):
+            assert digest(self.library / path) == digest(stage), path
+        tool('source_register', {'path': 'docs-raw/specs/raw-upload.md', 'kind': 'doc'})
+        task = tool('ingest_scan', {'source': 'docs-raw/specs/raw-upload.md'})
+        tool('ingest_status')
+        if task.get('source'):
+            self.plan(task)
+        tool('ingest_check')
+        tool('ingest_commit', {'reason': 'The isolated source is a test duplicate and warrants no new card.'})
+        tool('patrol_sync')
+        tool('patrol_plan')
+        tool('maintain_audit')
+        maintain = tool('maintain_prepare', {'source': 'code-retry'})
+        if maintain.get('task_type') == 'card_maintenance' and maintain.get('mode') != 'mechanical':
+            self.plan(maintain)
+        tool('maintain_check')
+        tool('maintain_commit', {'reason': 'The isolated maintenance fixture requires no card changes.'})
+        tool('patrol_reindex', {'full': False})
+        tool('patrol_complete')
+        tool('repo_status')
+        tool('repo_commit', {'approved': True, 'upload': False, 'message': 'test: isolated comprehensive acceptance fixture'})
+        tool('prepare_update')
+
+    def collector(self, tool):
+        data_dir = self.work / 'collector-data'
+        command = [sys.executable, self.args.collector]
+        initial = subprocess.check_output([*command, 'init', '--data-dir', str(data_dir), '--json'], text=True,
+                                          env=self.env, cwd=self.work, timeout=20)
+        urlopen = build_opener(ProxyHandler({})).open
+        token = json.loads(initial)['data']['token']
+        with socket.socket() as listener:
+            listener.bind(('127.0.0.1', 0))
+            port = listener.getsockname()[1]
+            address = f'http://127.0.0.1:{port}'
+            self.cli('usage', 'configure', request={'collector_url': address, 'token': token,
+                     'knowledge_base_id': 'isolated-acceptance', 'environment': 'test', 'schedule': True})
+            assert self.cli('usage', 'schedule').get('installed') is True
+            offline = self.cli('usage', 'upload', expected='USAGE_UPLOAD_UNREACHABLE')
+            assert offline.get('error') == 'USAGE_UPLOAD_UNREACHABLE', offline
+        with (self.work / 'collector.log').open('w', encoding='utf-8') as log:
+            process = subprocess.Popen([*command, 'serve', '--data-dir', str(data_dir),
+                                        '--host', '127.0.0.1', '--port', str(port), '--json'], stdout=log, stderr=log,
+                                        env=self.env, cwd=self.work)
+            try:
+                for _ in range(50):
+                    try:
+                        with urlopen(address + '/health', timeout=1):
+                            break
+                    except OSError:
+                        time.sleep(0.05)
+                assert process.poll() is None, 'collector startup failed'
+                first, repeated = tool('usage_upload'), tool('usage_upload')
+                assert first.get('uploaded_days', 0) > 0, first
+                assert repeated.get('uploaded_days') == 0 and repeated.get('skipped_days', 0) > 0, repeated
+                self.cli('usage', 'upload')
+                self.cli('usage', 'run')
+                self.cli('usage', 'run')
+                with urlopen(address + '/api/summary', timeout=5) as response:
+                    summary = json.load(response)
+                self.report['collector'] = {'first_upload': first['uploaded_days'], 'repeated_upload': 0,
+                                            'dashboard_reachable': bool(summary)}
+                self.save()
+            finally:
+                process.terminate()
+                process.wait(timeout=10)
+
+    def direct_cli(self):
+        cli = self.cli
+        cli('doctor')
+        cli('setup', '--dependencies-only')
+        cli('install-command', '--bin-dir', str(self.work / 'new-bin'))
+        cli('search', 'Aster retry')
+        cli('read', 'shared')
+        cli('query', 'Aster retry')
+        cli('query', 'search', 'Aster retry')
+        cli('query', 'read', 'shared')
+        for group in ('library', 'panel'):
+            cli(group, 'overview')
+            cli(group, 'cards')
+            cli(group, 'graph', request={'scope': 'global'})
+            cli(group, 'search', request={'query': 'Aster retry'})
+            cli(group, 'read', request={'card_id': 'shared'})
+        cli('raw', 'list', request={'path': ''})
+        cli('raw', 'path', request={'path': 'specs/aster.md'})
+        cli('raw', 'mkdir', request={'path': 'cli-empty-category'})
+        cli('raw', 'rmdir', request={'path': 'cli-empty-category'})
+        stage = self.work / 'cli-staging.md'
+        write(stage, '# CLI upload\n\nA second isolated test original.\n')
+        entry = {'staged_path': str(stage), 'expected_size': stage.stat().st_size, 'expected_sha256': digest(stage)}
+        cli('raw', 'save', request={**entry, 'path': 'specs/cli-direct.md'})
+        cli('raw', 'categories')
+        cli('raw', 'preflight', request={'files': [{'path': 'cli-package.md', 'staged_path': str(stage),
+             'size': stage.stat().st_size, 'sha256': digest(stage), 'sample': False}]})
+        cli('raw', 'save-package', request={'category': 'specs', 'document_path': 'cli-package.md',
+             'files': [{**entry, 'path': 'cli-package.md'}]})
+        cli('panel', 'raw-list', request={'path': ''})
+        cli('panel', 'raw-path', request={'path': 'specs/aster.md'})
+        cli('panel', 'raw-mkdir', request={'path': 'panel-empty'})
+        cli('panel', 'raw-rmdir', request={'path': 'panel-empty'})
+        cli('panel', 'raw-save', request={**entry, 'path': 'specs/panel-direct.md'})
+        cli('panel', 'intake-categories')
+        cli('panel', 'intake-preflight', request={'files': [{'path': 'panel.md', 'staged_path': str(stage),
+             'size': stage.stat().st_size, 'sha256': digest(stage), 'sample': False}]})
+        cli('panel', 'intake-save', request={'category': 'specs', 'document_path': 'panel.md',
+             'files': [{**entry, 'path': 'panel.md'}]})
+        for name in ('cli-direct', 'cli-package', 'panel-direct', 'panel'):
+            assert digest(self.library / f'docs-raw/specs/{name}.md') == digest(stage)
+        cli('source')
+        cli('source', 'list')
+        cli('source', 'resolve', request={'source_id': 'doc-aster'})
+        cli('source', 'resolve-source', request={'source_id': 'doc-aster'})
+        material = cli('source', 'extract', request={'source_id': 'doc-aster'})
+        if material.get('read_id'):
+            cli('source', 'renew', request={'read_id': material['read_id'], 'ttl_seconds': 120})
+            cli('source', 'release', request={'read_id': material['read_id']})
+        cli('source', 'cleanup')
+        cli('source', 'configure', request={'path': str(self.work / 'code')})
+        cli('maintain')
+        cli('maintain', 'audit')
+        cli('maintain', 'references')
+        cli('maintain', 'audit-references')
+        cli('maintain', 'lint')
+        cli('lint')
+        source = self.work / 'code/radio/retry.c'
+        write(source, '/* Isolated source relocation */\n' + source.read_text(encoding='utf-8'))
+        task = cli('maintain', 'prepare', request={'source': 'code-retry'})
+        if task.get('task_type') == 'card_maintenance' and task.get('source'):
+            if task.get('mode') != 'mechanical':
+                self.plan(task)
+            cli('maintain', 'check')
+            cli('maintain', 'commit', request={'reason': 'The isolated code evidence has been relocated.'})
+        cli('status')
+        cli('usage', 'summary', request={'days': 7})
+        cli('usage', 'sync', request={'events': []})
+        cli('usage', 'export', request={'knowledge_base_id': 'isolated-acceptance', 'environment': 'test'})
+        cli('usage', 'upload-status')
+        cli('usage', 'collector', expected='USAGE_COLLECTOR_MOVED')
+        task = cli('ingest', 'scan', request={'source': 'docs-raw/specs/intake.md'})
+        if task.get('source'):
+            self.plan(task)
+            cli('review')
+            cli('apply', request={'reason': 'Synthetic duplicate; no additional card required.'})
+        task = cli('ingest', 'scan', request={'source': 'docs-raw/specs/cli-direct.md'})
+        if task.get('source'):
+            self.plan(task)
+            cli('ingest', 'status')
+            cli('ingest', 'check')
+            cli('ingest', 'commit', request={'reason': 'Finished reviewing the isolated original.'})
+        cli('patrol', 'sync')
+        cli('patrol', 'plan')
+        cli('patrol', 'reindex', request={'full': False})
+        cli('patrol', 'complete')
+        cli('repo', 'status')
+        cli('repo', 'commit', request={'approved': True, 'upload': False,
+             'message': 'test: finish direct CLI acceptance fixture'})
+        cli('bind', '--clear')
+        assert cli('bind', '--show').get('knowledge_root') is None
+
+    def plan(self, task):
+        data = {'cards': []}
+        if 'document_review' in task:
+            scope = task['document_review']
+            data['source_units'] = [[scope['start_unit'], scope['end_unit']]]
+        write(self.library / '.build/plan.md', '---\n' + json.dumps(data) + '\n---\nScripted fixture review.\n')
+
+    def run(self):
+        try:
+            self.prepare()
+            self.fixture()
+            self.run_tools()
+            self.direct_cli()
+            if not coverage(self.report):
+                raise ValueError('Execution did not cover the advertised CLI and MCP interfaces')
+            self.report['status'] = 'PASS'
+        except Exception as error:
+            self.report['status'] = 'FAIL'
+            self.report['error'] = f'{type(error).__name__}: {str(error)[:500]}'
+            coverage(self.report)
+        self.save()
+        return self.report['status'] == 'PASS'
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--run', required=True, help='Absolute directory to create under an existing test root')
+    parser.add_argument('--deployment', choices=('linux', 'windows-ssh'), required=True)
+    for key in ('cli', 'node', 'mcp'):
+        parser.add_argument('--' + key, required=True)
+    parser.add_argument('--collector', help='Path to the standalone collector.py for a detached runner')
+    args = parser.parse_args()
+    if not sys.platform.startswith('linux') or not __debug__:
+        parser.error('Run on the Linux execution host with Python assertions enabled')
+    if not args.collector:
+        args.collector = Path(__file__).resolve().parents[2] / 'himate/himate-tools/knowledge-collector/collector.py'
+    matrix = Matrix(args)
+    passed = matrix.run()
+    print(matrix.report['status'], matrix.work / 'commands.json', matrix.report.get('error', ''))
+    return 0 if passed else 1
+
+
+if __name__ == '__main__':
+    sys.exit(main())

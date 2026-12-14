@@ -13,7 +13,7 @@ const packageRoot = fileURLToPath(new URL('..', import.meta.url));
 const testRoot = process.env.KNOWLEDGE_MCP_TEST_ROOT;
 if (!testRoot) throw new Error('Set KNOWLEDGE_MCP_TEST_ROOT to an isolated test directory');
 
-async function session({ mode = 'normal', readMs = 200 } = {}) {
+async function session({ mode = 'normal', readMs = 200, managedCliVerified = false } = {}) {
   await mkdir(testRoot, { recursive: true });
   const directory = await mkdtemp(path.join(testRoot, 'request-budget-'));
   const root = path.join(directory, 'knowledge'), tool = path.join(directory, 'tool');
@@ -33,7 +33,7 @@ const ok=(data,phase='listed')=>({schema_version:'2.0',record_kind:'result',stat
 const runner={async run(words,request,signal,timeout){
  if(!signals.has(signal))signals.set(signal,++nextSignal);
  await appendFile(${JSON.stringify(log)},JSON.stringify({words,signal:signals.get(signal),timeout})+'\\n');
- if(words.includes('--environment-only')){
+ if(words.includes('--environment-only')||words[0]==='setup'){
    if(mode==='late-success'||mode==='stop-unconfirmed')await delay(60);
    if(mode==='stop-unconfirmed')return this.stopFailure=failure('KNOWLEDGE_STOP_UNCONFIRMED','Injected stop uncertainty.','blocked');
    return ok({status:'ready',toolkit_version:'0.26.25',dependencies:[],diagnostics:[]},'ready');
@@ -42,7 +42,7 @@ const runner={async run(words,request,signal,timeout){
  if(words[0]==='doctor')return ok({knowledge_root:root,tool_root:tool,runtime_version:'0.26.25',rules_digest:'a'.repeat(64)},'ready');
  return ok({view_revision:'r1',card_id:'card',title:'Card',body:'Frozen request-budget evidence.'});
 }};
-let instance;const handle=serveStdio(()=>instance=createKnowledgeServer({root,root_id:'a'.repeat(32),execution_id:'local:budget',profile:'host',usage_origin:'background',allowed_operations:['system-info','published-read','refresh','environment-check']},runner,'0.4.3',
+let instance;const handle=serveStdio(()=>instance=createKnowledgeServer({root,root_id:'a'.repeat(32),execution_id:'local:budget',profile:'host',usage_origin:'background',managedCliVerified:${managedCliVerified},allowed_operations:['system-info','published-read','refresh','environment-check','environment-install']},runner,'0.4.3',
  {timeouts:{read_ms:${readMs},refresh_ms:500,environment_ms:1000,shutdown_ms:10000}}),{legacy:'serve',onerror:error=>console.error(error.message)});
 process.stdin.on('end',async()=>{instance.stopUsage();await handle.close();});
 `);
@@ -114,4 +114,19 @@ test('the real CLI runner stops its process tree when the shared request deadlin
     const pid = Number(await readFile(marker, 'utf8'));
     assert.throws(() => process.kill(pid, 0), 'The owned CLI actually stopped');
   } finally { budget.dispose(); await runner.close(); }
+});
+
+test('verified npm argv uses dependency-only environment checks and setup preflight', async () => {
+  const target = await session({ managedCliVerified: true });
+  try {
+    const check = await target.client.callTool({ name: 'knowledge_environment_check', arguments: { capability: 'documents' } });
+    assert.equal(check.structuredContent.data.status, 'ready');
+    const install = await target.client.callTool({ name: 'knowledge_environment_install', arguments: {} });
+    assert.equal(install.structuredContent.data.status, 'ready');
+    assert.deepEqual((await target.calls()).map(call => call.words), [
+      ['doctor', '--environment-only', '--dependencies-only', '--capability', 'documents'],
+      ['doctor', '--environment-only', '--dependencies-only'],
+      ['setup', '--dependencies-only']
+    ]);
+  } finally { await target.close(); }
 });

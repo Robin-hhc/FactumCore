@@ -285,6 +285,78 @@ def test_word_skips_blank_and_header_images_but_keeps_header_text(knowledge, mon
     assert ocr_inputs == [((60, 40), (0, 0, 255))]
 
 
+def add_vml_picture(paragraph, attributes, *, container="pict", shape_attributes=""):
+    from docx.oxml import parse_xml
+
+    paragraph.add_run()._r.append(parse_xml(
+        f'<w:{container} xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" '
+        'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" '
+        'xmlns:v="urn:schemas-microsoft-com:vml" xmlns:o="urn:schemas-microsoft-com:office:office">'
+        f'<v:shape type="#_x0000_t75" style="width:36pt;height:24pt" {shape_attributes}>'
+        f'<v:imagedata {attributes}/></v:shape></w:{container}>'))
+
+
+def test_word_empty_vml_preserves_mixed_pictures_text_and_ocr(knowledge, monkeypatch):
+    from docx import Document
+
+    monkeypatch.setattr(module("document_material"), "image_reader", lambda *args: lambda path: "FIGURE OCR")
+    document = Document()
+    document.add_table(rows=1, cols=1).cell(0, 0).text = "COVER TITLE"
+    paragraph = document.add_paragraph()
+    relation, _ = document.part.get_or_add_image(docx_png("RGB", (60, 40), "blue"))
+    add_vml_picture(paragraph, 'o:title=""', shape_attributes='o:spid="_x0000_s1" o:allowincell="f" alt=""')
+    add_vml_picture(paragraph, f'r:id="{relation}" o:title="Evidence"')
+    add_vml_picture(paragraph, "")
+    paragraph.add_run("COMPANY NAME")
+    document.add_picture(docx_png("RGB", (70, 50), "green"))
+    original = knowledge / "docs-raw/cover.docx"
+    document.save(original)
+    before = original.read_bytes()
+
+    task, phase = run_scan(knowledge, "cover.docx")
+
+    assert phase == "prepared", task
+    assert original.read_bytes() == before
+    source = task["source"]
+    loaded = module("document_parser").load(knowledge, source["parsed"], expected_source_id=source["source_id"],
+                                            expected_sha256=source["hash"])
+    assert loaded["manifest"]["gaps"] == []
+    assert [item["element_ref"] for item in loaded["manifest"]["images"]] == ["#/pictures/1", "#/pictures/3"]
+    markdown = loaded["markdown"]
+    assert "COVER TITLE" in markdown and "COMPANY NAME" in markdown
+    assert markdown.count("![Image](images/") == markdown.count("FIGURE OCR") == 2
+    assert "<!-- image -->" not in markdown
+
+
+@pytest.mark.parametrize("image,container,shape", [
+    ('r:id="rId999999" o:title=""', "pict", ""),
+    ('src="unresolved.png"', "pict", ""),
+    ('o:relid="rId999999"', "pict", ""),
+    ('r:href="rId999999"', "pict", ""),
+    ('o:title="Diagram"', "pict", ""),
+    ('o:title=""', "pict", 'alt="Diagram"'),
+    ('o:title=""', "object", ""),
+])
+def test_word_empty_vml_does_not_hide_unresolved_pictures(knowledge, image, container, shape):
+    from docx import Document
+
+    document = Document()
+    document.add_paragraph("BODY CHECK")
+    add_vml_picture(document.add_paragraph(), 'o:title=""')
+    add_vml_picture(document.add_paragraph(), image, container=container, shape_attributes=shape)
+    document.save(knowledge / "docs-raw/unresolved.docx")
+
+    task, phase = run_scan(knowledge, "unresolved.docx")
+
+    assert phase == "blocked", task
+    parsed = task["source"]["parsed"]
+    assert parsed["parse_status"] == "partial"
+    [gap] = parsed["gaps"]
+    assert gap["code"] == "IMAGE_UNAVAILABLE" and gap["count"] == 1
+    assert gap["example_locators"][0]["ref"] == "#/pictures/1"
+    assert not (knowledge / ".build/task.json").exists()
+
+
 def test_word_missing_body_picture_still_blocks_with_decorations(knowledge, monkeypatch):
     from docx import Document
 

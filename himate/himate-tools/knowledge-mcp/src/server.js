@@ -223,10 +223,13 @@ export function createKnowledgeServer(config, runner, packageVersion, { timeouts
         const environmentOperation = ['environment-check', 'environment-install'].includes(operation);
         const health = environmentOperation ? null : await cache.health(signal, operation === 'doctor');
         if (environmentOperation) {
-          const words = operation === 'environment-check' ? ['doctor', '--environment-only'] : ['setup', '--dependencies-only'];
+          const check = ['doctor', '--environment-only'];
+          // Startup already verified the managed npm launcher; the shell shim is optional.
+          if (config.managedCliVerified) check.push('--dependencies-only');
+          const words = operation === 'environment-check' ? check : ['setup', '--dependencies-only'];
           if (args.capability) words.push('--capability', args.capability);
           if (operation === 'environment-install') {
-            const preflight = await runner.run(['doctor', '--environment-only'], undefined, signal, timeouts.read_ms);
+            const preflight = await runner.run(check, undefined, signal, timeouts.read_ms);
             if (!preflight.data.toolkit_version) result = preflight;
             else if (!supportsCliVersion(preflight.data.toolkit_version)) result = failure('KNOWLEDGE_CLI_INCOMPATIBLE', `Environment setup requires CLI ${CLI_RANGE}.`, 'blocked');
           }
@@ -244,6 +247,10 @@ export function createKnowledgeServer(config, runner, packageVersion, { timeouts
             update_state: prepared ? 'prepared' : preparing ? 'preparing' : shuttingDown ? 'closing' : 'active',
             capabilities: { published_reads: true, generic_citations: true, read_cache: true, usage_sync: allowed.has('usage-sync'), usage_reporting: supportsUsageReporting(health.data.runtime_version) && [...reportingOperations].some(value => allowed.has(value)), environment_check: allowed.has('environment-check'), environment_install: allowed.has('environment-install'), prepare_update: allowed.has('prepare-update') }, timeouts: { ...timeouts, operations_ms: Object.fromEntries(Object.keys(operations).map(operation => [operation, mainTimeout(operation)])), request_budget_version: requestBudgets.REQUEST_BUDGET_VERSION, requests_ms } } };
         } else if (isFailure(health)) result = health;
+        else if (operation === 'intake-preflight' && args.files?.some(file => file.sample === false)
+          && Number(health.data.runtime_version.split('.')[2]) < 30) {
+          result = failure('KNOWLEDGE_CLI_UPDATE_REQUIRED', 'Skipping optional intake sampling requires CLI 0.26.30 or newer.', 'blocked');
+        }
         else if ((reportingOperations.has(operation) || operation === 'usage-sync' && args.incomplete === true)
           && !supportsUsageReporting(health.data.runtime_version)) {
           result = failure('KNOWLEDGE_CLI_UPDATE_REQUIRED', 'Usage reporting requires CLI 0.26.22 or newer in the supported 0.26 release line.', 'blocked');

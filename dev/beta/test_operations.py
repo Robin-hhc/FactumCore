@@ -1,0 +1,129 @@
+"""Fast checks for the inventory and evidence gates. No runtime is installed here."""
+
+from argparse import Namespace
+import json
+import os
+from pathlib import Path
+import tempfile
+import unittest
+from unittest.mock import patch
+
+if __package__:
+    from . import operations
+else:
+    import operations
+
+
+class CommandsTest(unittest.TestCase):
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.base = Path(temporary.name).resolve()
+
+    def test_discovers_new_commands_aliases_and_multi_section_actions(self):
+        lines = {
+            'future': '{list,refresh,added}',
+            'panel': 'ACTION\n\nRaw materials: raw-save, raw-mkdir, raw-rmdir.\n'
+                     'Upload intake: intake-preflight, intake-save.',
+            'source': '[ACTION]\n\nActions: list (default), extract.',
+            'query': '[TEXT | search TEXT | read CARD_ID]',
+            'bind': '[DIRECTORY | --show | --clear]',
+            'new-command': '[--flag]',
+        }
+        listing = '\n'.join(f'  {name:<17} Summary' for name in lines)
+        actual = operations.cli_commands(listing, lambda key: f'usage: knowledge {key} {lines[key]}')
+        self.assertEqual(set(actual), {
+            '--version', 'future list', 'future refresh', 'future added',
+            'panel raw-save', 'panel raw-mkdir', 'panel raw-rmdir', 'panel intake-preflight',
+            'panel intake-save', 'source', 'source list', 'source extract', 'query', 'query search', 'query read',
+            'bind', 'bind --show', 'bind --clear', 'new-command',
+        })
+        with self.assertRaises(ValueError):
+            operations.cli_commands('  group  Summary', lambda _: 'usage: knowledge group ACTION')
+
+    def test_registration_and_undocumented_aliases_are_independent_of_help(self):
+        runtime = Path(__file__).resolve().parents[2] / 'himate/himate-tools/knowledge-cli/runtime'
+        with self.assertRaisesRegex(ValueError, 'registration differs'):
+            operations.declared_cli(runtime, ['bind'])
+        groups = ('doctor setup bind install-command search read library usage raw source ingest repo maintain '
+                  'patrol query panel review lint apply status').split()
+        full = operations.declared_cli(runtime, groups)
+        for action in ('source resolve-source', 'maintain references', 'maintain audit-references',
+                       'panel raw-save', 'panel intake-save', 'raw preflight', 'ingest check'):
+            self.assertIn(action, full)
+        self.assertNotIn('usage collector', full)
+
+    def test_malformed_or_truncated_success_does_not_pass(self):
+        result = {'schema_version': '2.0', 'record_kind': 'result', 'status': 'ok',
+                  'phase': 'ready', 'data': {}, 'diagnostics': []}
+        self.assertEqual(operations.checked_result(result), result)
+        for key in result:
+            with self.subTest(key=key), self.assertRaises(ValueError):
+                operations.checked_result({name: value for name, value in result.items() if name != key})
+        for bad in [None, [], {}, {'status': 'ready'}, dict(result, data=[]),
+                    dict(result, diagnostics=['error']), dict(result, phase='')]:
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                operations.checked_result(bad)
+
+    def test_duplicate_registration_is_not_coverage(self):
+        for file in ('server.js', 'operations.js'):
+            (self.base / file).write_text("  ['op', 'knowledge_op', {}]", encoding='utf-8')
+        with self.assertRaises(ValueError):
+            operations.mcp_definitions(self.base)
+        (self.base / 'operations.js').write_text('  ["new-op", "knowledge_new_op", {}]', encoding='utf-8')
+        self.assertEqual(operations.mcp_definitions(self.base), {'op': 'knowledge_op', 'new-op': 'knowledge_new_op'})
+
+    def test_added_tools_and_expected_blocks_cannot_replace_success(self):
+        report = {'advertised_cli': ['bind'], 'advertised_mcp': ['knowledge_op'], 'steps': [
+            {'name': 'bind', 'channel': 'cli', 'outcome': 'PASS'},
+            {'name': 'knowledge_op', 'channel': 'mcp', 'outcome': 'EXPECTED_BLOCK'},
+        ]}
+        self.assertFalse(operations.coverage(report))
+        self.assertEqual(report['missing_mcp'], ['knowledge_op'])
+        report['steps'].append({'name': 'knowledge_op', 'channel': 'mcp', 'outcome': 'PASS'})
+        self.assertTrue(operations.coverage(report))
+        report['advertised_cli'].append('future added')
+        self.assertFalse(operations.coverage(report))
+        self.assertEqual(report['missing_cli'], ['future added'])
+        report['advertised_cli'] = ['bind']
+        report['steps'].append({'name': 'bind', 'channel': 'cli', 'outcome': 'FAIL'})
+        self.assertFalse(operations.coverage(report))
+
+    def test_machine_status_and_error_code_must_both_match(self):
+        runner = operations.Matrix(Namespace(run=self.base / 'fresh', deployment='linux'))
+        error = {'status': 'error', 'phase': 'invalid', 'diagnostics': [{'code': 'MISSING'}]}
+
+        def invoke(step):
+            step['is_error'] = True
+            return error
+
+        runner.record('mcp', 'operation', invoke, expected='MISSING')
+        with self.assertRaises(AssertionError):
+            runner.record('mcp', 'operation', invoke, expected='OTHER')
+        with self.assertRaises(AssertionError):
+            runner.record('mcp', 'operation', invoke)
+        error.update(status='ok', phase='listed', diagnostics=[])
+        with self.assertRaises(AssertionError):
+            runner.record('mcp', 'operation', invoke)
+        report = json.loads((runner.work / 'commands.json').read_text(encoding='utf-8'))
+        self.assertEqual([step['outcome'] for step in report['steps']], ['EXPECTED_BLOCK', 'FAIL', 'FAIL', 'FAIL'])
+
+    def test_refuse_existing_or_relative_target(self):
+        with self.assertRaises(FileExistsError):
+            operations.Matrix(Namespace(run=self.base, deployment='linux'))
+        with self.assertRaises(ValueError):
+            operations.Matrix(Namespace(run='not-owned', deployment='linux'))
+
+    @unittest.skipUnless(os.name == 'posix', 'Linux child environment')
+    def test_children_cannot_inherit_binding_or_git_targets(self):
+        with patch.dict(os.environ, {'GIT_DIR': '/business/.git', 'KNOWLEDGE_MCP_CONFIG_JSON': 'external',
+                                     'HOME': '/business', 'HTTPS_PROXY': 'external', 'PATH': '/business/bin'}):
+            env = operations.isolated_environment(self.base, Path('/usr/bin/node'))
+            self.assertEqual(env['HOME'], str(self.base / 'HOME'))
+            self.assertEqual(os.environ['HOME'], '/business')
+            self.assertNotIn('/business', env['PATH'])
+            self.assertFalse({'GIT_DIR', 'KNOWLEDGE_MCP_CONFIG_JSON', 'HTTPS_PROXY'} & env.keys())
+
+
+if __name__ == '__main__':
+    unittest.main()

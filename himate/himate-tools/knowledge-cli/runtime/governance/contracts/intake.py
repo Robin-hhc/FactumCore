@@ -23,6 +23,64 @@ ATTACHMENTS = IMAGE_FORMATS | {".gif"}
 MAX_FILES = 100
 MAX_BYTES = 128 * 1024 * 1024
 MAX_EXCERPT = 1500
+TABLE_ROWS = 8
+TABLE_COLUMNS = 8
+
+
+def _sampling(status, dependency=None, *, message=None):
+    messages = {
+        "sampled": "已提取少量正文用于分类",
+        "skipped": "已跳过正文取样，请手动选择分类",
+        "no_text": "未提取到可用正文，请手动选择分类",
+        "missing_dependency": f"无法加载 {dependency} 取样依赖，请检查执行端环境",
+        "unreadable": "无法读取正文，请检查文件是否损坏或加密",
+    }
+    result = {"status": status, "message": message or messages[status]}
+    if dependency:
+        result["dependency"] = dependency
+    return result
+
+
+def _unavailable_parser(error, dependency):
+    known = {"docx": "python-docx", "pptx": "python-pptx", "pypdf": "pypdf",
+             "openpyxl": "openpyxl", "lxml": "lxml"}
+    module = (getattr(error, "name", None) or "").split(".")[0]
+    return "", "", _sampling("missing_dependency", known.get(module, dependency))
+
+
+def _sample(title, text, *, body=None):
+    has_body = bool(text.strip()) if body is None else body
+    return title, text, _sampling("sampled" if has_body else "no_text")
+
+
+def _limited_text(chunks):
+    parts, remaining = [], MAX_EXCERPT
+    for chunk in chunks:
+        text = chunk.strip()
+        if not text:
+            continue
+        parts.append(text[:remaining])
+        remaining -= len(parts[-1]) + 1
+        if remaining <= 0:
+            break
+    return "\n".join(parts)
+
+
+def _docx_chunks(document):
+    yield from (row.text for row in document.paragraphs[:24])
+    for table in document.tables[:3]:
+        for row in table.rows[:TABLE_ROWS]:
+            yield " ".join(cell.text[:160] for cell in row.cells[:TABLE_COLUMNS])
+
+
+def _pptx_chunks(presentation):
+    for slide in list(presentation.slides)[:4]:
+        for shape in list(slide.shapes)[:12]:
+            if shape.has_text_frame:
+                yield shape.text[:400]
+            elif shape.has_table:
+                for row in list(shape.table.rows)[:TABLE_ROWS]:
+                    yield " ".join(cell.text[:160] for cell in list(row.cells)[:TABLE_COLUMNS])
 
 
 def _relative(value):
@@ -44,10 +102,13 @@ def _rows(request, *, save=False):
         size = row.get("expected_size" if save else "size")
         digest = row.get("expected_sha256" if save else "sha256")
         if (name.casefold() in names or type(size) is not int or not 0 <= size <= MAX_BYTES
+                or (not save and type(row.get("sample", True)) is not bool)
                 or not isinstance(digest, str) or not re.fullmatch(r"[a-f0-9]{64}", digest)):
             raise ContractError("INTAKE_FILES_INVALID", "资料路径重复或文件大小、摘要无效", name)
         names.add(name.casefold())
         result[name] = {"path": name, "size": size, "sha256": digest, "staged_path": row.get("staged_path")}
+        if not save and row.get("sample") is False:
+            result[name]["sample"] = False
     return result
 
 
@@ -82,7 +143,10 @@ def _text_sample(stream, suffix):
     if suffix == ".pdf":
         try:
             from pypdf import PdfReader
-
+            from pypdf.errors import FileNotDecryptedError, PyPdfError
+        except ImportError as error:
+            return _unavailable_parser(error, "pypdf")
+        try:
             reader = PdfReader(stream)
             title = str((reader.metadata or {}).get("/Title") or "")
             sample = []
@@ -90,50 +154,62 @@ def _text_sample(stream, suffix):
                 sample.append((reader.pages[index].extract_text() or "")[:MAX_EXCERPT])
                 if sum(map(len, sample)) >= MAX_EXCERPT:
                     break
-            return title, "\n".join(sample)
-        except (ImportError, OSError, ValueError, KeyError, TypeError, RuntimeError):
-            return "", ""
+            return _sample(title, "\n".join(sample))
+        except FileNotDecryptedError:
+            return "", "", _sampling("unreadable", message="PDF已加密，请先解密后重新上传")
+        except (PyPdfError, OSError, ValueError, KeyError, TypeError, RuntimeError):
+            return "", "", _sampling("unreadable", message="无法解析PDF，请检查文件或重新导出")
     if suffix in {".md", ".txt", ".html", ".htm", ".csv"}:
         cap = MAX_BYTES + 1 if suffix == ".md" else 64 * 1024
         text = stream.read(cap).decode("utf-8-sig", errors="replace")
         heading = re.search(r"^\s*#{1,6}\s+([^\r\n]+)", text, re.MULTILINE)
-        return heading[1].strip() if heading else "", text
+        return _sample(heading[1].strip() if heading else "", text)
     if suffix == ".docx":
         try:
             from docx import Document
-
+            from lxml.etree import XMLSyntaxError
+        except ImportError as error:
+            return _unavailable_parser(error, "python-docx")
+        try:
             document = Document(stream)
             title = document.core_properties.title or ""
-            paragraphs = [row.text[:MAX_EXCERPT] for row in document.paragraphs[:24]]
-            return title, "\n".join(paragraphs)
-        except (ImportError, OSError, ValueError, KeyError, TypeError, BadZipFile):
-            return "", ""
+            return _sample(title, _limited_text(_docx_chunks(document)))
+        except (OSError, ValueError, KeyError, TypeError, BadZipFile, XMLSyntaxError):
+            return "", "", _sampling("unreadable")
     if suffix == ".xlsx":
         try:
             from openpyxl import load_workbook
-
+            from lxml.etree import XMLSyntaxError
+            from xml.etree.ElementTree import ParseError
+        except ImportError as error:
+            return _unavailable_parser(error, "openpyxl")
+        try:
             workbook = load_workbook(stream, read_only=True, data_only=True)
             try:
                 sample = workbook.sheetnames[:3]
+                body = False
                 for sheet in workbook.worksheets[:3]:
                     for row in sheet.iter_rows(max_row=8, max_col=8, values_only=True):
-                        sample.append(" ".join(str(cell)[:160] for cell in row if cell is not None))
-                return workbook.properties.title or "", "\n".join(sample)
+                        text = " ".join(str(cell)[:160] for cell in row if cell is not None)
+                        body = body or bool(text.strip())
+                        sample.append(text)
+                return _sample(workbook.properties.title or "", "\n".join(sample), body=body)
             finally:
                 workbook.close()
-        except (ImportError, OSError, ValueError, KeyError, TypeError, BadZipFile):
-            return "", ""
+        except (OSError, ValueError, KeyError, TypeError, BadZipFile, XMLSyntaxError, ParseError):
+            return "", "", _sampling("unreadable")
     if suffix == ".pptx":
         try:
             from pptx import Presentation
-
+            from lxml.etree import XMLSyntaxError
+        except ImportError as error:
+            return _unavailable_parser(error, "python-pptx")
+        try:
             presentation = Presentation(stream)
-            paragraphs = [shape.text[:400] for slide in list(presentation.slides)[:4]
-                          for shape in list(slide.shapes)[:12] if shape.has_text_frame]
-            return presentation.core_properties.title or "", "\n".join(paragraphs)
-        except (ImportError, OSError, ValueError, KeyError, TypeError, BadZipFile):
-            return "", ""
-    return "", ""
+            return _sample(presentation.core_properties.title or "", _limited_text(_pptx_chunks(presentation)))
+        except (OSError, ValueError, KeyError, TypeError, BadZipFile, XMLSyntaxError):
+            return "", "", _sampling("unreadable")
+    return _sample("", "")
 
 
 def _attachment_rows(document, text, files):
@@ -173,17 +249,32 @@ def preflight(root, request):
     items, ignored, attached = [], [], set()
     for name, row in files.items():
         suffix = PurePosixPath(name).suffix.lower()
-        if suffix not in SUPPORTED_FORMATS or PurePosixPath(name).name.casefold() in raw_materials.RESERVED_NAMES:
-            ignored.append({"path": name, "reason": "当前不支持作为独立原件保存"})
+        reserved = PurePosixPath(name).name.casefold() in raw_materials.RESERVED_NAMES
+        if suffix not in SUPPORTED_FORMATS or reserved:
+            explanation = {".doc": "旧版 Word 格式暂不支持，请另存为 DOCX",
+                           ".xls": "旧版 Excel 格式暂不支持，请另存为 XLSX",
+                           ".ppt": "旧版 PowerPoint 格式暂不支持，请另存为 PPTX",
+                           ".gif": "GIF 暂不支持独立保存，可作为 Markdown 随文附件"}
+            reason = ("该名称为资料包保留名称" if reserved
+                      else explanation.get(suffix, "当前不支持该格式作为独立原件保存"))
+            ignored.append({"path": name, "reason": reason})
             continue
         with raw_materials._open_stage(row["staged_path"]) as stream:
             if os.fstat(stream.fileno()).st_size != row["size"]:
                 raise ContractError("RAW_STAGE_MISMATCH", "暂存文件大小已变化", name)
-            title, text = _text_sample(stream, suffix)
+            if row.get("sample") is False and suffix != ".md":
+                title, text, sampling = "", "", _sampling("skipped")
+            else:
+                title, text, sampling = _text_sample(stream, suffix)
         attachments = _attachment_rows(name, text, files) if suffix == ".md" else []
         attached.update(asset["path"] for asset in attachments if asset["status"] == "present")
+        excerpt = _excerpt(text, suffix)
+        if row.get("sample") is False:
+            sampling, excerpt = _sampling("skipped"), ""
+        if sampling["status"] == "sampled" and not excerpt:
+            sampling = _sampling("no_text")
         items.append({"path": name, "title": (title or PurePosixPath(name).stem)[:200],
-                      "excerpt": _excerpt(text, suffix), "attachments": attachments})
+                      "excerpt": excerpt, "attachments": attachments, "sampling": sampling})
     return {"categories": raw_materials.categories(root), "items": [item for item in items if item["path"] not in attached],
             "ignored": [item for item in ignored if item["path"] not in attached]}
 

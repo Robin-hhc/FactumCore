@@ -1,0 +1,24 @@
+{
+  "hs-knowledge-ingest": {
+    "prepare_sources": ["hs-knowledge-source","coder",{"prepared":"plan_change","next_upload_source":"prepare_sources","unchanged":"__end__","blocked":"__end__"}],
+    "plan_change": ["hs-knowledge-change-plan","coder",{"content_planned":"materialize_view","deferred":"__end__"}],
+    "materialize_view": ["hs-knowledge-view-materialize","coder",{"ready":"lint_view","needs_plan":"plan_change"}],
+    "lint_view": ["hs-knowledge-review","reviewer",{"passed":"apply_view","needs_plan":"plan_change","needs_revision":"materialize_view"}],
+    "apply_view": ["hs-knowledge-apply","coder",{"completed":"prepare_sources","needs_revision":"materialize_view","retry":"apply_view","failed":"__end__"}]
+  },
+  "hs-knowledge-lint": {
+    "sync_workspace": ["hs-knowledge-patrol-sync","coder",{"synced":"plan_patrol","skipped":"plan_patrol","blocked":"complete_patrol"}],
+    "plan_patrol": ["hs-knowledge-patrol-plan","coder",{"needs_ingest":"prepare_sources","needs_maintenance":"prepare_maintenance","needs_reindex":"refresh_index","unchanged":"complete_patrol","blocked":"complete_patrol"}],
+    "prepare_sources": ["hs-knowledge-source","coder",{"prepared":"plan_change","unchanged":"plan_patrol","blocked":"complete_patrol"}],
+    "plan_change": ["hs-knowledge-change-plan","coder",{"content_planned":"materialize_view","deferred":"complete_patrol"}],
+    "materialize_view": ["hs-knowledge-view-materialize","coder",{"ready":"lint_view","needs_plan":"plan_change"}],
+    "lint_view": ["hs-knowledge-review","reviewer",{"passed":"apply_view","needs_plan":"plan_change","needs_revision":"materialize_view"}],
+    "apply_view": ["hs-knowledge-apply","coder",{"completed":"plan_patrol","needs_revision":"materialize_view","retry":"apply_view","failed":"complete_patrol"}],
+    "prepare_maintenance": ["hs-knowledge-patrol-prepare","coder",{"mechanical_prepared":"apply_maintenance","prepared":"repair_cards","unchanged":"plan_patrol","blocked":"complete_patrol"}],
+    "repair_cards": ["hs-knowledge-patrol-repair","coder",{"ready":"review_maintenance","needs_preparation":"prepare_maintenance","deferred":"complete_patrol"}],
+    "review_maintenance": ["hs-knowledge-patrol-review","reviewer",{"passed":"apply_maintenance","needs_revision":"repair_cards","needs_preparation":"prepare_maintenance","deferred":"complete_patrol"}],
+    "apply_maintenance": ["hs-knowledge-patrol-apply","coder",{"completed":"plan_patrol","needs_revision":"repair_cards","needs_preparation":"prepare_maintenance","retry":"apply_maintenance","failed":"complete_patrol"}],
+    "refresh_index": ["hs-knowledge-patrol-reindex","coder",{"reindexed":"plan_patrol","failed":"complete_patrol"}],
+    "complete_patrol": ["hs-knowledge-patrol-complete","coder",{"completed":"__end__"}]
+  }
+}

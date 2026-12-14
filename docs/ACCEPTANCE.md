@@ -1,11 +1,13 @@
 # 开发验收套件
 
-本页是稳定性、入库质量和程序自测的统一入口，承接[开发和验证指南](DEVELOPMENT.md)。三类结果分别报告；工作流到 End、程序退出 0 或机械检查通过，都不能替代内容质量结论。开发资料留在根目录的 `dev/`、`docs/`，不随业务 Skill 部署。
+本页是周版验收、稳定性、入库质量和程序自测的统一入口，承接[开发和验证指南](DEVELOPMENT.md)。各类结果分别报告。工作流到 End、程序退出 0 或机械检查通过，都不能替代内容质量结论。开发资料留在根目录的 `dev/`、`docs/`，不随业务 Skill 部署。
 
 ## 选择测试
 
 | 套件 | 回答的问题 | 入口及报告 |
 |---|---|---|
+| Beta 周版发布前验收 | 两仓最新 main 叠加指定 PR 后，Linux 本地与 Windows 经 Samba 和 SSH 从零安装、从上周实发版本升级能否完整使用 | [启动与判据](WEEKLY_BETA.md)、[环境恢复](../dev/beta/HOSTS.md)、[用例清单](../dev/beta/cases.json) |
+| 真实资料与万卡性能 | 能否用候选工具检索旧卡和依据，万卡数据是否可重建，索引、检索和图谱是否正常 | [周版必测项](WEEKLY_BETA.md#真实样本和万卡基础性能)、[性能夹具与指纹](../dev/performance/README.md) |
 | 全流程稳定性 | 从安装、绑定、上传/Capture、入库、治理到查询和引用，实际用户能否完成操作；故障和恢复是否安全 | [OpenFlow 端到端验收](OPENFLOW_E2E.md)、[报告模板](templates/OPENFLOW_E2E_REPORT.md) |
 | 入库流程质量 | 原件最终沉淀的知识是否正确完整，主题边界、代码依据、已有卡影响和版本消费是否合理；直接入库与 L2 是否达到同等质量 | [入库质量验收](INGEST_QUALITY.md)、[报告模板](templates/INGEST_QUALITY_REPORT.md) |
 | 程序与契约自测 | CLI、契约、算法、安装及验收辅助程序是否按接口工作 | `python dev/lab.py run --groups <受影响组>`；选择和层级见[开发指南](DEVELOPMENT.md#验证场景) |

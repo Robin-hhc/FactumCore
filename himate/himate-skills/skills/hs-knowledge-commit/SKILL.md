@@ -7,7 +7,7 @@ description: 将独立领域知识仓的改动提交，并按用户要求上传 
 
 沿用用户指定、宿主绑定或本轮已确认的知识根和执行端；上下文没有目标时才询问缺少的知识根或执行端。实际知识根必须是独立 Git 仓根，不能按 Skill 安装位置、开发仓路径或目录中的 WiFi 示例推断目标。上库覆盖这个仓的全部变更，执行器使用 `git add .`。
 
-当前会话提供 `knowledge_repo_status` 和 `knowledge_repo_commit` 时，使用同一知识根绑定的 MCP。采用 CLI 时，在已确认的执行端使用 `knowledge` 入口，每次传入同一绝对 `--knowledge-root`。首次单独使用 CLI 时，读取知识根的 `AGENTS.md`、`config.yml`，用 `knowledge doctor --knowledge-root "<知识根绝对路径>" --json` 核对目标和版本。明确缺少 CLI、启动入口或运行依赖时，用 `hs-knowledge-setup` 修复同一执行端，复查后继续原调用方式。绑定、连接或业务错误按实际回执处理。
+当前会话提供 `knowledge_repo_status` 和 `knowledge_repo_commit` 时，使用同一知识根绑定的 MCP。采用 CLI 且未指定目标时，在实际执行账户用 `knowledge bind --show --json` 核对默认库，确认它就是请求所指的仓库。读取根下的 `AGENTS.md`、`config.yml`，用 `knowledge doctor --knowledge-root "<知识根绝对路径>" --json` 核对目标和版本。从检查变更到提交、上传都显式使用这个根，用户确认的范围对应同一个根。明确缺少 CLI、启动入口或运行依赖时，用 `hs-knowledge-setup` 修复同一执行端，复查后继续原调用方式。绑定、连接或业务错误按实际回执处理。
 
 ## 读取状态与确认
 

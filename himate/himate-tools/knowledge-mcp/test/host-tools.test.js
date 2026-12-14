@@ -17,8 +17,30 @@ test('trusted host original-file commands preserve unchanged CLI staging preflig
     assert.equal((await call('raw_mkdir', { path: 'empty' })).status, 'ok');
     assert.equal((await call('raw_rmdir', { path: 'empty' })).status, 'ok');
     await assert.rejects(lstat(path.join(root, 'docs-raw/empty')), { code: 'ENOENT' });
-    const preflight = await call('intake_preflight', { files: [{ path: 'new.md', staged_path, size: bytes.length, sha256 }] });
+    const image = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+j4WQAAAAASUVORK5CYII=', 'base64');
+    const brokenPdf = Buffer.from('%PDF-1.4\ninvalid xref\n');
+    const extraFiles = [];
+    for (const [name, content] of [['image.png', image], ['broken.pdf', brokenPdf]]) {
+      const staged = path.join(testRoot, name);
+      await writeFile(staged, content);
+      extraFiles.push({ path: name, staged_path: staged, size: content.length,
+        sha256: createHash('sha256').update(content).digest('hex') });
+    }
+    const preflight = await call('intake_preflight', { files: [{ path: 'new.md', staged_path, size: bytes.length, sha256 }, ...extraFiles] });
     assert.equal(preflight.status, 'ok', JSON.stringify(preflight));
+    const samples = new Map(preflight.data.items.map(item => [item.path, item.sampling]));
+    assert.equal(samples.get('new.md').status, 'sampled');
+    assert.equal(samples.get('image.png').status, 'no_text');
+    assert.equal(samples.get('broken.pdf').status, 'unreadable');
+    for (const sample of samples.values()) assert.equal(typeof sample.message, 'string');
+    const manualResponse = await session.client.callTool({ name: 'knowledge_intake_preflight', arguments: { files: [
+      { path: 'new.md', staged_path, size: bytes.length, sha256, sample: false }
+    ] } });
+    assert.notEqual(manualResponse.isError, true, JSON.stringify(manualResponse));
+    const manual = manualResponse.structuredContent;
+    assert.equal(manual.status, 'ok', JSON.stringify(manual));
+    assert.equal(manual.data.items[0].sampling.status, 'skipped');
+    assert.equal(manual.data.items[0].excerpt, '');
     const saved = await call('intake_save', { category: 'specs', document_path: 'new.md', files: [{ path: 'new.md', staged_path, expected_size: bytes.length, expected_sha256: sha256 }] });
     assert.equal(saved.status, 'ok', JSON.stringify(saved));
     assert.deepEqual(await readFile(path.join(root, 'docs-raw/specs/new.md')), bytes);

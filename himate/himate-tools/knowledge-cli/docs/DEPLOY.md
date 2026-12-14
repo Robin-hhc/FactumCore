@@ -16,6 +16,8 @@ knowledge setup
 
 npm 注册全局 `knowledge` 命令。`knowledge setup` 用选定的 Python 安装并复查基础锁定依赖。该解释器应有可用的 pip，安装位置应允许写入。此环境支持绑定、原件浏览和上传、查询、索引及 Markdown/TXT 入库。 [npm 发布与安装](NPM-PUBLISH.md#3-安装)
 
+直接在终端使用时，在实际执行端运行 `knowledge bind "<知识根绝对路径>"`，这份 `knowledge` 安装就记住该目录。用 `knowledge bind --show --json` 核对。之后直接运行 `knowledge doctor --json` 或其他业务命令即可。指定 `--knowledge-root` 可覆盖一次调用，`doctor --environment-only` 和基础安装仍可在绑定前运行。
+
 内部发行已携带团队策略时，用户继续使用原有 Setup Skill 或工具更新流程，统一 `knowledge setup` 根据实际知识根自动配置上报和每日任务，无须另填地址或凭据。维护者的配置与配套发布见[内部配套发行](NPM-PUBLISH.md#内部配套发行)。普通发行仍可将私有配置交给 Setup Skill，或运行 `knowledge setup --knowledge-root "<实际知识根>" --input "<私有 setup.json>" --json`。随后用 `knowledge doctor --knowledge-root "<同一知识根>" --json` 复查；已有配置的任务丢失或升级后入口变化也通过 setup 修复。[每日统计上报](USAGE-COLLECTION.md)
 
 ## 按需准备文档解析
@@ -40,7 +42,7 @@ knowledge setup --capability libreoffice
 
 ## 启动 OpenFlow
 
-普通启动和聊天无需先安装知识工具。首次启用知识功能时，先按上文部署 Skills 与 Workflows，再在知识库页选择含 `config.yml` 和 `docs-raw/` 的知识根。非默认能力安装目录需与宿主实际加载的目录一致。
+普通启动和聊天无需先安装知识工具。首次启用知识功能时，先按上文部署 Skills 与 Workflows，再在知识库页或 MCP Hub 的 Knowledge MCP 中选择含 `config.yml`、`docs-raw/` 和 `knowledge/` 的目录。验证通过后，程序让实际执行端安装的 CLI 记住该绑定。非默认能力安装目录需与宿主实际加载的目录一致。
 
 OpenFlow 的「知识环境」显示当前执行位置、总体状态和主要操作；版本、安装路径、依赖及手动命令收在详细信息中。已就绪的环境直接复用。缺少 CLI、配套 MCP 或基础前置条件时，核对所选目录、执行账户与缺项，点击「准备环境」，由原 setup Skill 会话补齐并自动复查、完成绑定。默认只准备核心环境，不默认下载完整文档解析和 OCR 模型。能力包尚未部署时，先按面板指引部署，不启动依赖该 Skill 的修复会话。
 

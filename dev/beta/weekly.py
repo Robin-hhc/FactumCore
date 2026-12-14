@@ -144,9 +144,13 @@ def prepare(args):
     for cell in CELLS:
         folder = root / cell
         folder.mkdir()
-        cases = {k: {"title": item["title"], "expect": item["expect"], "status": "NOT_RUN",
-                     "evidence": [], "note": ""} for k, item in matrix.items()
-                 if applies(cell, item)}
+        cases = {}
+        for key, item in matrix.items():
+            if applies(cell, item):
+                cases[key] = {"title": item["title"], "expect": item["expect"], "status": "NOT_RUN",
+                              "evidence": [], "note": ""}
+                if "queryPrompt" in item:
+                    cases[key]["queryPrompt"] = item["queryPrompt"]
         save(folder / "checks.json", cases)
         save(folder / "sessions.json", {g: [] for g in ("setup", "query", "capture", "maintain", "commit", "ingest", "lint")})
         deployment, scenario = cell.rsplit("-", 1)
@@ -393,6 +397,11 @@ def audit_cell(folder, data, used, digests, totals):
     if (proof["candidateTree"] != data["sources"]["factumcore"]["tree"] or proof["cell"] != folder.name
             or not proof["sessions"] or proof["missing"] or set(proof["skills"]) != set(data["skills"])):
         raise ValueError("Skill evidence does not cover the frozen inventory")
+    expected_queries = sorted(k for k, item in cases.items() if "queryPrompt" in item)
+    actual_queries = sorted(row.get("queryCase", "") for row in proof["sessions"]
+                            if row.get("group") == "query" and row.get("citations"))
+    if actual_queries != expected_queries:
+        raise ValueError(f"Expected final citations for {expected_queries}, got {actual_queries}")
     for row in proof["sessions"]:
         unique(("session", row["id"]))
     datasets = audit_datasets(folder, data, deployment, passed, unique)

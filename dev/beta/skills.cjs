@@ -7,6 +7,7 @@ const { execFileSync } = require('node:child_process');
 const assert = require('node:assert/strict');
 const { allMessages, allInvocations } = require('../acceptance/openflow.cjs');
 const routes = require('./routes.json');
+const queryCases = Object.entries(require('./cases.json')).filter(([, spec]) => spec.queryPrompt);
 const hash = str => createHash('sha256').update(str).digest('hex');
 const read = file => JSON.parse(fs.readFileSync(file, 'utf8').replace(/^\uFEFF/u, ''));
 const groups = ['setup', 'query', 'capture', 'maintain', 'commit', 'ingest', 'lint'];
@@ -49,15 +50,41 @@ function* blocks(rows) {
 
 const stamp = value => typeof value === 'number' ? value : Date.parse(value);
 
+// OpenFlow joins progress and delivery in msg.content. Only the text after
+// the last tool is the answer when ordered content blocks are available.
+function finalLinks(msg) {
+    const parts = msg.contentBlocks || msg.blocks || [];
+    const lastTool = parts.findLastIndex(b => b.type === 'tool' || b.toolName);
+    const text = parts.some(b => b.type === 'content')
+        ? parts.slice(lastTool + 1).filter(b => b.type === 'content').map(b => b.content).join('')
+        : msg.content || '';
+    const visible = text.replace(/```[\s\S]*?```|`[^`\n]*`/gu, '');
+    return [...visible.matchAll(/\[[^\n]+?\]\((knowledge:\/\/[^\s)]+)\)/gu)].map(m => m[1]);
+}
+
+const normalize = text => text.normalize('NFKC').replace(/[\s\p{P}]/gu, '').toLowerCase();
+
+// Sirius gets a generated ID at ingest. The busy card keeps its ID across patrol.
+function relevantCard(queryCase, data) {
+    if (queryCase === 'B09') return data.body.includes('SIRIUS-BETA');
+    if (queryCase === 'B08' || queryCase === 'B12') {
+        return data.card_id === 'tx-profile1-peer-busy' && (queryCase === 'B08' || /(?<!\d)84(?!\d)/u.test(data.body));
+    }
+    return true;
+}
+
 async function inspect(messages, resultFor, candidate, invocations) {
     const reads = [], tools = new Set(), citations = [], queries = [];
     const calls = new Map(invocations.map(row => [row.id, row]));
+    const question = messages.findLast(m => m.senderType === 'user');
+    const queryCase = queryCases.find(([, spec]) => normalize(spec.queryPrompt) === normalize(question?.content || ''))?.[0];
+    const answer = messages.findLast(m => m.senderType === 'ai' && m.senderId === 'coder');
     for (const msg of messages) {
         if (msg.senderType !== 'ai') continue;
         const call = calls.get(msg.invocationId);
         if (!call || call.aiId !== msg.senderId || call.status !== 'succeeded') continue;
-        for (const ref of String(msg.content || '').matchAll(/knowledge:\/\/[\w-]+\/card\/[\w.-]+/gu)) {
-            citations.push({ invocation: call.id, uri: ref[0] });
+        if (msg === answer && (!question || call.triggerMessageId === question.id)) {
+            for (const uri of finalLinks(msg)) citations.push({ invocation: call.id, message: msg.id, uri });
         }
         for (const block of blocks(msg.contentBlocks || msg.blocks)) {
             if (block.status !== 'success') continue;
@@ -78,7 +105,8 @@ async function inspect(messages, resultFor, candidate, invocations) {
                 if (name === 'knowledge_search' && result.phase === 'searched') {
                     for (const match of data.matches) queries.push({ invocation: call.id, name, card: match.card_id });
                 } else if (name === 'knowledge_read' && result.phase === 'read' && data.body) {
-                    queries.push({ invocation: call.id, name, card: data.card_id, uri: data.citation_uri?.split('?')[0] });
+                    queries.push({ invocation: call.id, name, card: data.card_id, relevant: relevantCard(queryCase, data),
+                        uris: [data.citation_uri, ...(data.passages || []).map(p => p.citation_uri)].filter(Boolean) });
                 }
                 continue;
             }
@@ -93,14 +121,14 @@ async function inspect(messages, resultFor, candidate, invocations) {
             }
         }
     }
-    return { reads, tools: [...tools], citations, queries };
+    return { reads, tools: [...tools], citations, queries, queryCase };
 }
 
 function verifiedQuery(row) {
     return row.reads.some(read => read.skill === 'hs-knowledge-query' && read.role === 'coder'
-        && row.queries.some(card => card.name === 'knowledge_read' && card.invocation === read.invocation && card.uri
-            && row.queries.some(hit => hit.name === 'knowledge_search' && hit.invocation === read.invocation && hit.card === card.card)
-            && row.citations.some(ref => ref.invocation === read.invocation && ref.uri === card.uri)));
+        && row.queries.some((card, index) => card.name === 'knowledge_read' && card.invocation === read.invocation && card.relevant
+            && row.queries.slice(0, index).some(hit => hit.name === 'knowledge_search' && hit.invocation === read.invocation && hit.card === card.card)
+            && row.citations.some(ref => ref.invocation === read.invocation && card.uris.includes(ref.uri))));
 }
 
 function validate(proof, expected) {
@@ -125,8 +153,14 @@ function validate(proof, expected) {
                 if (row.reads.some(r => r.skill === spec[0] && r.role === spec[1])) covered.add(spec[0]);
             }
         }
-        if (key === 'query' && !rows.some(verifiedQuery)) {
-            missing.push('query: candidate Skill, hit, read and citation for the same card in one invocation');
+        if (key === 'query') {
+            for (const row of rows) if (!row.queryCase) missing.push(row.id + ': query question does not match a weekly prompt');
+            for (const [id] of queryCases) {
+                const matches = rows.filter(row => row.queryCase === id);
+                if (matches.length !== 1) missing.push(id + ': expected one query conversation, found ' + matches.length);
+                else if (!verifiedQuery(matches[0])) missing.push(id + ' ' + matches[0].id
+                    + ': need candidate Query Skill, MCP search, matching read and final answer link in one invocation');
+            }
         }
         if (map) {
             // The same P skills also appear in L. A good L receipt must not

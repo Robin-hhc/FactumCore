@@ -133,8 +133,10 @@ class ReportTest(unittest.TestCase):
                       for k, name, error in [("mcp", "knowledge_usage_upload", "USAGE_REPORTING_NOT_CONFIGURED"),
                                              ("cli", "usage upload", "USAGE_UPLOAD_UNREACHABLE"),
                                              ("cli", "usage collector", "USAGE_COLLECTOR_MOVED")]]})
+            sessions = [{"id": cell + key, "group": "query", "queryCase": key, "citations": [{"uri": key}]}
+                        for key in ("B08", "B09", "B12")]
             self.put(base / "skills.json", {"status": "PASS", "skills": ["skill"], "capturedAt": self.at,
-                     "candidateTree": "test", "cell": cell, "missing": [], "sessions": [{"id": cell}]})
+                     "candidateTree": "test", "cell": cell, "missing": [], "sessions": sessions})
             common = {"status": "PASS", "startedAt": self.at, "deployment": deployment, "cli_version": pair["cli"]}
             self.put(base / "samples.json", {**common, "fixture": "/samples/" + cell, "archive_sha256": "e"*64,
                      "test_commit": "f"*40, "cards": 10, "raw": 8, "code": 7, "code_refs": 14, "queries": 9,
@@ -182,7 +184,10 @@ class ReportTest(unittest.TestCase):
             ("commands.json", lambda d: d.update(fixture="windows-ssh-cold")),
             ("commands.json", lambda d: d.update(startedAt="2025-01-01T00:00:00Z")),
             ("skills.json", lambda d: d.update(candidateTree="another")),
-            ("skills.json", lambda d: d.update(sessions=[{"id": "linux-cold"}])),
+            ("skills.json", lambda d: d["sessions"][0].update(id="linux-coldB08")),
+            ("skills.json", lambda d: d["sessions"].pop()),
+            ("skills.json", lambda d: d["sessions"][1].update(queryCase="B08")),
+            ("skills.json", lambda d: d["sessions"][2].update(citations=[])),
             ("samples.json", lambda d: d.update(archive_sha256="0"*64)),
             ("samples.json", lambda d: d.update(test_commit="0"*40)),
             ("samples.json", lambda d: d.update(raw=7)),

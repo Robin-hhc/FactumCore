@@ -3,7 +3,7 @@
 `@himate/knowledge-mcp` is an independent stdio adapter for the HiMate Knowledge CLI. It uses the official MCP SDK and exposes the `knowledge/1` business contract. Install the CLI separately; installing this package does not install, replace or upgrade the shared CLI runtime.
 
 ```sh
-npm install --global @himate/knowledge-cli@0.26.31 @himate/knowledge-mcp@0.4.8 --registry <internal-registry> --allow-scripts=@himate/knowledge-cli,@himate/knowledge-mcp
+npm install --global @himate/knowledge-cli@0.26.32 @himate/knowledge-mcp@0.4.9 --registry <internal-registry> --allow-scripts=@himate/knowledge-cli,@himate/knowledge-mcp
 knowledge-mcp --version
 knowledge bind /absolute/native/knowledge-root
 knowledge-mcp

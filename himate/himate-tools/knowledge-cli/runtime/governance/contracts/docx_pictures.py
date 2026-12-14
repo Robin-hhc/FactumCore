@@ -10,6 +10,10 @@ from .validation import ContractError, sha256_bytes
 
 
 _WORD = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
+_VML = "{urn:schemas-microsoft-com:vml}"
+_OFFICE = "{urn:schemas-microsoft-com:office:office}"
+_VML_LAYOUT = {"id", "type", "style", "coordsize", "coordorigin", _OFFICE + "spid",
+               _OFFICE + "allowincell", _OFFICE + "allowoverlap"}
 _WORD_DRAWING = "{http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing}"
 _PICTURE = "{http://schemas.openxmlformats.org/drawingml/2006/picture}"
 _BLIP = "{http://schemas.openxmlformats.org/drawingml/2006/main}blip"
@@ -59,9 +63,9 @@ def docx_picture_backend():
                 self.omitted_pictures.add(ref.cref)
             return ref
 
-        def _record_hidden_pictures(self, elements, refs):
+        def _record_omitted_pictures(self, elements, refs):
             for element, ref in zip(elements or (), refs, strict=True):
-                if _drawing_hidden(element):
+                if _drawing_hidden(element) or _empty_vml_placeholder(element):
                     self.omitted_pictures.add(ref.cref)
                     continue
                 if not self._uses_hidden_text:
@@ -78,12 +82,12 @@ def docx_picture_backend():
             for element, ref in zip(drawing_blip or (), refs, strict=True):
                 if element in self.body_pictures:
                     self.body_pictures[element] = ref.cref
-            self._record_hidden_pictures(drawing_blip, refs)
+            self._record_omitted_pictures(drawing_blip, refs)
             return refs
 
         def _handle_vml_pictures(self, vml_imagedatas, doc):
             refs = super()._handle_vml_pictures(vml_imagedatas, doc)
-            self._record_hidden_pictures(vml_imagedatas, refs)
+            self._record_omitted_pictures(vml_imagedatas, refs)
             return refs
 
         def _convert_elements_via_docx(self, elements, element_tag=None):
@@ -98,6 +102,26 @@ def docx_picture_backend():
             return image
 
     return DocxPictureBackend
+
+
+def _empty_vml_placeholder(element):
+    # Docling emits the same empty picture for an unused Word placeholder and
+    # for a broken image relationship. Only omit a demonstrably empty source.
+    if element.tag != _VML + "imagedata" or len(element) or (element.text or "").strip():
+        return False
+    if any(key != _OFFICE + "title" or value.strip() for key, value in element.items()):
+        return False
+    shape = element.getparent()
+    if shape is None or shape.tag != _VML + "shape" or (shape.text or "").strip():
+        return False
+    pict = shape.getparent()
+    if pict is None or pict.tag != _WORD + "pict":
+        return False
+    if any(child is not element and child.tag not in {_OFFICE + "lock", "{urn:schemas-microsoft-com:office:word}wrap"}
+           for child in shape):
+        return False
+    return all(key in _VML_LAYOUT or (key in {"alt", "title"} and not value.strip())
+               for key, value in shape.items())
 
 
 def _drawing_hidden(element):

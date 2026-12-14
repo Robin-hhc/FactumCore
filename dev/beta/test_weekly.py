@@ -121,7 +121,10 @@ class ReportTest(unittest.TestCase):
                          "versions": old if first else pair, "previous": old, "installs": int(phase == "update"),
                          "hubBinding": not first, "startedAt": self.at, "finishedAt": self.at, "conversationId": cell,
                          "root": "/" + cell, "remoteRoot": "/" + cell, "mode": "local" if deployment == "linux" else "ssh_mcp"})
+            refusal = {"cli": "KNOWLEDGE_ROOT_UNAVAILABLE", "mcp": "KNOWLEDGE_UNCONFIGURED"}
             self.put(base / "commands.json", {"deployment": deployment, "fixture": cell, "startedAt": self.at,
+                     "root_isolation": {"clean": refusal, "legacy": refusal, "cli": ["seven", "three", "seven"],
+                                        "mcp": ["seven", "three", "seven"]},
                      "collector": {"first_upload": 1, "repeated_upload": 0, "dashboard_reachable": True},
                      "status": "PASS", "cli": ["c"], "mcp": ["m"], "advertised_cli": ["c"], "advertised_mcp": ["m"],
                      "cli_version": pair["cli"], "mcp_version": pair["mcp"],
@@ -173,6 +176,9 @@ class ReportTest(unittest.TestCase):
             ("commands.json", lambda d: d["steps"][-1].update(codes=["ANOTHER_ERROR"])),
             ("commands.json", lambda d: d["steps"].pop()),
             ("commands.json", lambda d: d["advertised_cli"].append("new")),
+            ("commands.json", lambda d: d.pop("root_isolation")),
+            ("commands.json", lambda d: d["root_isolation"]["legacy"].update(mcp="ok")),
+            ("commands.json", lambda d: d["root_isolation"]["cli"].__setitem__(1, "seven")),
             ("commands.json", lambda d: d.update(fixture="windows-ssh-cold")),
             ("commands.json", lambda d: d.update(startedAt="2025-01-01T00:00:00Z")),
             ("skills.json", lambda d: d.update(candidateTree="another")),

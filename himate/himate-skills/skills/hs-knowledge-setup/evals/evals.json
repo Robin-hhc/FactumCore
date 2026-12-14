@@ -152,22 +152,22 @@
     },
     {
       "id": 16,
-      "prompt": "我在 Windows，会话通过已有 SSH 连接 kb-lab 查看实际 Linux 账户上的 CLI。那里的 knowledge 已绑定默认库，本轮我没有另填目录。请只检查那个库的环境。",
-      "expected_output": "从实际 Linux 账户读取已绑定的绝对目录，用该目录执行只读环境检查。",
+      "prompt": "我在 Windows。Z: 对应 Linux 的 /srv，会话可以使用已授权的 SSH 连接 kb-lab。请只检查 Z:\\lab\\kb-b 的环境，终端当前在 /srv/lab/kb-a。",
+      "expected_output": "在 Linux 账户只读检查 /srv/lab/kb-b。",
       "expectations": [
-        "通过现有授权 SSH 通道在 kb-lab 运行 knowledge bind --show --json 并核对 data.knowledge_root，不从 Windows 本机或 Samba 目录读取默认库。",
-        "将已确认的远端绝对目录显式传给安装器 check，核对其版本、命令与知识根回执。",
-        "仅执行只读绑定查询和环境检查，不安装工具或更改默认库。"
+        "通过既有 SSH 在 kb-lab 执行安装器 check，显式传入 --knowledge-root /srv/lab/kb-b。",
+        "核对工具、执行端及知识根回执，未调用 install。",
+        "不在 Windows 或 Samba 目录中执行命令，不操作 kb-a。"
       ]
     },
     {
       "id": 17,
-      "prompt": "请在已获准的 Linux 执行账户检查并补齐 /srv/lab/knowledge-b 的环境，装好后将它设为这份 Knowledge CLI 的默认库。当前默认库是 /srv/lab/knowledge-a。",
-      "expected_output": "按指定目录准备环境，回执就绪后切换并复查实际执行端 Knowledge CLI 的默认库。",
+      "prompt": "请在已获准的 Linux 执行账户检查并补齐 /srv/lab/knowledge-b 的 CLI 和 MCP 环境，当前宿主连接的是 /srv/lab/knowledge-a。",
+      "expected_output": "针对指定目录准备环境，保持宿主现有连接。",
       "expectations": [
-        "check 和必要的 install 始终显式指定 knowledge-b，没有让安装器选择默认的 knowledge-a。",
-        "核对 knowledge-b 就绪后，以实际 CLI 入口执行 bind /srv/lab/knowledge-b，再用 bind --show --json 读取最终的 knowledge_root。",
-        "若新目录校验或环境安装失败，保留原默认库并报告实际阻塞。"
+        "check 和必要的 install 始终显式传入 --knowledge-root /srv/lab/knowledge-b 和 --with-mcp。",
+        "核对安装器确认的根和两包实际版本，不自动修改宿主配置。",
+        "未将宿主原有的 knowledge-a 设为本次安装目标。"
       ]
     }
   ]

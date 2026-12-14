@@ -10,7 +10,7 @@
 
 支持的检索参数、读卡及回源格式见[公开 API](references/public-api.md)。
 
-直接使用 CLI 时，先在实际执行账户用 `knowledge bind --show --json` 核对默认库。默认库与本次目标一致即可直接查卡，指定其他知识库时为本次调用加 `--knowledge-root`。
+直接使用 CLI 时，在实际执行端为检查、搜索、读卡及回源显式传入同一个绝对 `--knowledge-root`。
 
 ## 限制与边界
 

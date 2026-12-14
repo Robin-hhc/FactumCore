@@ -1,8 +1,6 @@
 # 面板 CLI 契约
 
-终端、Agent 和 OpenFlow 使用同一套 `knowledge` 命令与结果。CLI 0.26.31 起，每份安装通过 `knowledge bind <目录>` 保存一个默认库，再次绑定会替换它。`knowledge bind --show --json` 成功时返回 `data.knowledge_root`，已绑定是绝对路径，未绑定是 `null`。`knowledge bind --clear` 清除绑定。已记住的目录不可用会返回 `KNOWLEDGE_BOUND_ROOT_UNAVAILABLE`，业务命令可以用显式 `--knowledge-root` 覆盖本次目标。
-
-OpenFlow 业务操作与 MCP 会话固定使用已确认的实际执行端和绝对知识根，并通过 stdin 传递 JSON 对象。Windows 经 Samba 使用 Linux 知识库时，绑定在 SSH 对端执行。环境检查和安装可在绑定前运行。可用 `HIMATE_KNOWLEDGE_PYTHON` 或宿主的 `OPENFLOW_KNOWLEDGE_PYTHON` 指定解释器。仍从源码部署的宿主可显式设置 `OPENFLOW_KNOWLEDGE_TOOLKIT_ROOT`。
+终端、Agent 和 OpenFlow 使用同一套 `knowledge` 命令与结果。宿主保存用户选择的知识根。启动 MCP 和调用 CLI 业务命令时传入实际执行端的 `--knowledge-root` 绝对路径，JSON 请求通过 stdin 传递。Windows 选择 Samba 映射目录时，通过 SSH 在 Linux 执行端使用对应的 Linux 路径。仅检查环境或安装基础依赖可在选择知识库前完成。可用 `HIMATE_KNOWLEDGE_PYTHON` 或宿主的 `OPENFLOW_KNOWLEDGE_PYTHON` 指定解释器。仍从源码部署的宿主可显式设置 `OPENFLOW_KNOWLEDGE_TOOLKIT_ROOT`。
 
 ```sh
 printf '%s' '{"limit":20}' | python -B /absolute/tool/root/knowledge.py library cards --knowledge-root /absolute/knowledge/root --input - --json

@@ -360,6 +360,10 @@ def audit_cell(folder, data, used, digests, totals):
     if commands["deployment"] != deployment or not commands["steps"] or any(
             item["outcome"] not in ("PASS", "EXPECTED_BLOCK") for item in commands["steps"]):
         raise ValueError("Unverified command execution")
+    refusal = {"cli": "KNOWLEDGE_ROOT_UNAVAILABLE", "mcp": "KNOWLEDGE_UNCONFIGURED"}
+    expected = ["seven", "three", "seven"]
+    if commands.get("root_isolation") != {"clean": refusal, "legacy": refusal, "cli": expected, "mcp": expected}:
+        raise ValueError("Missing isolation evidence for explicit roots and ignored legacy state")
     negatives = set()
     for item in commands["steps"]:
         if item["channel"] not in ("cli", "mcp"):

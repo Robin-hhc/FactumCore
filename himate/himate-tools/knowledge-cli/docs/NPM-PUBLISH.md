@@ -74,7 +74,7 @@ CLI 包注册 `knowledge`，`knowledge --version` 检查命令能否启动，`kn
 - CLI 的 `postinstall` 用 `process.platform` 区分路径分隔符与可执行权限。
 - 模型包的 `postinstall` 校验完整清单与分片，合并并校验最终文件，再安装到本机模型目录。standard OCR 默认读取该目录。
 - 启动器从系统查找 Python 3.10–3.12。`knowledge setup` 用选定的解释器执行 `python -m pip install -r`，在其安装位置补齐工具包锁定的依赖。
-- OpenFlow 默认从它启动时的 PATH 找 `knowledge`。安装后用宿主账户验证 `knowledge --version`，随后启动或重启 OpenFlow。 [启动 OpenFlow](DEPLOY.md#启动-openflow)
+- 在实际执行端核验安装。OpenFlow 通过 Setup 确认受管工具入口，旧版宿主或安装器可能仍需把 npm 命令目录加入执行端 PATH。使用 Samba 时请在 Linux 执行端完成检查。 [启动 OpenFlow](DEPLOY.md#启动-openflow)
 
 Linux 全局安装若提示权限不足，可把 npm 全局目录指到当前用户目录。运行 npm 安装与使用 `knowledge` 采用同一账户。
 

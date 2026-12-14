@@ -1,6 +1,6 @@
 # HiMate 知识库使用指南
 
-首次使用时，先确认知识库命令在哪台机器执行并部署能力包。可以在会话里让 Agent 使用 `hs-knowledge-setup` 补齐环境，再继续原任务。使用 OpenFlow 时，可以在知识库页面或 MCP Hub 的 Knowledge MCP 中检查环境并绑定目录。
+首次使用时，先确认知识库命令在哪台机器执行并部署能力包。使用 OpenFlow 时，在知识库页面检查环境并连接目录。缺少工具或依赖时，可在会话中让 Agent 使用 `hs-knowledge-setup` 补齐环境，再继续原任务。
 
 ## 1. 准备
 
@@ -46,10 +46,10 @@ sh ./deploy.sh
 
 使用部署能力包的宿主账户启动 OpenFlow。已经打开的 OpenFlow 先重启，让它加载刚安装的能力。
 
-1. 点击左栏「知识库」，或在 MCP Hub 打开 Knowledge MCP 的绑定入口。知识库页面可通过页头「使用指引」查看操作。
+1. 点击左栏「知识库」并启用知识库。页头「使用指引」提供操作提示。
 2. 选择项目知识仓的根目录。该目录应包含 `config.yml`、`docs-raw/` 和 `knowledge/`。
-3. 点「检查环境」。如果提示缺少 CLI 或依赖，按提示在会话中使用 `hs-knowledge-setup` 安装。Windows 共享目录需要在 SSH MCP 中配置 SSH 连接和共享目录到 Linux 目录的映射。
-4. 检查通过后完成绑定。两个页面会显示同一个知识库，实际执行端的 `knowledge` 也会记住这个目录。
+3. 点「检查并连接」。Windows 共享目录需要在 SSH MCP 中配置 SSH 连接和共享目录到 Linux 目录的映射。
+4. 检查通过后，OpenFlow 保存所选目录和执行方式。可在「知识环境」查看状态。
 
 ## 4. 在页面检查和安装环境
 
@@ -58,7 +58,7 @@ sh ./deploy.sh
 
 ## 5. 在终端安装和校验
 
-直接使用终端时，执行 `knowledge bind "<知识库绝对路径>"` 保存默认库。`knowledge bind --show` 查看当前目录，`knowledge bind --clear` 清除绑定。换库时对新目录再执行一次 `bind`；只想临时查另一份库时，可以用 `--knowledge-root`。Windows 上的 Samba 目录要通过 SSH 使用 Linux 路径绑定。
+直接使用终端时，向每条知识库业务命令显式传入 `--knowledge-root "<知识库绝对路径>"`。Windows 通过 Samba 访问 Linux 库时，通过 SSH 在 Linux 端执行命令，传入 Linux 绝对路径。
 
 已部署能力包时，可以让 Agent 在前面确认的执行端运行 [`hs-knowledge-setup`](../../himate-skills/skills/hs-knowledge-setup/README.md)。需要直接用终端安装时，用对应账户运行以下命令。`knowledge setup` 会安装并复查基础 Python 依赖。
 

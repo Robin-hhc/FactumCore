@@ -27,6 +27,7 @@ else:
 
 HOST = "127.0.0.1"
 VERSION = "6.11.4"
+LEGACY_CLI = "0.26.22"  # Standalone baseline for the migration regression.
 MAX_BYTES = 64 * 1024 * 1024
 
 
@@ -62,12 +63,15 @@ def _environment(home, url):
     return env
 
 
-def _stage_pair(files, directory):
-    """Validate both ordinary release archives before the first npm write."""
+def _stage_pair(files, directory, legacy_cli=None):
+    """Validate the complete release and any extra migration input before npm writes."""
     files = list(files)
     if len(files) != 2:
         raise RegistryError("Expected one CLI archive and one MCP archive.")
+    if legacy_cli is not None:
+        files.append(legacy_cli)
     staged = {}
+    historical = []
     for i, source in enumerate(map(Path, files)):
         if source.suffix != ".tgz" or not source.is_file() or source.stat().st_size > MAX_BYTES:
             raise RegistryError("Expected a regular knowledge npm archive.")
@@ -81,11 +85,24 @@ def _stage_pair(files, directory):
                 or pkg.get("publishConfig", {}) not in ({}, {"access": "public"})
                 or (unpacked / tools.POLICY).exists()):
             raise RegistryError("Expected an ordinary, registry-independent knowledge release.")
-        staged[pkg["name"]] = (pkg, archive)
+        if i == 2:  # Extra CLI, never a substitute for either release package.
+            if (pkg["name"] != tools.NAMES[0] or pkg.get("version") != LEGACY_CLI
+                    or pkg.get("bin") != {"knowledge": "distribution/npm/knowledge.js"}
+                    or pkg.get("scripts") != {"postinstall": "node distribution/npm/install.js"}
+                    or not all((unpacked / p).is_file() for p in (
+                        "distribution/npm/knowledge.js", "distribution/npm/install.js", "knowledge.py", "runtime/manifest.json"))
+                    or tools.read_json(unpacked / "runtime/manifest.json").get("version") != LEGACY_CLI):
+                raise RegistryError(f"Expected the standalone knowledge CLI {LEGACY_CLI}.")
+            historical.append((pkg["name"], LEGACY_CLI, archive))
+        else:
+            staged[pkg["name"]] = (pkg, archive)
     if set(staged) != set(tools.NAMES):
         raise RegistryError("Expected one CLI archive and one MCP archive.")
     tools.pair(*(staged[name][0] for name in tools.NAMES))
-    return [(name, staged[name][0]["version"], staged[name][1]) for name in tools.NAMES]
+    pair = [(name, staged[name][0]["version"], staged[name][1]) for name in tools.NAMES]
+    if historical and tuple(map(int, pair[0][1].split("."))) <= tuple(map(int, LEGACY_CLI.split("."))):
+        raise RegistryError("Legacy CLI must predate the previous release.")
+    return historical + pair
 
 
 def _digest(data):
@@ -105,6 +122,7 @@ class Registry:
         self._server = self._work = None
         self._versions = {name: {} for name in tools.NAMES}
         self._rounds = []
+        self._legacy = None
         self.started = datetime.now(timezone.utc).isoformat()
 
     @property
@@ -199,13 +217,15 @@ class Registry:
                     or _digest(self._request(path)) != digest):
                 raise RegistryError("Published archive origin, identity or hash mismatch.")
 
-    def publish(self, files):
+    def publish(self, files, *, legacy_cli=None):
         """Append the next release without replacing or downgrading either package."""
         self._alive()
+        if legacy_cli is not None and self._rounds:
+            raise RegistryError("The migration archive can only be supplied before the first round.")
         with tempfile.TemporaryDirectory(dir=self._home) as staging:
-            pair = _stage_pair(files, Path(staging))
+            archives = _stage_pair(files, Path(staging), legacy_cli)
             planned = []
-            for name, version, archive in pair:
+            for name, version, archive in archives:
                 versions = self._versions[name]
                 digest = _digest(archive.read_bytes())
                 if versions:
@@ -215,7 +235,7 @@ class Registry:
                     if version in versions and versions[version] != digest:
                         raise RegistryError("An npm version cannot be reused with different bytes.")
                 planned.append({"name": name, "version": version, **digest, "published": version not in versions})
-            for row, (_, _, archive) in zip(planned, pair):
+            for row, (_, _, archive) in zip(planned, archives):
                 if row["published"]:
                     self._alive()
                     command = [*self._npm, "publish", str(archive), "--registry=" + self.url + "/",
@@ -228,7 +248,10 @@ class Registry:
             for row in planned:
                 versions = self._versions[row["name"]]
                 versions[row["version"]] = {k: row[k] for k in ("sha256", "integrity")}
-                self._verify(row["name"], versions)
+            for name, versions in self._versions.items():
+                self._verify(name, versions)
+            if legacy_cli is not None:
+                self._legacy = planned.pop(0)
             self._rounds.append(planned)
             self._record("ready" if len(self._rounds) == 1 else "promoted")
             return planned
@@ -236,8 +259,11 @@ class Registry:
     def _record(self, status):
         # Watchers never see a partially written release or a credential.
         pending = self.root / ".registry.json.tmp"
-        tools.write_json(pending, {"status": status, "registry": self.url, "verdaccio": VERSION, "startedAt": self.started,
-                                   "rounds": self._rounds})
+        receipt = {"status": status, "registry": self.url, "verdaccio": VERSION, "startedAt": self.started,
+                   "rounds": self._rounds}
+        if self._legacy is not None:
+            receipt["legacyCli"] = self._legacy
+        tools.write_json(pending, receipt)
         pending.replace(self.root / "registry.json")
 
     def close(self):
@@ -263,14 +289,17 @@ def main(argv=None):
     parser.add_argument("--port", type=int, default=0, help="Loopback port, 0 selects a free port")
     parser.add_argument("--packages", nargs=2, type=Path, required=True, metavar=("CLI", "MCP"))
     parser.add_argument("--next", nargs=2, type=Path, metavar=("CLI", "MCP"))
+    parser.add_argument("--legacy-cli", type=Path, help=f"Extra standalone CLI {LEGACY_CLI} for upgrade tests")
     parser.add_argument("--timeout", type=int, default=14400, help="Maximum lifetime in seconds")
     args = parser.parse_args(argv)
     if args.timeout <= 0:
         parser.error("--timeout must be positive")
+    if args.legacy_cli is not None and not args.next:
+        parser.error("--legacy-cli requires --next")
     deadline = time.monotonic() + args.timeout
     try:
         with Registry(args.root, args.verdaccio, args.port) as registry:
-            registry.publish(args.packages)
+            registry.publish(args.packages, legacy_cli=args.legacy_cli)
             print("ready", registry.url, "Create 'promote' or 'stop' in", registry.root, flush=True)
             while time.monotonic() < deadline:
                 registry._alive()

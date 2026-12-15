@@ -1,7 +1,9 @@
 # 共享治理资产入口
 
-本目录维护 Schema、规范、共用业务算法和导航页模板。Agent 写作参考和新卡模板由能力包内的 `hs-knowledge-view-materialize` Skill 提供。每个知识根的 `governance/sources.lock.yaml` 记录本库的来源身份、版本和处理进度。治理资产的入口见 [index.md](index.md)。
+先按[治理规则导航](index.md)选择适用规范。这里保存 Schema、规范、共用业务算法与导航模板。领域知识根保存原件、正式卡及各自的 `governance/sources.lock.yaml`。操作前确认执行端和目标知识根。
 
-`framework.lock.yaml` 固定共享治理字节，`../manifest.json` 固定运行包和框架锁。改动受锁资产时同步更新版本和摘要。锁与 Schema 校验负责机械检查，P4 仍由独立 Agent 审阅知识内容。
+- 原件新增、修改、删除、恢复或未读完时走文档入库。代码巡检仅复核已有引用，详见[来源规范](specs/sources.md)。
+- 新卡字段遵循[卡片规范](specs/cards.md)。写卡模板由独立的 `hs-knowledge-view-materialize` Skill 提供。机器检查通过后仍需独立审阅内容。
+- 同一知识根的写流程串行执行。任务中断先核对[处理记录和恢复规则](specs/records.md#中断与恢复)，不要用新扫描探测未决批次。
 
-新卡字段以[卡片规范](specs/cards.md)为准。业务流程见领域知识仓的 `docs-llm-wiki/HiMate知识库详细设计.md`，测试见[验收入口](../../evals/README.md)。
+`framework.lock.yaml` 固定共享治理资产的字节摘要，`../manifest.json` 固定运行包和框架锁。修改受锁资产时同步更新版本和摘要。

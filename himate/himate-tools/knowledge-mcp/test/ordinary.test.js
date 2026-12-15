@@ -5,6 +5,36 @@ import { spawnSync } from 'node:child_process';
 import path from 'node:path';
 import { fixture, connect, environment, actualCliVersion } from '../test-support/stdio.js';
 
+test('query guidance is scoped to model connections that can both search and read', async () => {
+  const root = await fixture('query-instructions');
+  const both = ['published-search', 'published-read'];
+  for (const [config, expected] of [
+    [{}, true],
+    [{ profile: 'model', allowed_operations: both }, true],
+    [{ profile: 'host', allowed_operations: both }, false],
+    [{ allowed_operations: ['published-search'] }, false],
+    [{ allowed_operations: ['published-read'] }, false],
+  ]) {
+    const session = await connect(root, config);
+    try {
+      const instructions = session.client.getInstructions();
+      if (expected) {
+        assert.match(instructions, /hs-knowledge-query/);
+        assert.match(instructions, /knowledge_search.*knowledge_read/);
+        assert.match(instructions, /citation_markdown/);
+        assert.match(instructions, /确认.*原卡链接/);
+      } else {
+        assert.equal(instructions, undefined);
+      }
+      if (config.allowed_operations) {
+        const tools = (await session.client.listTools()).tools;
+        const names = ['knowledge_system_info', ...config.allowed_operations.map(op => op.replace('published-', 'knowledge_'))];
+        assert.deepEqual(tools.map(tool => tool.name).sort(), names.sort());
+      }
+    } finally { await session.close(); }
+  }
+});
+
 test('ordinary approved repository commit uses the configured CLI without execution reservations', async () => {
   const root = await fixture('ordinary-commit');
   const git = args => { const value = spawnSync('git', ['-C', root, ...args], { env: environment, encoding: 'utf8' }); assert.equal(value.status, 0, value.stderr); return value.stdout.trim(); };

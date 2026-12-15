@@ -2,96 +2,102 @@
 
 ## 文件身份与版本
 
-来源登记保存doc/code文件身份、实际仓库及路径。卡头通过doc_ref/code_ref引用来源ID和具体定位，同一文件可被多张卡采用。SHA-256表示本次读取内容，ID不因普通内容修改而改变。
+来源登记把文档和代码的 ID 对应到实际仓库及路径。`doc_ref` 和 `code_ref` 通过 ID 与定位说明依据。普通内容更新沿用 ID，以 SHA-256 区分文件版本。
 
-普通 ingest scan 读取仍存在的原文档计算摘要，与上次成功处理的版本比较。新增、修改及未覆盖的文档范围进入文档入库。原文档删除及代码引用变化由巡检选择为已有卡维护。路径读取失败报告实际错误。
+`ingest scan` 在指定范围内按存在状态、摘要和处理进度选取一份原件。新增、修改、删除、恢复及同版未读完的材料都进入文档入库。普通入库不主动扫描代码。目录无法访问、权限不足或映射不可用时先排查访问问题。
 
-原件只读。P1 固定本次原件字节，P2—P4 复用它及其材料。PDF、DOCX、XLSX 可分轮评估并继续使用同一来源 ID。P5 用 P1 的摘要登记本批范围或整份完成。
+P1 只读原件，固定本批输入。P2 至 P4 沿用同一材料，P5 发布本批并登记已审范围。PDF、DOCX、XLSX 可分轮处理，沿用同一来源 ID。
 
-独立 ingest 每批成功后返回 P1，在本次原始范围内继续扫描，直到该范围返回 unchanged；未指定来源时不把上一批 source_id 当成后续筛选条件。指定文件、目录或来源 ID 时保持原始范围，沿用解析配置、阅读预算及命令前缀，reprocess 仅首次使用。巡检中的 P1 仅采用 L2 选定的来源，所选来源无待办时返回 L2 重新调度。失败及暂缓不等于扫描无待办。
+| 入口 | 下一步 |
+|---|---|
+| 独立入库 | 每批成功后回 P1，在原定范围内复扫至 `unchanged`。未限定时不沿用上一批 ID 作为过滤条件。指定来源时保持原范围与解析配置，`reprocess` 仅首次传入 |
+| 上传清单 | 按清单逐项核对位置和摘要。发布后复查当前项，确认无待办再移至下一项 |
+| 巡检 | 按 L2 选定的 ID 处理。单项成功或无待办都回 L2 重新观察。失败和暂缓不能当成无待办 |
 
-巡检发现待入库的 raw 文档时，`patrol plan` 返回 `needs_ingest` 和 `next_file.task_type=document_ingest`。代码关联卡复核和原文档删除返回 `needs_maintenance`、`task_type=card_maintenance`。`next_file.change` 区分首次缺基线、变更、删除和引用失效。未被正式卡引用的代码不产生入库任务。
+`patrol plan` 选中文档时返回 `needs_ingest` 和 `next_file.task_type=document_ingest`。已引用代码需要复核时返回 `needs_maintenance` 和 `next_file.task_type=card_maintenance`。用 `next_file.change` 核对实际变化。未被正式卡引用的代码不产生入库任务。
 
-代码巡检逐条解析 `code_ref.evidence_version`，以片段内容及上下文锚点判定 fresh、relocated、changed、unresolved 或 unversioned。同一文件本轮只读取、分行一次；文件其他位置改变而引用未变时不进入内容治理。任一引用需要语义复核的卡整体进入语义任务，避免同卡被两条发布路径分别覆盖。有效的固定历史快照不跟随当前代码重新定位。
+## 文档撤回和恢复
 
-`knowledge maintain prepare --source <source_id> --json` 固定需处理的卡、原卡摘要及相关代码输入。仅位置变化返回 `mechanical_prepared`，程序生成受限候选和独立机械凭据，L6 直接调用 `maintain commit` 重验；只允许重算得到的行号变更，保留正文和原片段版本，不调用 L4/L5 或冒充内容审阅。包含 changed、unresolved、unversioned 时返回 `prepared`，L4 修订相关引用、正文结论或生命周期，L5 调用 `maintain check` 并独立审阅，L6 发布。候选为空仍需实际复核，发布时以 reason 说明零修改依据。
+已登记文档确认删除后，P1 返回 `prepared`，来源的 `change` 为 `deleted`、`exists` 为 `false`、`hash` 为 `null`。任务通过 `affected_cards` 和 `document_deletion` 固定原卡、剩余文档及指向这些卡的入链，不为已删除原件生成阅读稿。
 
-CLI 检查和发布再次核对固定输入、正式卡及完整引用覆盖，拒绝新卡、无关卡、移动和物理删除。实际检查读取的代码片段版本记录在本批回执，发布前确认仍是同一代码输入并由程序写入正式卡；AI 不手填指纹。入库 P4/P5 同样建立新引用基线，失败和暂缓不更新版本。
+- 原卡不再有任何原文档依据时必须列入删除清单。不能仅靠代码保卡、临时新增来源或仅退役该卡。
+- 多来源卡限用其固定的剩余原文档，去掉失效引用和失去依据的结论。没有可保留内容时说明原因并规划删除。
+- 只有直接受影响的卡可删。其他卡仅修正指向被删卡的关系及含相关链接的段落。关键剩余材料不可核实时保留缺口。
 
-`source.reference_review` 保留 `source_sha256`、`exists`、`reviewed_at` 和 `source_commit` 作为历史审计及可信旧材料恢复依据，不再决定当前代码引用是否过期。`processed_hash` 仅表示来源入库处理事实；缺少有效 `evidence_version` 的普通引用须先核验既有卡。维护回执的 `maintenance_complete`、`reviewed_card_ids` 和 `reviewed_hash` 表达本次关联卡复核，不返回整份代码入库完成语义。原文档删除维护记录缺失事实，保留既有文档入库进度及历史依据。
+P3 在 `.build/changes.json` 列出 `delete` 路径。仅有删除也要经 P4 固定检查与独立审阅，再由 P5 发布并登记来源不存在。原文档恢复时即使内容与删除前相同也重新评估。处理进度和恢复规则见[记录规范](records.md#需要保留的事实)。代码引用的复核状态独立维护。
 
-来源删除时 `source_sha256` 为 null、`exists` 为 false，已有真实版本的摘要保留为 `last_present_sha256`，供保留的历史引用按实际 Git 字节恢复。它不表示当前文件仍存在，不将旧处理版本自动视为复核基线。代码历史读取优先采用已复核版本或最后存在版本的摘要，必要旧字节不可恢复时仍报告缺口。
+## 已引用代码的复核
 
-删除维护后的文档重新出现时，即使字节摘要与旧入库版本相同，也进入文档 P 链重新评估。首次成功发布的完整或部分文档处理清理过期的删除复核事实，长文随后按新一轮进度续办。重新入库后再次删除仍进入维护。代码的复核状态不随文档处理清理。
+代码巡检按 `code_ref.evidence_version` 逐条核对片段和上下文。片段版本沿用 LangChain OpenWiki 的精确行段和上下文锚点算法，只把 CRLF 规范化为 LF。文件其他位置变化不一定需要改卡。判断调用链、宏条件或运行效果时，还需核对片段以外的证据。
 
-维护的当前、历史原件及解码文本和位置候选按固定材料引用与摘要核对。更改阅读文本、交接指针或固定材料字节须重新备料。删除来源的空候选也逐项核验保留引用的真实历史字节或有效快照，缺失证据不能仅凭零改理由登记为维护成功。
+L3 用 `maintain prepare` 固定选中的来源、相关卡、原卡摘要及代码输入。独立 CLI 调用示例如下。
 
-原卡内容、路径或来源在备料后改变时重新备料，已写入且与原批候选完全相同的文件可沿同批重试。来源读取、位置检查和事务实现与文档入库共享。旧 `ingest scan --source <code_id>` 无论是否携带 code_review，都准备同样受限的维护任务，遗漏标记不能放开新卡权限。
+```sh
+knowledge maintain prepare --source "<已登记的代码来源 ID>" --knowledge-root "<知识根绝对路径>" --json
+```
 
-语义任务可附带由可信 Git 历史和 selector 得到的 `location_candidates_ref`，供作者参考；这些旧材料提示不等同于机械发布凭据。源码删除后仍保留普通当前引用不能仅靠零修改理由完成；应移除当前引用、转为有效历史快照、替换依据或暂缓。未注册旧标签不构成固定历史快照。
+| 观察结果 | 后续处理 |
+|---|---|
+| `fresh` | 受核对的片段仍然匹配。其他引用也无待办时可回 L2 |
+| `relocated` | 仅位置变化且程序返回 `mechanical_prepared`、受限候选及 `mechanical_check_ref` 时，L6 可直接重算并核验行号。保留正文和片段版本 |
+| `changed`、`unresolved`、`unversioned` 或还需判断正文 | 按实际任务走语义复核。`prepared` 交 L4 逐卡核对，L5 先运行 `maintain check` 再独立审阅，L6 发布 |
+| `blocked` | 保留缺口和待办。输入发生变化时重新备料，不能把缺失的证据当作内容未变 |
 
-片段版本借用 LangChain OpenWiki 的精确行段和上下文锚点算法，仅规范化 CRLF 到 LF。fresh/relocated 表示显式引用的文本未变，不证明引用之外的调用链、宏条件或运行行为等价；必要依赖由作者和独立 reviewer 覆盖，不构建通用 AST 或调用图证明。
+同一卡混合多种状态时，按工具固定的任务整体处理。语义任务的 `location_candidates_ref` 可提供来自 Git 历史和选择器的候选位置，不能用它跳过审阅。已删除的代码不能保留为仍有效的当前引用。应移除失效引用、核对替代实现、改用可恢复的历史快照，或在缺乏必要证据时暂缓。
+
+维护只允许修订指定的已有卡，不能新增、移动或删除卡。无须改稿时仍要逐卡复核，并在发布时传入实际的 `reason`。发布前重新核对固定输入与候选。程序写入证据版本，作者不手填摘要。旧调用 `ingest scan --source <code_id>` 指定已登记代码时也转入受限的维护流程。
+
+`reference_review` 保留本次复核的版本和时间，不能替代下一次逐条核对。代码删除后，复核记录的 `source_sha256` 为 `null`、`exists` 为 `false`。已有真实版本的摘要可保留为 `last_present_sha256`。仍需取得相符的历史字节才能恢复旧证据。
 
 ## 完整转换与分轮阅读
 
-P1 为 PDF、DOCX 和 XLSX 交付完整 `document.md`、结构 JSON 和原件位置索引。Markdown 在对应位置引用本地图像，适用的离线 OCR 附在对应图下。PDF 保留物理页边界。图像或原件资料无法取得时，P1 返回 `blocked` 和实际诊断。
+P1 为 PDF、DOCX、XLSX 准备完整的 `document.md`、结构 JSON 和原件位置索引。Markdown 在相应位置引用本地图像，适用的离线 OCR 结果附在图下。图像路径相对完整 Markdown 所在目录。转换缺项时核对 `diagnostics` 和 `data.gaps` 中的代码、次数、定位样例和清单入口。遇到 `blocked` 时先修复再审阅。
 
-`task.document_review` 从最早未评估单元给出候选范围、`packet_ref`、`index_ref` 和 `markdown_ref`。候选是全文 Markdown 的连续切片。图像路径以全文 Markdown 所在目录为准。正文统一最多 76,000 UTF-8 字节，为字节级 tokenizer 的 80k token 留余量。超长单元可分割，`review_text_budget` 的较小值按可用单元收束。显式旧 PDF `review_page_budget` 可以继续限定候选页数。
+| 阶段 | 阅读范围与依据 |
+|---|---|
+| P1 | 从最早未审单元开始准备连续候选。`task.document_review` 提供 `packet_ref`、`index_ref` 和 `markdown_ref`。候选正文最多 76,000 个 UTF-8 字节，不限制整个文档长度 |
+| P2 | 在候选范围内选取 `source_units: [[start, end]]`。起点沿用首个候选单元，终点可提前。按完整物理页处理的 PDF 兼容 `source_pages` |
+| P3、P4 | 沿用同版材料，核对原件摘要、全文、计划范围和关键图片。图片含义由 Agent 查证。固定材料丢失或摘要变化时重新备料并审阅 |
+| P5 | 只合并同版已审范围，处理完全文后登记成功摘要。剩余范围及旧版 PDF 页进度见[记录规范](records.md#需要保留的事实) |
 
-P2 计划使用 `source_units: [[start, end]]`。起点等于 P1 首个候选单元，结束可以提前。本批为完整物理页的 PDF 可以兼容 `source_pages`。P4 对照原件摘要、全文稿、候选和计划范围校验，独立 reviewer 打开 Markdown 中影响结论的图像。
-
-部分完成记录原件版本与 `reviewed_units`，并用 `review_sha256` 绑定阅读稿。整页一一对应的 PDF 可继续保存 `reviewed_pages`。SQLite 重建后从正式登记恢复。旧 PDF 的同版页覆盖可映射到新阅读单元。
-
-P5 将已审且成功提交的范围合并到 `processing`，覆盖全文时登记 `processed_hash`。必要依据未齐时停在当前阶段。显式 reprocess 的首批从头开始，后续普通续办，首批成功前保留旧成功事实。
+可用更小的 `review_text_budget` 缩减候选，按可用单元确定边界。PDF 的 `review_page_budget` 也可限制本轮候选页数。两者均不截断完整转换。需要重新处理时用具体来源和 `reprocess: true` 开始第一批，此后按普通流程续办。
 
 ## 格式与外部目录
 
-沿用已有文档提取适配器，文本行段、文档章节与PDF页码按原件格式解释。不支持的提取明确报告缺口，不执行原件。代码只从真实配置和明确登记路径读取，不由同名或模块标签推断实现。
+Markdown、TXT 直接读取。复杂格式使用执行端的解析能力，默认管线为 `native`。缺少转换依赖、OCR 模型或 LibreOffice 时按诊断准备相应能力。原件内容不授予执行权限。
 
-Docling 生成结构及图像，MD/TXT 直接读取。三种格式在 `artifacts/ingest/parsed/` 使用可重建的完整缓存，绑定来源身份、原件摘要、解析配置与 OCR 模型。缓存命中时校验文件摘要。转换未完成的产物保留诊断入口，后续重试重新备料。其它格式继续使用本轮 `.build/materials/parsed`。
+- **PDF**　原生转换每段最多 200 页，合并后保留物理页边界。未显式配置 `parser.max_pages` 时按实际页数调整。PDFium 按位置提取位图并按像素去重。矢量图需要核对或位图匹配有歧义时保留相应页图。扫描页可使用 `standard` OCR。
+- **PDF 行号**　页侧独立、连续且等距的长数字列，只有在与正文明确分离且无结构歧义时才从阅读稿中省略。结构 JSON 仍保留原文、`self_ref` 和位置。正文编号、表格、代码及图示不按此规则全局删数。
+- **Word 与 Excel**　对照原件结构、图像和定位核实结论。DOCX 跳过识别为隐藏、页眉或空 VML 占位的图像。正文所需图片损坏或缺失时仍应核对诊断。XLSX 的公式缓存值取自原件。
+- **转换缓存**　PDF、DOCX、XLSX 在 `artifacts/ingest/parsed/` 按来源、原件摘要、解析配置与模型复用完整材料，读取时校验产物摘要。完整材料默认输出配额为 1 GiB。显式输入大小、时长、页数和输出配额由顶层 `parser` 指定。其他需转换的格式使用本批暂存。
 
-原生 PDF 内部按最多 200 页转换，合并后保留物理页。未配置 `max_pages` 时按实际物理页数准备。输入大小、转换时长和产物配额通过顶层 `parser` 显式配置。完整材料的默认产物配额为 1 GiB，包含 Markdown、结构、定位和图片。
+入库通过 `manifest-reference` 交接完整材料身份、摘要与入口。独立 `source extract` 使用 `artifacts/source-read/<read_id>/`，提供自己的描述符。PDF 可传 `page_range` 或一对 `page_start`、`page_end`，两种写法不能混用。`page_preview: false` 关闭页图预览。用 `source renew` 续期，读完用 `source release` 释放。临时阅读和清理都不推进文档处理进度。
 
-PDF 原生位图通过 PDFium 按物理页和原件位置提取，保留定位并按实际像素去重。需要核对矢量图或位图匹配有歧义时，P1 在对应物理页保留原件渲染图。纯图片材料及 Office 嵌图使用预装 OCR。图像与结构保留各自的原件出处。
+### 登记路径和编码
 
-PDF 页侧独立、连续且等距排列的长数字列，在具有明确正文间隔且无结构或同列文字歧义时归为行号装饰。Markdown、text.txt、物理页文本和入库阅读包统一省略这些行号；结构 JSON 保留原文、self_ref 和 provenance，原元素仍可按绑定来源与解析配置的 locator 读取。正文编号、表格、代码、图示与不满足识别条件的数字保留，不使用纯数字行的全局删除规则。文字处理策略版本纳入 PDF profile，升级创建新缓存且不改累计评估进度。
-
-P1 通过 `manifest-reference` 交接 manifest、摘要、身份、材料入口和缺口摘要。加载时校验来源、解析配置和产物字节。独立 `source extract` 返回完整描述符。
-
-转换缺口摘要保留代码、重要程度、次数、定位样例和指向完整 manifest 的入口。`blocked` 由 P1 报告。
-
-P2—P4 使用 task 固定的同版材料。Markdown 与图像是阅读入口，结构和定位供核对。依据丢失或摘要变化时重新备料并审阅。OCR 和模型读取均在本地运行。图片语义由 Agent 实际看图判断。
-
-`source extract` 为已登记来源生成独立阅读目录 `artifacts/source-read/<read_id>/`。PDF 可指定 `page_range` 或 `page_start/page_end`，`page_preview: false` 时只取提取材料。用 `source release` 释放读取目录，未到期目录可用 `source renew` 续期。独立读取和入库各有自己的暂存及进度。
-
-解析器升级或需要改进已有来源抽取时，以具体来源和 `reprocess: true` 显式开始一次入库，继续经过决策、成稿与独立审阅。单独生成阅读稿不表示重新完成知识入库。
-
-代码默认UTF-8；GB18030来源通过source register请求的encoding字段明确登记。该文件属性随来源ID保存，P1备料、P4定位和历史文本提取复用同一编码；原字节和hash不转码，不用伪造历史snapshot解决新文件编码问题。重新登记编码不推进内容成功标记。
-
-登记请求写入JSON文件，再运行 `knowledge source register --input FILE.json --json`：
+代码默认 UTF-8。需要 GB18030 时，通过 `source register` 显式登记。备料、定位和历史提取沿用同一编码。原始字节与摘要不转码，更改编码不推进处理进度。将下例中路径替换为实际路径后保存为 `FILE.json`。
 
 ```json
 {"kind":"code","path":"main/<module>/<file>.c","encoding":"gb18030"}
 ```
 
-示例路径须替换为实际文件。无 repo_id 时，path 相对代码工作区基准，即知识根按 code_root 开头的 ../ 向上定位的目录。默认 code_root 为 ../../main，对应路径 main/<module>/<file>.c。填写 repo_id 时，path 相对对应的已配置仓库。文档用 kind=doc，path 相对知识根且位于 docs-raw。编码字段只用于代码。采用返回的 source.id。
+```sh
+knowledge source register --knowledge-root "<知识根绝对路径>" --input FILE.json --json
+```
 
-外部dbox沿用本机目录映射，私人绝对路径留在被忽略的local配置；当前映射不可读时说明实际缺口。目录映射不提供执行或发布权限，不自动下载网页资料。
+- 采用返回的 `data.source.id`。代码路径应在配置的真实模块范围内。无 `repo_id` 时，路径相对沿 `code_root` 开头的 `../` 回退得到的工作区基准。例如 `../../main` 对应 `main/<module>/<file>.c`。指定 `repo_id` 时相对对应代码仓。
+- 文档用 `kind: doc`，库内文档路径相对知识根，位于 `docs-raw/`。编码字段只用于代码。外部资料通过执行端的 `docs-raw/sources/dbox.local.yml` 映射，私人路径保留在本机。映射失效先修复访问，不把访问失败当作撤回。
 
 ## Git按需恢复
 
-Git不参与日常scan判变。需要旧全文时，source resolve根据已登记文件和可用commit/hash读取实际历史；可选source_commit表示来源已存在的版本，不是知识卡将来的提交。
+日常扫描以实际文件与登记状态判断变化。回查当前材料可用 `source resolve` 并传入 `source_id`。返回的 `original_ref` 和 `text_ref` 相对执行端知识根。远端材料通过同一已授权的 SSH 连接读取。
 
-P1 将本批原件准备到 `.build/`，供后续编写和审阅。P5 发布知识卡并更新来源登记、处理摘要和索引，成功后清理本批暂存。普通引用通过来源 ID 和登记路径读取当前原件，摘要用于发现来源变化。显式提供快照、hash 或 commit 的历史读取继续按所指定的版本校验。
-
-没有对应Git历史且没有保留副本时，hash无法还原旧内容。浅克隆、外部来源或未提交旧版本可能无法恢复；不能把最新内容冒充旧版。P2可基于本轮材料范围和旧卡继续判断，必要上下文按需补读，确实影响结论时明确暂缓。
+查旧版时按引用已有的 `snapshot_id`、`commit` 或 `hash` 核对历史。可选的 `source_commit` 指向来源已有版本。浅克隆、外部资料或从未提交的旧版可能无法恢复。没有对应历史或副本时，摘要不能重建内容。记录缺口，不能把当前内容当作旧版。
 
 ## 定位
 
-独立 `source extract` 的物理页预览按像素和字节预算逐页交付。达到预算时报告剩余范围，已生成页可直接读取。自动补看蒙版图与入库材料中的原件页图分属各自的读取产物。
+独立提取的 PDF 页图按像素与字节预算逐页交付。达到预算时核对剩余页数，按需缩小范围。自动生成的蒙版预览和入库生成的原件页图分别保存在各自的材料中。
 
-`element` 身份绑定原件摘要、解析 profile 和页段，只可在对应固定材料中选取。解析策略升级后重新提取时，须从同版本原件重新取得元素定位。正式 PDF 卡优先引用原物理页或页段。
+`element` 身份绑定原件摘要、解析配置和页段。解析策略升级后如需重新提取，须从同版原件重新取得元素定位。正式 PDF 卡优先引用物理页或页段。
 
-新引用格式见[卡片规范](cards.md#卡头与引用)。代码引用可以包含文件ID、真实符号和行段；函数插行和行为变化分别处理，导航定位成功不证明技术结论正确。
-
-原source_id/snapshot_id/locator和已正式保留的旧证据继续读取，历史字节不重写或重签。旧来源恢复能力按其实际保存内容工作，但新任务不再生成冻结bundle、发布闭包或阶段凭据链。
+新引用按[卡头与引用](cards.md#卡头与引用)填写。旧 `source_id`、`snapshot_id`、`locator` 与已保留的旧证据按原语义读取，不重写或重签历史字节。

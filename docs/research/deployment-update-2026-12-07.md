@@ -1,8 +1,18 @@
-# Knowledge 内部部署与更新计划
+# Knowledge 部署与更新提案
 
-记录日期：2026-12-07。下文保留调研与设计冻结时的结论；MCP/CLI 配套更新现已进入实现与验收，见末尾实施记录。团队统计自动配置的 1—4 项继续作为后续计划，不包含在本轮更新功能中。
+2026-12-07 的设计与验收记录。归档于 `76f4cb87`　[Knowledge 内部部署与更新计划](https://github.com/Robin-hhc/FactumCore/blob/76f4cb8730967c159be0fafefa834a36151d0264/docs/research/KNOWLEDGE_DEPLOYMENT_UPDATE_PLAN_20261207.md)
 
-## 已对齐：团队统计自动部署
+## 怎样使用这份提案
+
+| 冻结时的选择 | 实施范围与后续变化 |
+|---|---|
+| CLI 与 Knowledge MCP 配套更新 | 当轮实现了 `--with-mcp`、配套版本探测、退出前排空和更新后复查。下文的“当前”与“建议”都以当日调研基线为准 |
+| 团队统计自动配置 | 当轮未实施。后续由配套发行策略和安装器应用客户端配置，见[现行上报说明](../../himate/himate-tools/knowledge-cli/docs/USAGE-COLLECTION.md) |
+| 接收服务与安装包的关系 | 后续将接收服务独立维护，操作见[接收器手册](../../himate/himate-tools/knowledge-collector/README.md) |
+
+安装、升级和排障以[当前部署指南](../../himate/himate-tools/knowledge-cli/docs/DEPLOY.md)为准。这里保留当时的候选方案、风险和验证边界。
+
+## 团队统计自动部署的原方案
 
 内部交付 OpenFlow、skills 与 workflows；CLI、MCP 由维护者通过内部 npm 单独发行。用户沿用 setup skill 安装及环境面板更新，不新增统计配置步骤、会话追问或弹窗。
 
@@ -34,8 +44,8 @@
 
 ## 已核实的现状
 
-1. MCP 已是独立 npm 包 `@himate/knowledge-mcp`，`bin` 注册 `knowledge-mcp` 命令，可独立 npm 安装；不包含 CLI。setup Skill 当前只安装 CLI/模型，未安装或自动注册 MCP。[包定义](../../himate/himate-tools/knowledge-mcp/package.json#L7)、[安装器](../../himate/himate-skills/skills/hs-knowledge-setup/scripts/setup.cjs#L8)。
-2. 当前 MCP 和 CLI 需在知识根实际执行端运行：配置解析要求本机原生绝对路径并 `realpath/stat` 知识根，Runner 在本机目录启动 CLI 并按本机 OS 停进程；缓存直接读取索引/manifest 状态，按路径读卡直接读取文件。把 `cli.command` 改成 `ssh` 不足以支持远程知识根。[根与执行器](../../himate/himate-tools/knowledge-mcp/src/cli.js#L72)、[进程启动/停止](../../himate/himate-tools/knowledge-mcp/src/cli.js#L116)、[缓存](../../himate/himate-tools/knowledge-mcp/src/cache.js#L67)、[路径读卡](../../himate/himate-tools/knowledge-mcp/src/server.js#L54)。
+1. MCP 已是独立 npm 包 `@himate/knowledge-mcp`，`bin` 注册 `knowledge-mcp` 命令，可独立 npm 安装；不包含 CLI。setup Skill 当前只安装 CLI/模型，未安装或自动注册 MCP。[包定义](https://github.com/Robin-hhc/FactumCore/blob/5e0971c1d93cf938cb27c4a81d50d7ca16502463/himate/himate-tools/knowledge-mcp/package.json#L7)、[安装器](https://github.com/Robin-hhc/FactumCore/blob/5e0971c1d93cf938cb27c4a81d50d7ca16502463/himate/himate-skills/skills/hs-knowledge-setup/scripts/setup.cjs#L8)。
+2. 当前 MCP 和 CLI 需在知识根实际执行端运行：配置解析要求本机原生绝对路径并 `realpath/stat` 知识根，Runner 在本机目录启动 CLI 并按本机 OS 停进程；缓存直接读取索引/manifest 状态，按路径读卡直接读取文件。把 `cli.command` 改成 `ssh` 不足以支持远程知识根。[根与执行器](https://github.com/Robin-hhc/FactumCore/blob/5e0971c1d93cf938cb27c4a81d50d7ca16502463/himate/himate-tools/knowledge-mcp/src/cli.js#L72)、[进程启动/停止](https://github.com/Robin-hhc/FactumCore/blob/5e0971c1d93cf938cb27c4a81d50d7ca16502463/himate/himate-tools/knowledge-mcp/src/cli.js#L116)、[缓存](https://github.com/Robin-hhc/FactumCore/blob/5e0971c1d93cf938cb27c4a81d50d7ca16502463/himate/himate-tools/knowledge-mcp/src/cache.js#L67)、[路径读卡](https://github.com/Robin-hhc/FactumCore/blob/5e0971c1d93cf938cb27c4a81d50d7ca16502463/himate/himate-tools/knowledge-mcp/src/server.js#L54)。
 3. OpenFlow 当前本机模式启动预装 MCP；SSH 模式通过本机 helper 转发 stdio，在 Linux 启动 `knowledge-mcp`，由远端 MCP 调用远端 CLI。不能把本机 helper 当作本机 Knowledge MCP。[启动选择](https://github.com/xmkid/OpenFlow/blob/610744eb2d2ba3c76f11cf5005eeee08d4a31b88/src/mcp/knowledge-launch-config.js#L27)、[传输选择](https://github.com/xmkid/OpenFlow/blob/610744eb2d2ba3c76f11cf5005eeee08d4a31b88/src/services/knowledge-mcp-service.js#L171)。这些工作树链接仅作冻结版本证据，后续回收后按上述 SHA 定位。
 4. PR64 只实现 CLI 更新，按实际运行 MCP 的 CLI 兼容范围选择版本；没有 CLI/MCP 两包配套安装流程。已有启动检查、每日定时检查、24小时持久缓存、手动强制检查、用户点击安装、调用排空和活动工作流保护可复用。[CLI更新上下文](https://github.com/xmkid/OpenFlow/blob/610744eb2d2ba3c76f11cf5005eeee08d4a31b88/src/services/knowledge-mcp-service.js#L644)、[每日缓存](https://github.com/xmkid/OpenFlow/blob/610744eb2d2ba3c76f11cf5005eeee08d4a31b88/src/services/knowledge-cli-update-service.js#L153)、[定时检查](https://github.com/xmkid/OpenFlow/blob/610744eb2d2ba3c76f11cf5005eeee08d4a31b88/src/services/knowledge-cli-update-service.js#L224)。
 
@@ -110,7 +120,7 @@ MCP 协议区分 stdio 与网络传输，不要求服务端必在浏览器电脑
 | 页面 | 标题/按钮/进度只称CLI | 沿用原字体与主题，改为知识工具更新；同一区域展示CLI/MCP版本和执行端，一次点击，不增加第二个安装向导 |
 | MCP生命周期 | 停止前仅报告内存统计未完成，没有完整排空保证 | 在受管停止/更新边界暂停新调用，刷新全部待传批次并确认ACK；无法确认时延后更新，不把丢弃内存计数当保存成功 |
 
-事实出处：PR64更新上下文[先启动MCP](https://github.com/xmkid/OpenFlow/blob/610744eb2d2ba3c76f11cf5005eeee08d4a31b88/src/services/knowledge-mcp-service.js#L644)、[两包尚未覆盖的安装脚本](https://github.com/xmkid/OpenFlow/blob/610744eb2d2ba3c76f11cf5005eeee08d4a31b88/scripts/knowledge-cli-update.cjs#L14)、[现有更新API](https://github.com/xmkid/OpenFlow/blob/610744eb2d2ba3c76f11cf5005eeee08d4a31b88/src/master/routes/knowledge-routes.js#L187)、[页面进度](https://github.com/xmkid/OpenFlow/blob/610744eb2d2ba3c76f11cf5005eeee08d4a31b88/public/js/knowledge-environment.js#L33)、[MCP仅版本查询无需知识根](../../himate/himate-tools/knowledge-mcp/bin/knowledge-mcp.js#L7)。
+事实出处：PR64更新上下文[先启动MCP](https://github.com/xmkid/OpenFlow/blob/610744eb2d2ba3c76f11cf5005eeee08d4a31b88/src/services/knowledge-mcp-service.js#L644)、[两包尚未覆盖的安装脚本](https://github.com/xmkid/OpenFlow/blob/610744eb2d2ba3c76f11cf5005eeee08d4a31b88/scripts/knowledge-cli-update.cjs#L14)、[现有更新API](https://github.com/xmkid/OpenFlow/blob/610744eb2d2ba3c76f11cf5005eeee08d4a31b88/src/master/routes/knowledge-routes.js#L187)、[页面进度](https://github.com/xmkid/OpenFlow/blob/610744eb2d2ba3c76f11cf5005eeee08d4a31b88/public/js/knowledge-environment.js#L33)、[MCP仅版本查询无需知识根](https://github.com/Robin-hhc/FactumCore/blob/5e0971c1d93cf938cb27c4a81d50d7ca16502463/himate/himate-tools/knowledge-mcp/bin/knowledge-mcp.js#L7)。
 
 ### 更新顺序与保护
 
@@ -125,7 +135,7 @@ MCP 协议区分 stdio 与网络传输，不要求服务端必在浏览器电脑
 ### 源码审阅额外发现的两个保护缺口
 
 - 现有`activeCalls`覆盖宿主页面/完整usageSummary，但原生Agent拿到MCP启动配置后，其后续运行不在宿主`clients`集合内。需要在消息派发与invocation生命周期增加受管知识MCP的准入/活动跟踪；仅在prepare配置时检查一次不足以防止安装窗口竞态。[宿主排空](https://github.com/xmkid/OpenFlow/blob/610744eb2d2ba3c76f11cf5005eeee08d4a31b88/src/services/knowledge-mcp-service.js#L682)、[原生配置派发](https://github.com/xmkid/OpenFlow/blob/610744eb2d2ba3c76f11cf5005eeee08d4a31b88/src/master/message-queue.js#L2631)。这是源码风险检查，未在本轮做失败复现。
-- MCP缓存读取事件有独立内存队列，上限1000、单次flush最多500；当前退出先stopUsage/关闭runner，仅诊断未完成，不保证队列已全量落盘。宿主持久outbox不等于这些事件已经保存。受管更新必须补可验证排空或保全机制；不支持安全退出的旧版需要明确过渡/延后策略。[内存队列](../../himate/himate-tools/knowledge-mcp/src/usage.js#L4)、[退出顺序](../../himate/himate-tools/knowledge-mcp/bin/knowledge-mcp.js#L18)。同样未将源码风险冒称实测丢失。
+- MCP缓存读取事件有独立内存队列，上限1000、单次flush最多500；当前退出先stopUsage/关闭runner，仅诊断未完成，不保证队列已全量落盘。宿主持久outbox不等于这些事件已经保存。受管更新必须补可验证排空或保全机制；不支持安全退出的旧版需要明确过渡/延后策略。[内存队列](https://github.com/Robin-hhc/FactumCore/blob/5e0971c1d93cf938cb27c4a81d50d7ca16502463/himate/himate-tools/knowledge-mcp/src/usage.js#L4)、[退出顺序](https://github.com/Robin-hhc/FactumCore/blob/5e0971c1d93cf938cb27c4a81d50d7ca16502463/himate/himate-tools/knowledge-mcp/bin/knowledge-mcp.js#L18)。同样未将源码风险冒称实测丢失。
 
 ### 验收收口
 

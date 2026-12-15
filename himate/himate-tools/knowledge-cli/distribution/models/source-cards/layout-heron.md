@@ -2,7 +2,7 @@
 license: apache-2.0
 ---
 
-![heron_logo](docling_heron_400.png)
+*The [upstream model card](https://huggingface.co/docling-project/docling-layout-heron/tree/8f39ad3c0b4c58e9c2d2c84a38465abf757272d8) references the Heron logo (`docling_heron_400.png`). This offline copy omits the image.*
 
 # Document Layout Analysis "heron"
 

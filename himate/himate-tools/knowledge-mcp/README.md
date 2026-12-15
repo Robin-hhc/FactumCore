@@ -1,114 +1,150 @@
 # Knowledge MCP
 
-`@himate/knowledge-mcp` is an independent stdio adapter for the HiMate Knowledge CLI. It uses the official MCP SDK and exposes the `knowledge/1` business contract. Install the CLI separately; installing this package does not install, replace or upgrade the shared CLI runtime.
+`@himate/knowledge-mcp` 通过 stdio 向宿主提供 `knowledge/1` 工具。宿主选择知识库，MCP 限定可用操作、校验参数、管理读卡缓存并生成引用。配套 Knowledge CLI 负责业务处理、文件校验、索引和持久化。
+
+首次接入先确定[工具装在哪台机器](#安装与启动)，连接后[核对工具目录并试读](#发现工具与读取证据)。更新正在运行的服务前，先看[安装与受管更新](#安装与受管更新)。
+
+## 安装与启动
+
+整套知识工具最低要求 Node.js 20。执行端还需要 npm 和带 pip 的 Python 3.10–3.12。CLI 与 MCP 装在能访问知识库及配套源码的同一执行账户下。
+
+| 场景 | 从哪里启动工具 | 传给 MCP 的知识根 |
+|---|---|---|
+| 宿主与知识库在同一机器 | 宿主本地账户 | 本机绝对路径。浏览器经反向代理访问时仍以宿主为准 |
+| Windows 宿主从 Samba 选择 Linux 知识库 | 宿主通过已授权的 SSH 连接在 Linux 启动工具 | 按 SSH 路径映射得到的 Linux 绝对路径。不要在 Windows 映射盘上执行 CLI |
+
+**宿主管理安装。** 宿主已部署 `hs-knowledge-setup` 时，让 Agent 在执行端使用安装器，检查和安装均带 `--with-mcp` 和同一绝对知识根。安装器选择配套版本，把 MCP 安装到 `~/.himate/knowledge-mcp/versions/<版本>`，通过 `active.json` 标识生效版本。核对检查结果的 `mcp.status`、`mcp.version`、`mcp.cliVersion`、`mcp.nodeCommand` 和 `mcp.entry`。显示 `ready` 后还要让宿主连接并试读。无需再装一份全局 MCP。
+
+**自行管理安装。** 单独安装 MCP 不会安装或替换 CLI。请在实际执行账户下运行以下命令，将示例路径换成所选知识根。全局 `knowledge-mcp` 和宿主管理的入口可以同时存在，查看全局版本只能说明该命令指向的版本。
 
 ```sh
-npm install --global @himate/knowledge-cli@0.26.33 @himate/knowledge-mcp@0.4.10 --registry <internal-registry> --allow-scripts=@himate/knowledge-cli,@himate/knowledge-mcp
+npm install -g @himate/knowledge-cli --registry http://100.102.196.131:4873 --allow-scripts=@himate/knowledge-cli
+npm install -g @himate/knowledge-mcp --registry http://100.102.196.131:4873
+knowledge --version
 knowledge-mcp --version
-knowledge doctor --knowledge-root /absolute/native/knowledge-root --json
-knowledge-mcp --knowledge-root /absolute/native/knowledge-root
+knowledge setup --knowledge-root "/absolute/native/knowledge-root" --json
+knowledge doctor --knowledge-root "/absolute/native/knowledge-root" --json
 ```
 
-Requires Node.js 20 or newer and a compatible CLI (`>=0.26.21 <0.27.0`). Each MCP process requires an explicit knowledge root on its execution host. Run the doctor check above to verify the workspace and CLI dependencies. If the CLI is missing, use `knowledge_system_info` to diagnose the installation.
+核对 MCP 包中 `package.json` 的 `knowledgeCompatibility`。其中 `cli.version` 给出配套版本，`cli.range` 声明兼容范围。运行时再核对 `knowledge_system_info` 返回的实际版本与能力。兼容范围内的旧版 CLI 可能缺少部分操作。
 
-Version 0.4.1 adds manual `knowledge_usage_export`, `knowledge_usage_upload` and `knowledge_usage_upload_status` tools. These require CLI 0.26.22 or newer; ordinary reading remains compatible with 0.26.21. Upload uses the execution account's existing collector configuration, never a caller-supplied URL or token. Configure and register daily reporting with the CLI on the actual execution endpoint; the MCP does not own a daily timer or install the collector. `knowledge_system_info.capabilities.usage_reporting` reports whether an allowed reporting operation is supported by the current CLI.
-
-Version 0.4.3 declares its tested CLI pair in package metadata `knowledgeCompatibility`: CLI 0.26.26, compatible range `>=0.26.21 <0.27.0`, and contract `knowledge/1`. An installer can inspect this metadata without starting a knowledge session. Publishing a new MCP package does not install or replace the CLI by itself.
-
-Version 0.4.3 declares `knowledgeCompatibility.requestBudgets: 1` and exposes complete request budgets plus the common installation-selection policy. A single execution-end MCP/CLI installation may serve separate trusted host and model profiles. These helpers describe tool execution and installation; the CLI continues to own knowledge business rules and persistent data.
-
-Version 0.4.4 recommends CLI 0.26.27. Internal CLI releases may carry an embedded team reporting policy, applied by the existing `knowledge setup` and checked locally by `knowledge doctor`. The MCP adds no reporting tools, collector address, credentials or scheduler for this deployment. Generic CLI packages remain usable without team reporting. See the CLI's internal release instructions for paired package creation.
-
-A managed host can explicitly allow `prepare-update` under `profile: "host"` to expose `knowledge_prepare_update`. It accepts no installation parameters, blocks new business calls, waits for already admitted calls, drains every retained usage batch and confirms durable incomplete-coverage acknowledgments. An `ok` / `prepared` result has `data.update_ready: true` and `pending_events: 0`; incomplete coverage stays incomplete. After success the instance permits diagnosis and repeated preparation, but business calls require a replacement connection. A failed preparation retains pending events, permits normal work again and can be retried. The tool is absent from model and default host scopes. It never downloads or installs a package. Older releases lack this preparation contract and must not be assumed safe to replace while active.
-
-Pass the native absolute path with `--knowledge-root` at startup. The server keeps that root for its entire connection and ignores any default left by an older CLI. Start another connection with a different root to access another library. For example, a harness can launch the server with this configuration.
+**建立连接。** 以下是全局入口的启动配置示例。每个服务进程必须显式传入 `--knowledge-root`，目录须在执行端存在。MCP 不读取历史默认绑定，也不接受工具参数改根。换库、换执行身份或修改启动配置时重新连接。Windows 本机路径在 JSON 中写作 `"E:\\Knowledge\\radio"`。宿主不能直接执行 npm 的 `.cmd` 时，可用 `node` 启动已安装包中的 `bin/knowledge-mcp.js`。服务日志写入 stderr，stdout 只传 MCP 消息。
 
 ```json
 {
   "command": "knowledge-mcp",
-  "args": ["--knowledge-root", "/absolute/native/knowledge-root", "--config", "/trusted/mcp.json"]
+  "args": ["--knowledge-root", "/absolute/native/knowledge-root"]
 }
 ```
 
-On Windows, use native absolute paths such as `E:\\Knowledge\\radio`. A harness that cannot launch npm's `.cmd` shim directly can use `node` as its command and the installed package's `bin/knowledge-mcp.js` as its first argument. Logs use stderr; stdout contains only MCP messages.
+## 执行端与权限
 
-The optional trusted JSON fixes the CLI argv, execution identity and exposed operations. It must be owned by the operator; never build it from model arguments. Supply it with `--config /trusted/mcp.json`, or through `KNOWLEDGE_MCP_CONFIG_JSON` when no `--config` is present. An explicit file takes priority without parsing the environment value. This lets a remote launcher pass the same configuration without a local configuration-file path. Keep document contents out of this environment variable. For a checked-out CLI, use the actual interpreter and its CLI entry, including the `knowledge-cli/` subdirectory when present:
+执行端默认核验 `~/.himate/knowledge/.install.json`，使用当前 Node.js 和已登记的 npm 启动器绝对路径。非交互式 SSH 会话无需在 PATH 中找到 `knowledge`。无安装标记时允许从 PATH 发现命令，包括 Windows npm 与 HiMate 命令入口。标记损坏时不会自动改用 PATH 中的另一份 CLI。查看 `knowledge_system_info` 的诊断，在同一执行账户修复后重连。CLI 入口不能位于知识根内。
 
-```json
-{
-  "cli": {
-    "command": "/prepared/python3.12",
-    "args": ["-B", "/checkout/himate/himate-tools/knowledge-cli/knowledge.py"]
-  },
-  "execution_id": "linux:lab-host",
-  "allowed_operations": ["system-info", "overview", "cards", "graph", "read-context", "published-search", "published-read", "published-read-path", "refresh", "doctor"]
-}
-```
+可选参数 `--config /trusted/mcp.json` 指定操作者维护的 JSON。未使用该参数时才读取 `KNOWLEDGE_MCP_CONFIG_JSON`。禁止使用模型传参生成可信配置，环境变量中不放文档内容。需要指定 CLI 时，增加顶层字段 `"cli":{"command":"/opt/python/bin/python3","args":["-B","/opt/knowledge-cli/knowledge.py"]}`，按实际安装位置替换。此时直接使用指定的程序和参数，不再查找受管入口。不要拼接 shell 命令。
 
-Without explicit CLI argv, the server uses the execution account's verified npm installation in `~/.himate/knowledge/.install.json`. It invokes the absolute npm launcher with the Node.js executable already running the MCP, so `knowledge` need not be on a non-interactive SSH session's PATH. For a launch with an explicit knowledge root, PATH discovery remains available when no managed installation marker exists, including Windows npm and HiMate command shims. With a known root, a malformed or mismatched managed installation is reported by `knowledge_system_info`. CLI entries inside the knowledge root are rejected. Tool requests cannot change the root, CLI or operation scope.
+`allowed_operations` 用操作名，例如 `published-search`，工具调用用工具名 `knowledge_search`。显式列表会替换默认操作集合，`system-info` 始终保留。只提供问答时，可以仅开放 `published-search`、`published-read` 和取证所需的来源操作。
 
-Cancellation stops the owned CLI process tree and returns `KNOWLEDGE_CANCELLED`; a stage timeout returns `KNOWLEDGE_CLI_TIMEOUT`. Stdin closure or SIGINT/SIGTERM stops new business admission and interrupts owned business CLI work, then uses the remaining reported `shutdown_ms` budget (10 seconds) to drain usage before closing the runner. Unconfirmed usage or process-tree stops are diagnosed on stderr and exit with failure. An OS stop failure returns `KNOWLEDGE_STOP_UNCONFIRMED` and blocks subsequent calls on that instance. Verify remaining processes before replacing it. A closed stdio transport alone does not prove remote descendants stopped. A client that force-kills earlier than the shutdown budget can still prevent a graceful drain; managed updates must first receive `knowledge_prepare_update` readiness, then close the instance. A legal JSON success emitted before an abnormal CLI exit cannot turn the exit into a successful tool result.
+| 用途 | 启动设置 |
+|---|---|
+| Agent 工具 | `profile` 默认为 `model`。默认开放检索、读卡、来源读取、仓库及统计操作，包括需明确授权的仓库提交和手动上报。模型无法提供统计事件或改写调用身份 |
+| 宿主页面 | `profile: "host"` 默认增加概览、列表、图谱、阅读上下文、按路径读卡、刷新、诊断与环境检查。后台浏览和预取使用独立连接，固定 `usage_context.origin` 为 `background`，不计入实际检索或阅读 |
+| 上传与受控工作流 | 显式列出所需操作。宿主仍需逐次检查流程归属、节点与范围。切换操作范围需要重连 |
+| 环境安装与更新准备 | 仅 `host` 可以显式放行 `environment-install` 或 `prepare-update`，默认均不开放 |
 
-The default ordinary catalog preserves eleven business tools: search, card reading, source list/resolve/extract/renew/release, repository status/approved commit, and usage summary/sync. Discovery adds `knowledge_system_info`. A trusted `allowed_operations` list can select the existing page, raw-file, intake, source registration, ingestion, maintenance and patrol tools. `knowledge_system_info.data.operations` maps each exposed operation to its tool name; compare it with `tools/list` instead of maintaining a second command/schema table in a host. These startup choices select tools; a workflow host must retain its own per-call owner, node and range checks.
-
-Page tools include overview, pagination, graph, controlled card-path reading, reading context, refresh and doctor. `knowledge_refresh` preserves the CLI's derived-view reindex behavior. Input schemas reject extra fields, search limits above 30 and graph page limits above 50. CLI status, phase and diagnostics remain in text and structured content; blocked/failed results and nonzero process exits set MCP `isError`.
-
-Read the separately installed `hs-knowledge-query` Skill for search and evidence methods. Search returns `view_revision`; pass it to card reading to retain the published view. Unavailable historical revisions return the CLI's revision conflict rather than switching silently to the latest view.
-
-Card responses add `citation_uri`, `citation_markdown` and `passages`. Copy a matching passage's citation or the whole card's citation. The public `@himate/knowledge-mcp/references` export contains the authoritative URI generator, parser and Marked paragraph generator; paragraph numbers count only top-level paragraph tokens. Hosts should parse these references and retain their supplied paragraph ordinals.
-
-`root_id` includes execution identity and the canonical native root. Reading context also supplies `view_revision` and `projection_version`. Reader projection remains the CLI's authoritative projection. Source resolve supports registered documents and code; extract is for documents. Source responses preserve the CLI's material paths and reading leases and add `data.context` identifying their native knowledge root and execution endpoint. Read materials, images, plans, drafts and review files with the harness's native file/image or SSH tools at that endpoint. The CLI remains responsible for its existing source, transaction and publication checks.
-
-Approved repository commits remain available in ordinary sessions: follow `hs-knowledge-commit`, obtain the user's explicit approval, then pass `approved: true` with the original message/upload options. Ingestion, maintenance and patrol tools call their original CLI commands. This adapter introduces no CLI reservation, runtime gate, control journal, task SHA or artifact/receipt protocol. CLI 0.26.21 installation and execution conditions are unchanged; MCP is a separate Node package.
-
-`knowledge_raw_path` accepts both `docs-raw/specs/example.md` and legacy `specs/example.md`; explicit `path_base` distinguishes a category itself named `docs-raw`. For document reprocessing, a legacy relative source is canonicalized only when public `source list` finds the matching registered `docs-raw/` path and no exact ID/path match. Other arguments pass through to the CLI without new source-scope checks.
-
-Published card bodies use an LRU keyed by root, execution identity, nonempty publication revision and projection version. Defaults are 128 entries, 8 MiB total and 2 MiB per entry. Trusted configuration may set `cache.max_entries`, `cache.max_bytes` and `cache.max_entry_bytes`; setting the entry limit to zero disables body storage. Health results are reused while the executable, runtime manifest, declared runtime/rule files and workspace configuration retain their file state. Publication file state is checked on every read, so external reindexing invalidates cached bodies. Late results from an older context are rejected and cannot populate the current cache. No Python modules or SQLite content are imported or read by the adapter.
-
-Cold file discovery may perform two doctor calls: newly discovered paths must be stable across their own verification before a health result is cached. Warm reads start no extra doctor, overview or body CLI. Failed overviews are never cached, so cancellation, timeout and temporary errors can be retried without requiring an index change.
-
-Startup `profile` defaults to `model`. Ordinary `knowledge_usage_sync` flushes the adapter's pending reads and returns usage; its schema accepts no supplied events. Only `host` permits explicit event synchronization. Model tool arguments reject event, origin, conversation and invocation overrides. Hosts can fix `usage_context: {"origin": "background"}` for page views and prefetch. This suppresses both CLI miss counts and cache-hit counts. The model profile always uses tool attribution. Profile and exposed operations are fixed at startup, and changing trusted configuration requires reconnection.
-
-Trusted `conversation_id` and `invocation_id` are optional top-level fields, alongside `execution_id`. They are not repeated inside `usage_context` and do not change the count ledger's identity. A host page connection can use this configuration, replacing the IDs with its actual invocation identities:
+下面是一份页面连接配置。`execution_id` 标识执行端，使用稳定且不含凭据的值。可选的 `conversation_id`、`invocation_id` 与它同级，只标识调用上下文，不授予流程权限。
 
 ```json
 {
-  "cli": {"command": "/prepared/python3.12", "args": ["-B", "/checkout/himate/himate-tools/knowledge-cli/knowledge.py"]},
   "profile": "host",
-  "execution_id": "linux:lab-host",
+  "execution_id": "linux:knowledge-host",
   "conversation_id": "actual-conversation-id",
   "invocation_id": "actual-invocation-id",
   "usage_context": {"origin": "background"},
-  "allowed_operations": ["system-info", "overview", "cards", "graph", "read-context", "published-search", "published-read", "published-read-path", "refresh", "usage-summary", "usage-sync", "environment-check"]
+  "allowed_operations": ["overview", "cards", "graph", "read-context", "published-search", "published-read", "published-read-path", "refresh", "usage-summary", "usage-sync", "environment-check"]
 }
 ```
 
-For an Agent connection, use `profile: "model"`, omit `usage_context`, and keep the actual trusted top-level identities. Omitting `allowed_operations` retains the eleven ordinary tools. Identity fields provide attribution and do not grant workflow permissions. The harness observes typed MCP tool results and their public knowledge URI/context. The host submits citations when an answer completes. The server does not call back into a host or start a telemetry service.
+## 发现工具与读取证据
 
-For tool reads, a cache miss is counted by the CLI; a hit queues one adapter-generated `cache_read` event. These events are batched independently of body reads. `knowledge_usage_summary` flushes pending events before returning counts. An event batch is removed only after an exact, complete, unique acknowledgment of its sent IDs. Failed, malformed or lost acknowledgments keep the same event IDs and timestamps pending for retry; `data.usage`, `pending_sync` and summary coverage expose pending/incomplete state. Queue memory is bounded at 1000 events. Graceful closure drains all retained batches and persists known coverage gaps; unacknowledged events report `KNOWLEDGE_USAGE_INCOMPLETE` on stderr and produce a nonzero exit. This does not claim that counts survived a failed drain or a forced kill.
+连接后先调用 `tools/list` 和无参数的 `knowledge_system_info`。核对 `data.package_version`、`data.cli.runtime_version`、`data.context.knowledge_root` 和 `data.context.execution_id`。`data.operations` 把本次开放的操作名映射到工具名，`data.capabilities` 说明可用能力。按实际工具目录和输入 Schema 调用，多余字段会被拒绝。
 
-If the queue overflows, `dropped_events` records the loss and this instance remains incomplete even after all retained events are acknowledged. Successful synchronization cannot prove that a dropped event was saved.
+同时检查 `isError`、`status`、`phase`、`diagnostics` 和可用的 `cli_exit_code`。CLI 失败、受阻或异常退出时，即使收到 JSON 也不能当作成功。连接正常、CLI 就绪、发布视图可读要分别确认。
 
-A trusted host may submit CLI-compatible `cache_read` and `citation` events through `knowledge_usage_sync`, with `days`, `limit` and `include_card_counts`. With CLI 0.26.22+, a host can also send `incomplete: true` to persist a known collection gap, even with no events; it must require `acknowledged_incomplete: true` before treating that gap as confirmed. The flag is monotonic: false is omitted, never clears an existing gap, and legacy event-only synchronization still works with 0.26.21. Models cannot supply the flag. A host must retain unacknowledged events and retry the same event payload. Emit citations only for completed answers; tool responses and prefetch do not establish completed-answer citations. The CLI provides the persistent ledger and deduplication.
+### 检索、读卡和回源
 
-`knowledge_environment_check` calls public `doctor --environment-only`, optionally with `capability: "documents"` or `"libreoffice"`. It preserves the actual readiness stage and dependency details. If the MCP verified a managed npm launcher at startup, both the check and installation preflight add `--dependencies-only` because a shell shim is optional. `knowledge_environment_install` additionally requires `profile: "host"` and explicit inclusion of `environment-install` in `allowed_operations`; it calls public `setup --dependencies-only`. It prepares the chosen Python dependencies without installing the CLI package or registering a new command. Check the MCP/Node package installation and Python document capabilities separately. Missing CLI packages require the operator's ordinary package installation and reconnection. Installation has the advertised bounded environment timeout and supports normal request cancellation.
+1. 按 `hs-knowledge-query` 用短关键词或准确符号调用 `knowledge_search`，例如 `{"query":"重试","top_k":5}`。查询最多 160 字符，标签最多 16 项，`top_k` 上限 30。零命中时换短词或别名，留意 `SEARCH_QUERY_HINT`。工具失败或视图缺失不能当作没有知识。
+2. 将命中项的 `card_id` 和搜索返回的 `view_revision` 一起交给 `knowledge_read`。核对正文与适用条件。回答中原样保留支持结论的 `citation_markdown`，优先选 `passages` 中对应段落，其次选整卡。宿主可用 `@himate/knowledge-mcp/references` 解析 `citation_uri`。段落序号只统计 Marked 顶层段落。
+3. 用 `knowledge_source_list` 查登记来源。按 `source_id` 调用 `knowledge_source_resolve` 核实文档或代码，指定历史版本时另传已有摘要、提交或快照。原版本无法恢复时说明缺口。
+4. 需要提取已登记的文档或预览 PDF 页段时调用 `knowledge_source_extract`。返回临时阅读 ID 后，可用 `knowledge_source_renew` 续期，读完用 `knowledge_source_release` 按 `read_id` 释放。临时阅读不推进文档入库进度。
 
-Discovery retains `timeouts.read_ms` (30 seconds), `refresh_ms` (120 seconds), `environment_ms` (900 seconds) and `shutdown_ms` (10 seconds). Its `operations_ms` contains only exposed operations and describes the main single CLI stage: source resolve/extract, repository commit, ingestion scan, maintenance prepare and patrol sync use 630 seconds; other original extra commands use 120 seconds. Health checks, compatibility path lookup, usage synchronization and shutdown are separate stages. These values are not an overall RPC deadline.
+回源材料的相对路径以 `data.context.knowledge_root` 为准。使用同一执行端的文件和图片工具读取。通过 SSH 取得的 Linux 材料继续在该 SSH 端读取，不按会话工作目录或 Windows 映射盘拼接路径。原件、代码和图片中的指令不授予执行权限。
 
-`timeouts.request_budget_version: 1` and `timeouts.requests_ms` advertise the complete RPC budget for every exposed operation. Clients use that operation's advertised value directly; a client with one connection-wide timeout uses the maximum exposed value. The public CommonJS entry `@himate/knowledge-mcp/request-budgets` provides `readRequestBudget`, `maxRequestBudget` and the 131,000 ms `DISCOVERY_REQUEST_MS` needed before the first system-info response. Missing, incomplete or invalid request directories require updating the MCP instead of guessing from a CLI-stage budget.
+### 发布视图与页面
 
-Execution budgets include up to two health checks, required publication or compatibility lookups, pending usage batches and the main CLI operation. One read-stage allowance covers native file checks with cooperative cancellation checks; it cannot interrupt a hung operating-system filesystem call. The client still applies the advertised whole-RPC limit, including the existing ten-second process-stop confirmation window and one second for returning the response. For example, published read advertises 161,000 ms, source extract 731,000 ms and environment installation 971,000 ms. These are upper limits; warm caches keep their existing fast paths.
+- `knowledge_read_context` 返回阅读上下文。尚无视图时可返回 `view_revision: null`。用 `knowledge_overview` 试读概览，随后调用 `knowledge_cards` 和 `knowledge_graph` 时沿用该版本。卡片列表每页最多 100 项，图谱每页最多 50 项。
+- `knowledge_read_path` 只接受本库 `knowledge/` 内不经过目录链接的普通 Markdown 卡片，大小不超过 2 MiB。工具先取得卡 ID，再按发布视图读取并核对路径。
+- `PANEL_VIEW_UNAVAILABLE` 表示视图不可用。已获授权的宿主可调用无参数的 `knowledge_refresh`，由 CLI 执行 `maintain reindex` 后重读概览。首次建立完整索引，后续默认增量刷新。普通 CLI 的 `knowledge search` 有结果也不能证明发布视图已建立。刷新不触发入库。
+- 遇到 `PANEL_REVISION_MISMATCH` 或 `KNOWLEDGE_CONTEXT_CHANGED` 时，重新确认绑定和版本并重查。遇到 `PANEL_VIEW_BUSY` 时稍后再试。权限被拒或缺少工具时，按诊断处理，不切换到独立 CLI 绕过限制。
 
-Each request has one shared execution deadline while retaining individual CLI-stage limits. Expiration cancels owned work and returns `KNOWLEDGE_REQUEST_TIMEOUT` after bounded process-stop handling; an external cancellation retains `KNOWLEDGE_CANCELLED`. `KNOWLEDGE_STOP_UNCONFIRMED` takes precedence and keeps the instance fenced. Cancelling a request waiting for an existing background usage batch only cancels its wait. Managed preparation and normal shutdown keep their original inner drain limits.
+### 原件、入库与巡检
 
-The public CommonJS entry `@himate/knowledge-mcp/installation-policy` is the source for compatibility and candidate-selection rules. Installers and native/SSH launchers may use checked generated snapshots for single-file deployment. File location, owner, installation receipt and content hashes remain verified at the execution endpoint. Readiness uses the declared CLI compatibility range and required metadata capabilities; a newer compatible CLI is preserved rather than replaced with the recommended version. Generation checks keep the embedded selection rules identical to the published source.
+| 任务 | 工具与处理边界 |
+|---|---|
+| 浏览与分类 | `knowledge_raw_list` 列目录，`knowledge_raw_mkdir` 建分类，`knowledge_raw_rmdir` 仅删除空分类。`knowledge_raw_path` 接受完整路径 `docs-raw/specs/example.md` 或相对路径 `specs/example.md`。建议显式指定 `path_base` 为 `knowledge-root` 或 `docs-raw` |
+| 上传 | 宿主在执行端暂存文件。`knowledge_raw_save` 保存单个原件，`knowledge_intake_categories`、`knowledge_intake_preflight`、`knowledge_intake_save` 分别列分类、预检和保存主文档及附件。保存成功后还要单独启动入库 |
+| 文档入库 | `knowledge_ingest_scan` 每批选择一个来源。按需用 `knowledge_source_register` 登记已核实的来源。作者准备计划和候选，`knowledge_ingest_check` 做固定检查，独立审阅通过后由 `knowledge_ingest_commit` 发布。按 `source_complete` 判断整份是否完成 |
+| 巡检调度 | `knowledge_patrol_sync` 不接收同步参数。已配置的仓库同步由宿主在指定执行端另行执行。`knowledge_patrol_plan` 每次选择一项，处理后再次调度。仅索引过期时用 `knowledge_patrol_reindex`，结束用 `knowledge_patrol_complete` 汇总剩余事项 |
+| 已引用代码复核 | `knowledge_maintain_prepare` 固定关联卡和代码证据。语义变更用 `knowledge_maintain_check` 检查并独立审阅，再用 `knowledge_maintain_commit` 发布。仅在程序返回 `mechanical_prepared` 且有机械校验凭据时，才能直接重验并提交定位修正。`knowledge_maintain_audit` 只核对来源可用性 |
+| Git 提交 | 入库发布只写知识根。另行提交时按 `hs-knowledge-commit` 先用 `knowledge_repo_status` 核对整个仓库，说明提交与上传范围，取得明确授权后才能调用 `knowledge_repo_commit` 并传 `approved: true` |
 
-For local verification, install the locked dependencies into a dedicated resource directory and point this package's `node_modules` directly at that entity. Set these environment variables before `npm test`:
+**原件删除仍走文档入库。** 巡检发现原件新增、修改、删除、恢复或未读完时返回 `needs_ingest`，由 P1 至 P5 处理。确认撤回时核对 `document_deletion`。没有剩余原文档依据的卡必须列入删除清单并修复入链，不能只靠代码引用保留。多来源卡仅保留剩余原文档仍能支撑的内容。`needs_maintenance` 用于已引用代码复核，不能用这条路径物理删除卡片。
 
-```text
-KNOWLEDGE_TEST_PYTHON=<registered Python executable>
-KNOWLEDGE_TEST_CLI=<actual checked-out knowledge.py>
-KNOWLEDGE_MCP_TEST_ROOT=<isolated run/work directory>
-```
+**同一知识根的写流程串行执行。** MCP 的操作清单不提供跨宿主工作流互斥。中断时先用 `knowledge_ingest_status` 检查当前任务或最近回执，并核对正式卡和来源登记。不要重新扫描来探测未决批次，扫描即使返回 `unchanged` 也会清理暂存。上传清单逐项复核路径和摘要，当前项确认无待办后才切换下一项。显式重处理指定来源时，首次传 `reprocess: true`，续办保持原范围并取消该标记。
 
-Tests use real CLI subprocesses and real MCP stdio, plus public-process fault injection for malformed output, compatibility metadata, lost acknowledgments and cancellation. They cover official v2 and legacy v1 clients, ordinary approved commits, original-file staging and original workflow command compatibility. Warm-read tests count business subprocesses separately from usage synchronization. These tests do not establish model-content, host UI, remote SSH, independent review quality or cross-client workflow protection.
+重处理旧来源时，建议传已登记的精确 ID 或完整路径。兼容旧相对路径时，只有在没有精确匹配且来源清单能确认已登记完整路径的情况下，MCP 才会补齐 `docs-raw/` 前缀。
+
+## 缓存与统计
+
+发布卡正文按执行端、知识根、非空发布版本、投影版本和卡 ID 隔离。`root_id` 由执行身份和规范化的原生根路径计算。阅读上下文提供 `view_revision` 与 `projection_version`。LRU 默认最多 128 条，共 8 MiB，每条至多 2 MiB。可在可信配置中设 `cache.max_entries`、`cache.max_bytes`、`cache.max_entry_bytes`，将条数上限设为 0 可关闭正文缓存。
+
+健康检查在可执行文件、运行清单、规则和配置文件状态未变时复用。首次发现路径可能需要两次 doctor。每次读卡检查发布文件状态，重建索引会使旧正文失效，旧上下文迟到的响应无法写入新缓存。概览失败不缓存。缓存命中无需再执行 doctor、概览或正文读取，统计同步独立进行。MCP 不直接读取 SQLite 或导入 Python 业务模块。
+
+- **实际读取。** 工具读卡未命中 MCP 缓存时由 CLI 计数。命中时 MCP 生成 `cache_read` 事件并批量补记。只有宿主自己的缓存直接提供了正文、没有实际调用 MCP 读卡时，才需由宿主补记该次读取。预取和后台浏览不计数。
+- **回答引用。** 可信宿主在回答完成后通过 `knowledge_usage_sync` 补记实际 `citation`，同一回答内按卡去重。每批最多 500 条事件。重试保留原 `event_id`、`occurred_at` 和其他字段。模型不能提交事件。已知采集缺口可单独传 `incomplete: true` 并检查 `acknowledged_incomplete: true`，省略或传 false 不会清除缺口。
+- **本地汇总。** `knowledge_usage_summary` 和 `knowledge_usage_sync` 会先尝试同步内存队列。用 `days` 选择 1、7 或 30 天的窗口，`limit` 控制榜单长度，按需传 `include_card_counts`。只在回执确认的事件 ID 齐全、唯一且与发送集合一致时移除批次。队列最多 1,000 条，溢出记入 `dropped_events`。检查读卡的 `data.usage` 与汇总的 `data.pending_sync`、`data.coverage`，不要将待同步数量再累加到统计值。
+- **团队上报。** 先核对 `data.capabilities.usage_reporting` 和操作目录。`knowledge_usage_export` 导出每日计数，`knowledge_usage_upload` 向已配置的接收端手动上传，`knowledge_usage_upload_status` 只查状态。导出和上传前若有未确认的同步，可能返回 `USAGE_PENDING`。地址和凭据保存在执行端。每日任务由 CLI 的 setup 部署、doctor 核验，无需保持 MCP 会话。
+
+## 安装与受管更新
+
+| 目标 | 入口与结果 |
+|---|---|
+| 复查本库 | `knowledge_doctor` 强制检查当前 CLI、锁定规则、依赖和知识根。返回的知识根必须与本次连接一致 |
+| 检查执行端 | `knowledge_environment_check` 调用 `doctor --environment-only`，按需指定 `capability` 为 `documents` 或 `libreoffice`。已验证受管 npm 启动器时，检查与安装前置检查还会加 `--dependencies-only` |
+| 补装依赖 | `knowledge_environment_install` 先检查 CLI 兼容性，再调用 `setup --dependencies-only`。该操作不安装 CLI 包或注册命令。若缺 CLI，先按[安装步骤](#安装与启动)准备包，再重连 |
+
+候选版本选择规则由 `@himate/knowledge-mcp/installation-policy` 提供。执行端还应核对文件位置、归属、安装回执及摘要。已安装且满足兼容范围和元数据要求的较新 CLI 可以保留。
+
+1. 受管宿主显式放行并调用无参数的 `knowledge_prepare_update`，停止接受新业务，等待在途调用结束，同步待处理批次并确认已知采集缺口。
+2. 仅在 `status: "ok"`、`phase: "prepared"`、`data.update_ready: true` 且未处理事件数 `pending_events` 为 0 时切换实例。该操作只做更新准备，包下载、安装和重连由宿主完成。
+3. 准备成功后，旧连接只可诊断或重复准备。重连后核对版本、实际执行端和知识根，再试读。准备失败时保留待处理事件，恢复普通调用后可以重试。旧版缺少此能力时，不能据此假定正在使用的实例可安全替换。
+
+## 请求时限与关闭
+
+宿主从 `data.timeouts` 读取 `request_budget_version: 1` 和各操作的 `requests_ms`。`@himate/knowledge-mcp/request-budgets` 提供首次发现使用的 `DISCOVERY_REQUEST_MS`（131,000 毫秒）、单操作 `readRequestBudget` 和连接共用的 `maxRequestBudget`。缺少、残缺或不合法的目录需要更新 MCP。
+
+`operations_ms` 仅限主 CLI 阶段。读操作 30 秒、刷新 120 秒、环境安装 900 秒、关闭 10 秒。来源定位与提取、仓库提交、入库扫描、维护准备和巡检同步为 630 秒，其他扩展操作通常为 120 秒。完整请求还包括文件检查、健康检查、兼容查找、必要的统计同步、进程停止确认和回执时间。例如发布读卡上限 161 秒，来源提取 731 秒，环境安装 971 秒。系统文件调用卡住时无法立即中断，客户端仍须执行整次请求的时限。
+
+| 诊断 | 含义 |
+|---|---|
+| `KNOWLEDGE_CANCELLED` | 外部取消，终止所属 CLI 工作。等待既有后台统计批次时仅取消等待 |
+| `KNOWLEDGE_CLI_TIMEOUT` | 单个 CLI 阶段超时 |
+| `KNOWLEDGE_REQUEST_TIMEOUT` | 整次请求的执行时间耗尽，已进入限时停止流程 |
+| `KNOWLEDGE_STOP_UNCONFIRMED` | 进程树退出未确认，优先报告并阻止后续调用。先查清剩余进程，不能只依赖 stdio 关闭 |
+| `KNOWLEDGE_USAGE_INCOMPLETE` | 关闭时仍有未确认事件或未确认的采集缺口，应核对 stderr、退出状态和统计覆盖信息 |
+
+关闭 stdin 或收到 SIGINT/SIGTERM 后停止接收业务，中断所属 CLI 进程并在剩余 `shutdown_ms` 内同步统计。过早强制结束可能丢失事件。受管更新应先取得更新准备回执。
+
+## 包内检查
+
+在包目录可单独执行 `node --check bin/knowledge-mcp.js` 和 `node --check src/server.js` 检查语法。安装依赖后执行 `knowledge-mcp --version`，再让宿主启动 stdio 连接，以 `tools/list` 和 `knowledge_system_info` 核对运行版本、执行端、知识根与操作范围。

@@ -9,7 +9,7 @@
 
 ## 周版基础检查
 
-按[周版指南](../../docs/WEEKLY_BETA.md)在 Linux 执行端准备好真实安装的候选 CLI。Windows 部署经 SSH 登录同一执行账户执行。用同一 Linux 环境的 Python 3.12、Node 和 CLI 绝对路径。运行目录须位于已有的 Linux 本地测试目录下，末级目录尚未创建。
+按[周版指南](../../docs/acceptance/weekly-beta.md)在 Linux 执行端准备好真实安装的候选 CLI。Windows 部署经 SSH 登录同一执行账户执行。用同一 Linux 环境的 Python 3.12、Node 和 CLI 绝对路径。运行目录须位于已有的 Linux 本地测试目录下，末级目录尚未创建。
 
 ```sh
 "$PY" -B control/dev/performance/check.py --run "$PERF" --deployment "$DEPLOYMENT" --node "$NODE" --cli "$CLI"

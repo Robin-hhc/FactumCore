@@ -1,6 +1,6 @@
 schema_version: '2.0'
 contract_family: aiot-wifi
-tool_version: 0.26.33
+tool_version: 0.26.34
 files:
   contracts/__init__.py:
     path: runtime/governance/contracts/__init__.py
@@ -70,22 +70,22 @@ files:
     sha256: a88b456843d27f7f72288fd1806141a91f5446601361b15b9464f2dc73455d82
   templates/index.md:
     path: runtime/governance/templates/index.md
-    sha256: 7ba64999733b1e8bc4b2e98fff159afcfed3a4690339998dc94bd717d0013da9
+    sha256: d802d3d1d24eab1243dae5536c2a97b1ccc22888e2a623488110193f59f83278
   specs/cards.md:
     path: runtime/governance/specs/cards.md
-    sha256: 5569ea8c51be895a4be5fca602c20eccb18959a49a7c8c7cf216aa0f411e8e7e
+    sha256: b7548062493b509f9a0ffb22110ba73b3db2740e4a743c395b4c228415f7366d
   specs/lifecycle.md:
     path: runtime/governance/specs/lifecycle.md
-    sha256: 295aab347c0b08480c447f81c6e74db3f198d2e2a07f7e28b77f4af231895a53
+    sha256: 6f761a87024586c090dcc076fc152b262cc6d876a7fcc119ba97f56e700f87c2
   specs/records.md:
     path: runtime/governance/specs/records.md
-    sha256: c24e23ad8086fe9164bead937336ec8e4add5158d6a7161671c9c8530ce263b1
+    sha256: eaa6c44d5a33249c1083ef5106d87eb678661dc1e1c3861b33ce410906f30423
   specs/sources.md:
     path: runtime/governance/specs/sources.md
-    sha256: 39b457a62192c08c4acf03137300e00362ab48334d342114af6fed619981f4a5
+    sha256: 5c7b75ef13f8c5387945d0209bb58edee8a255ddddc26cf3824e9dc3c5f927b8
   specs/ci-runner.md:
     path: runtime/governance/specs/ci-runner.md
-    sha256: fc6d518c32ac6eed3e803ad04c621c5413125f14253109dc8724a1c466028c81
+    sha256: d469e3e1fc37afd1c3823c7602e6c137f010e9f686881f3bb446dc2ed448b296
   contracts/document_parser.py:
     path: runtime/governance/contracts/document_parser.py
     sha256: afe403f1d2751829d816d9d8a1f26e6b2daf256238be08afd3b47ef6988ddd42

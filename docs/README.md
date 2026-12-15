@@ -4,6 +4,7 @@
 
 | 现在要做的事 | 从这里开始 |
 |---|---|
+| 介绍 HiMate 研发知识库 | [15 分钟互动演示](presentations/himate-knowledge.html) · [讲者手册与调研依据](presentations/himate-knowledge.md)（下载 HTML 后用浏览器离线放映） |
 | 准备开发环境 | [标准目录](#标准目录) · [复用资源](#复用资源隔离可写状态) · [工具开发](../himate/himate-tools/knowledge-cli/docs/README.md) |
 | 核对宿主接口 | [面板 CLI 契约](../himate/himate-tools/knowledge-cli/docs/面板CLI契约.md) · [场景清单](../himate/himate-tools/knowledge-cli/evals/SCENARIOS.md) · [运行验证](../himate/himate-tools/knowledge-cli/evals/README.md) |
 | 验证一次改动 | [按影响选择测试](#验证场景) · [文档维护](#文档维护) · [验收工具](../dev/acceptance/README.md) |
@@ -148,6 +149,35 @@ python himate/himate-tools/knowledge-cli/evals/run_acceptance.py --groups query 
 
 `--cleanup-temp` 默认为 `never`，兼容原有取证调用。启用 `on-success` 必须显式传 `--temp-dir`。JUnit、stdout/stderr、summary 保留在 output；pytest basetemp/cache/unittest tmp 写入 temp。失败、超时或退出未确认时保留临时根。查看 `summary.storage` 中的路径、策略和回收结果，不能将测试通过等同于磁盘回收成功。
 
+### Verdaccio 验收
+
+正式内网源固定为 `http://100.102.196.131:4873`。每轮安装、修复和更新验收都先启动隔离的 Verdaccio，使用独立存储、测试凭据、执行端 HOME、npm prefix 和缓存。确认 `@himate` 没有转发到外部源，检查测试账户的 `@himate:registry` 没有指向其他地址。不要修改源码、用户 npmrc 或系统环境变量。单元测试可以使用夹具。
+
+在专用测试终端中设置一次地址，随后从该终端启动安装器或 [OpenFlow 宿主](#openflow-固定宿主)。示例地址只适用于执行端本机有测试源或端口转发的情况。
+
+```powershell
+$env:HIMATE_KNOWLEDGE_NPM_REGISTRY = 'http://127.0.0.1:14873'
+```
+
+```sh
+export HIMATE_KNOWLEDGE_NPM_REGISTRY=http://127.0.0.1:14873
+```
+
+1. 核对发布目标确为本轮测试源，再用下列 Linux 命令发布已打包的配套版本。自定义变量由知识工具读取，直接使用 npm 时必须显式指定 `--registry`。只使用隔离的发布账户，勿把凭据放入地址或报告。
+
+   ```sh
+   : "${HIMATE_KNOWLEDGE_NPM_REGISTRY:?请先指定隔离的 Verdaccio 测试源}"
+   npm publish "<CLI 包绝对路径.tgz>" --registry "$HIMATE_KNOWLEDGE_NPM_REGISTRY"
+   npm publish "<MCP 包绝对路径.tgz>" --registry "$HIMATE_KNOWLEDGE_NPM_REGISTRY"
+   npm view @himate/knowledge-cli version dist.integrity --registry "$HIMATE_KNOWLEDGE_NPM_REGISTRY"
+   npm view @himate/knowledge-mcp version dist.integrity --registry "$HIMATE_KNOWLEDGE_NPM_REGISTRY"
+   ```
+
+2. 从同一检出部署 `hs-knowledge-setup`。在实际执行端按顺序运行 `setup.cjs check`、`install`、`check`，均带 `--knowledge-root "<验收知识根>" --with-mcp --json`。通过安装器激活受管 MCP。Windows 绑定 Samba 时，宿主将安装参数传给 SSH 对端，地址必须从 Linux 可达。`127.0.0.1` 此时指 Linux。单独通过 SSH 运行安装器时，在远端进程也传入同一地址。
+3. 验证升级时先只发布旧版配对，完成冷装、绑定和检索，再在同一源增发新版并点击「更新知识工具」。从冷装到复查保持同一地址，避免已激活 MCP 的来源校验失败。分别验证 Linux 本地、Windows 经 Samba 和 SSH，确认 doctor、激活版本、MCP 自动探测、手动复查、检索和读卡。
+4. 单独验证已有用户升级。分别选择仍内置 MCP 的旧版和已经独立部署 MCP 的近期版本，记录两个仓库的提交、实际 CLI 和 MCP 版本。用对应的旧 OpenFlow 和旧能力包完成绑定，在真实会话中检索、读卡。保留宿主数据、安装目录、绑定和会话，只升级 OpenFlow，再从知识环境更新工具，核对原会话追问和新会话检索。旧安装器写死地址时，仅在隔离副本替换为本轮测试源并记录差异。若旧版还没有独立 MCP，就使用当时的内置实现。
+5. 两种部署分别验证会话占用、双窗口同时更新、单组件缺失、安装中断后重试、更新后页面及工作流。Windows 额外验证本机与远端版本不一致、SSH 断线再恢复。核对 npm 请求和包完整性，单独记录脚本、页面和模型验证范围。关闭本轮宿主、转发及测试源，退出专用测试终端。正常启动不设置覆盖变量。
+
 ### OpenFlow 固定宿主
 
 宿主启动配置存于测试根对应 `hosts/<name>/launch.json`，使用 [dev/openflow_host.cjs](../dev/openflow_host.cjs)。先校验，再启动：
@@ -181,7 +211,7 @@ node dev/openflow_host.cjs <launch.json绝对路径>
 
 `codexHome` 沿用本机既有认证入口，不复制或展示凭据。启动器不重置数据或绑定。创建配置中的 `stopFile` 可请求正常关闭；重新启动前移除该控制标记。需要后台启动时使用对应执行端的隐藏后台方式，并记录 PID、端口和状态文件。
 
-宿主预备 CLI 与能力包沿用[正式安装与部署](../himate/himate-tools/knowledge-cli/docs/DEPLOY.md)。未发布版本从实际验收检出打包；CLI、Skills、Workflow 必须来自同一版来源。检查 `knowledge --version`、实际知识根 doctor 及宿主环境检查，不把源码 CLI 的成功冒充实际安装就绪。
+宿主预备 CLI 与能力包沿用[正式安装与部署](../himate/himate-tools/knowledge-cli/docs/DEPLOY.md)。按 [Verdaccio 验收](#verdaccio-验收)从本次检出打包并发布到独立测试源，CLI、MCP、Skills、Workflow 使用同一版来源。检查 `knowledge --version`、实际知识根 doctor 及宿主环境检查，分别记录源码和安装结果。
 
 `hosts/cold` 用户体验数据默认保留。准备新体验时新建或采用已确认的数据根，不直接清空旧数据库。普通会话、上传入库工作流和环境面板的行为分别验证。
 

@@ -11,6 +11,7 @@
 ## 选择验证场景
 
 从[验收目录](docs/acceptance/README.md)选择验证范围，最低检查项见[开发手册](docs/README.md#验证场景)。文档调整运行 `python dev/check_docs.py`，涉及 Skill 时运行相应 eval。代码、接口和安装变更按影响执行测试组。按任务分别记录真实模型、样本、页面和跨机执行证据，不用机械检查代替内容审阅。
+安装、修复和升级 CLI 或 MCP 时使用干净的 HOME、npm prefix 和隔离的 Python 环境，按[独立 Verdaccio 验收](docs/README.md#verdaccio-验收)验证。
 
 日常用 `python dev/lab.py run --groups <受影响组>`。质量验收先用 `python dev/acceptance.py list` 选择用例，再冻结输入和独立判据。报告分开记录流程完成与内容质量。
 
@@ -67,7 +68,9 @@ git pull --ff-only origin test
 git rev-parse HEAD
 ```
 
-在实际宿主或 SSH 执行端更新需要验证的 CLI 和能力包。验收尚未发布到 npm 的 CLI 时，从本次检出打包，能力包从同一份 `himate-skills` 部署。以 `knowledge --version` 和 `knowledge doctor --knowledge-root "<验收知识根>" --json` 核对实际版本、知识根和依赖。验收 OpenFlow 时重启宿主，绑定这份检出的知识根，运行环境检查并记录宿主版本。[安装与部署](himate/himate-tools/knowledge-cli/docs/DEPLOY.md)
+每次实际安装、修复或升级 CLI/MCP 时，按[独立 Verdaccio 验收](docs/README.md#verdaccio-验收)发布真实测试包，使用同一份 `himate-skills`。只在测试进程设置 `HIMATE_KNOWLEDGE_NPM_REGISTRY`，保留默认内网源。禁止将测试包发往公司正式源或公共 npm，也不能用直接安装本地 tarball 代替这项验收。
+
+在实际宿主或 SSH 执行端用 `knowledge --version` 和 `knowledge doctor --knowledge-root "<验收知识根>" --json` 核对实际版本、知识根和依赖。验收 OpenFlow 时重启宿主，绑定这份检出的知识根，运行环境检查并记录宿主版本。[安装与部署](himate/himate-tools/knowledge-cli/docs/DEPLOY.md)
 
 用实际样本验证受影响的场景，记录 `main` 和 `test` 提交、执行端、运行版本、步骤和结果。代码、Skill 或 Workflow 有问题时回 `main` 修复，从自测、推送和同步重新走一轮。环境问题在对应执行端修复后复测同一版本。
 

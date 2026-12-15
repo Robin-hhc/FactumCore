@@ -1,0 +1,49 @@
+name: PR checks
+
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened, ready_for_review]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pr-checks-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  smoke:
+    name: FactumCore smoke
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Check CLI startup and installation policy
+        run: |
+          python -B himate/himate-tools/knowledge-cli/knowledge.py --version
+          python -B himate/himate-tools/knowledge-cli/knowledge.py --help
+          node dev/sync_knowledge_installation_policy.cjs --check
+      - name: Test setup, host, MCP and Skill evidence
+        run: |
+          node --test --test-concurrency=1 \
+            dev/openflow_host.test.cjs \
+            dev/beta/browser.test.cjs \
+            dev/beta/skills.test.cjs \
+            himate/himate-skills/evals/setup/setup.test.cjs \
+            himate/himate-tools/knowledge-mcp/test/installation-policy.test.js \
+            himate/himate-tools/knowledge-mcp/test/request-budgets.test.js
+      - name: Test the weekly runner with local fixtures
+        run: |
+          python -m pip install --only-binary=:all: PyYAML==6.0.3
+          python -B -m unittest discover -s dev/beta -p 'test_*.py'

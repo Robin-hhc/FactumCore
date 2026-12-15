@@ -1,6 +1,6 @@
 'use strict';
 
-// node dev/beta/browser.cjs cold|update|rebind|verify CONFIG.json NEW_EVIDENCE_DIR
+// node dev/beta/browser.cjs cold|update|rebind|verify|recover-saved|recover-fresh CONFIG.json NEW_EVIDENCE_DIR
 // The runner owns the isolated host, test registry and test data. All mutations
 // below are browser clicks. There is no API shortcut to install or bind.
 const assert = require('node:assert/strict');
@@ -14,10 +14,10 @@ const environment = '/api/knowledge/environment';
 const updates = environment + '/updates';
 const hub = '.skill-hub-detail-pane:visible';
 const hubRow = '.skill-hub-row:is([data-mcp-server-id="knowledge-mcp"],[data-mcp-server-id="openflow-knowledge"]) .skill-hub-row-select';
-const stages = ['cold', 'update', 'rebind', 'verify'];
+const stages = ['cold', 'update', 'rebind', 'verify', 'recover-saved', 'recover-fresh'];
 
 function configuration(stage, config) {
-  assert.ok(stages.includes(stage), 'Expected cold, update, rebind or verify');
+  assert.ok(stages.includes(stage), 'Expected ' + stages.join(', '));
   const url = new URL(config.baseUrl);
   assert.ok(['http:', 'https:'].includes(url.protocol) && ['127.0.0.1', 'localhost', '[::1]'].includes(url.hostname)
     && url.href === url.origin + '/' && url.port, 'Use the isolated loopback host or loopback proxy with an explicit port');
@@ -48,8 +48,11 @@ function configuration(stage, config) {
   assert.ok(Number.isSafeInteger(timeoutMs) && timeoutMs > 0 && timeoutMs <= 2147483647, 'Invalid timeoutMs');
   assert.ok(path.isAbsolute(config.playwright), 'playwright must be an absolute local module path');
   if (config.executablePath) assert.ok(path.isAbsolute(config.executablePath), 'Expected absolute Chromium executable path');
+  const recovery = stage.startsWith('recover-');
+  if (recovery) assert.match(config.previousCliVersion, /^\d+\.\d+\.\d+$/u, 'Specify the installed CLI before recovery');
   return { stage, baseUrl: url.origin, a, b, hubBinding: config.hubBinding !== false,
     deployment: config.deployment, pair: pair(config.cliVersion, config.mcpVersion),
+    recovery: recovery && [config.previousCliVersion, null],
     previous: stage === 'update' && pair(config.previousCliVersion, config.previousMcpVersion),
     playwright: config.playwright, executablePath: config.executablePath, timeoutMs };
 }
@@ -66,6 +69,10 @@ function normalized(value, windows = false) {
 function checkDestination(target, saved, execution) {
   assert.equal(execution.mode, target.mode);
   assert.equal(normalized(execution.knowledgeRoot), target.execution);
+  checkSavedRoot(target, saved);
+}
+
+function checkSavedRoot(target, saved) {
   const windows = target.mode === 'ssh_mcp';
   const actual = normalized(saved, windows);
   const expected = normalized(target.canonical || target.input, windows);
@@ -85,6 +92,32 @@ function checkOffer(update, current, desired, mode) {
       'Refusing to click update for a different pair');
   }
   return changed;
+}
+
+const versionText = ([cli, mcp]) => 'CLI ' + cli + ' · MCP ' + (mcp ?? '未安装');
+
+function checkRecoveryPlan(check, config) {
+  const { a, pair, recovery } = config;
+  assert.equal(check.status, 'needs_setup');
+  assert.equal(check.execution, a.mode === 'ssh_mcp' ? 'ssh' : 'local');
+  checkDestination(a, check.knowledgeRoot, { mode: check.remoteRoot ? 'ssh_mcp' : 'local',
+    knowledgeRoot: check.remoteRoot || check.knowledgeRoot });
+  // Candidate update approval belongs to the binding check, not a saved library.
+  assert.ok(checkOffer({ ...check.update, checkId: check.checkId }, recovery, pair, a.mode));
+}
+
+function checkRecoveryRequests(stage, requests) {
+  const fresh = stage === 'recover-fresh';
+  assert.deepEqual(requests, { reloads: 0, setup: 0, checks: fresh ? 2 : 0, candidate: fresh ? 1 : 0, saved: fresh ? 0 : 1 },
+    'Expected one direct update without reload, setup session or manual rebind');
+}
+
+function checkUsageMetric(state, text) {
+  if (state === 'not_recorded') assert.equal(text, '—');
+  else {
+    assert.ok(['ready', 'partial'].includes(state), 'Usage summary unavailable');
+    assert.match(text, /^\d[\d,]*$/u, 'Invalid search metric');
+  }
 }
 
 // Older Hub versions can show zero tools until the on-demand server is probed.
@@ -189,12 +222,16 @@ async function exercise(page, config, report, dir, save) {
     return { saved, id: data.rootId, tag: data.etag, execution: target.execution, mode: target.mode };
   }
 
-  async function checkBoth(current, label) {
-    await navigate('page');
+  async function checkWorkspace(current) {
     await visible('#knowledgeLayout');
     await local('#knowledgeBindingIdentity').filter({ hasText: current.saved }).waitFor();
     const identity = await local('#knowledgeBindingIdentity').innerText();
     assert.ok(identity === current.saved || identity.startsWith(current.saved + ' · '), 'Knowledge page shows a stale binding');
+  }
+
+  async function checkBoth(current, label) {
+    await navigate('page');
+    await checkWorkspace(current);
     await shot(label + '-page');
     await navigate('hub');
     if (!config.hubBinding) {
@@ -221,7 +258,7 @@ async function exercise(page, config, report, dir, save) {
   async function select(target, where, label) {
     await navigate(where);
     if (where === 'hub') await click(hub + ' [data-mcp-bind-knowledge]');
-    else if (stage !== 'cold') await click('#knowledgeChangeBinding');
+    else if (stage !== 'cold' && stage !== 'recover-fresh') await click('#knowledgeChangeBinding');
     await local('#knowledgeProjectRoot').fill(target.input);
     await shot(label + '-confirm');
     return submit('#knowledgeConfirmBinding', binding + '/check');
@@ -280,7 +317,11 @@ async function exercise(page, config, report, dir, save) {
   }
 
   async function inspectPair(current, target) {
-    let { update } = await submit('#knowledgeEnvironmentCheckUpdates', updates + '/check', 202);
+    // A saved library may already offer migration on opening the dialog.
+    // Follow that offer directly, or use Check updates when automatic checks are off.
+    if (current[1] === null) await visible('#knowledgeEnvironmentCheckUpdates:enabled');
+    const offered = current[1] === null && await local('#knowledgeEnvironmentUpdateCli:enabled').isVisible();
+    let { update } = offered ? await get(updates) : await submit('#knowledgeEnvironmentCheckUpdates', updates + '/check', 202);
     while (update.status === 'checking' || (update.status === 'available' && update.blockedReason)) {
       await delay(1500);
       ({ update } = await get(updates));
@@ -289,7 +330,6 @@ async function exercise(page, config, report, dir, save) {
       targetCli: update.targetVersion, targetMcp: update.targetMcpVersion });
     const changed = checkOffer(update, current, target, a.mode);
     await visible('#knowledgeEnvironmentCheckUpdates:enabled');
-    const versionText = ([cli, mcp]) => 'CLI ' + cli + ' · MCP ' + mcp;
     assert.equal(await local('#knowledgeEnvironmentUpdateCurrent').innerText(), versionText(current));
     if (changed) {
       await visible('#knowledgeEnvironmentUpdateCli:enabled');
@@ -314,15 +354,77 @@ async function exercise(page, config, report, dir, save) {
     assert.equal(current.report?.status, 'ready');
     assert.deepEqual([current.report.toolkit_version, current.report.mcp_version], pair);
     await visible('#knowledgeEnvironmentCheckUpdates:enabled');
-    await inspectPair(pair, pair);
+    if (!config.recovery) await inspectPair(pair, pair);
   }
 
-  async function checkEnvironment(initial) {
+  async function openEnvironment() {
     await navigate('page');
-    await visible('#knowledgeLayout');
     await click('#knowledgeEnvironmentOpen');
     await visible('#knowledgeEnvironment[open]');
     if (!await local('#knowledgeEnvironmentDetails').evaluate(el => el.open)) await click('#knowledgeEnvironmentDetails > summary');
+  }
+
+  async function recover() {
+    // Metadata remains readable before the MCP can serve /binding or doctor.
+    const existing = await get(binding + '/configuration');
+    const saved = stage === 'recover-saved';
+    assert.equal(existing.status, saved ? 'configured' : 'unconfigured');
+    report.previous = { cli: config.recovery[0], mcp: null };
+    if (saved) {
+      checkSavedRoot(a, existing.binding.knowledgeRoot);
+      await local('#knowledgeBindingFeedback:visible, #knowledgeViewStatus:visible').first().waitFor();
+      await shot('saved-unavailable');
+      await openEnvironment();
+      await inspectPair(config.recovery, pair);
+      await updatePackages();
+      await click('#knowledgeEnvironmentClose');
+    } else {
+      const check = await select(a, 'page', stage);
+      checkRecoveryPlan(check, config);
+      await visible('#knowledgeBindingSetup[open]');
+      const versions = await local('#knowledgeBindingSetupTarget dd').allTextContents();
+      assert.deepEqual(versions.slice(-2), [versionText(config.recovery), versionText(pair)]);
+      assert.equal(await local('#knowledgeBindingSetupStart').innerText(), '更新');
+      await shot('first-update-offer');
+      const [recheck] = await Promise.all([
+        page.waitForResponse(r => [baseUrl + binding + '/check', baseUrl + binding + '/repair'].includes(r.url())
+          && r.request().method() === 'POST', { timeout: config.timeoutMs }),
+        submit('#knowledgeBindingSetupStart', binding + '/update', 202).then(job => {
+          assert.equal(job.setupId, check.checkId);
+          assert.ok(job.status === 'running' && !job.conversationId);
+          report.setupId = job.setupId;
+          note('binding-update', { previous: report.previous });
+        })
+      ]);
+      assert.equal(recheck.url(), baseUrl + binding + '/check', 'Automatic binding fell back to repair');
+      assert.equal(recheck.status(), 200);
+      const result = await recheck.json();
+      assert.equal(result.status, 'ready');
+      assert.equal(result.binding.status, 'ready');
+      note('automatic-binding-check', { status: result.status });
+    }
+    // Observe the real page before triggering any recheck. A manual refresh used
+    // to mask an old error and leave the user stuck on the directory form.
+    const recent = local('#knowledgeOverview .knowledge-recent-card').first();
+    await recent.waitFor();
+    assert.equal(await local('#knowledgeBindingView').isVisible(), false);
+    assert.equal(await local('#knowledgeBindingSetup').isVisible(), false);
+    assert.equal(await local('#knowledgeViewStatus').isVisible(), false, 'Workspace still shows an error');
+    const current = await checkedBinding(a);
+    if (saved) assert.equal(current.saved, existing.binding.knowledgeRoot);
+    await checkWorkspace(current);
+    await shot('automatic-recovery');
+    const title = await recent.locator('.knowledge-recent-title').innerText();
+    assert.ok(title.trim(), 'Recovered workspace needs a published card');
+    await recent.click();
+    await local('#knowledgeCardDetail .knowledge-card-reader-title').filter({ hasText: title }).waitFor();
+    await shot('recovered-card');
+    return current;
+  }
+
+  async function checkEnvironment(initial) {
+    await visible('#knowledgeLayout');
+    await openEnvironment();
     const installed = config.previous || pair;
     // Fetch the live doctor result even when the dialog restores an earlier task.
     const doctor = async cli => {
@@ -340,7 +442,7 @@ async function exercise(page, config, report, dir, save) {
       await doctor(pair[0]);
       assert.deepEqual(await checkedBinding(a), initial, 'Upgrade changed the selected library');
     }
-    assert.equal(report.installs, Number(changed), 'Unexpected number of install requests');
+    assert.equal(report.installs, config.recovery ? 1 : Number(changed), 'Unexpected number of install requests');
     report.versions = { cli: pair[0], mcp: pair[1] };
     await shot('environment');
     await click('#knowledgeEnvironmentClose');
@@ -365,7 +467,12 @@ async function exercise(page, config, report, dir, save) {
     const overview = '#knowledgeOverview .knowledge-metrics';
     await click('[data-knowledge-view="overview"]');
     await visible(overview);
-    await page.waitForFunction(() => /\d/u.test(document.querySelector('[data-usage-metric="searches"]')?.textContent));
+    // A recovered library may have no usage history. Loading and errors also
+    // show a dash, so only accept it with the explicit not_recorded state.
+    const usage = local('#knowledgeOverview .knowledge-usage');
+    await local('#knowledgeOverview .knowledge-usage:is([data-state="not_recorded"],[data-state="ready"],[data-state="partial"])').waitFor();
+    const state = await usage.getAttribute('data-state');
+    checkUsageMetric(state, await usage.locator('[data-usage-metric="searches"]').innerText());
     const counts = await local(overview + ' strong').allTextContents();
     assert.ok(counts.length >= 3 && counts.every(n => /^\d+$/u.test(n)));
     await shot('overview');
@@ -380,48 +487,62 @@ async function exercise(page, config, report, dir, save) {
     await click('[data-knowledge-view="graph"]');
     const graph = local('#knowledgeGraphStats').filter({ hasText: /\d+ 个节点|还没有可显示的关系节点/u });
     await graph.waitFor();
-    note('basic-views', { counts, graph: await graph.innerText() });
+    note('basic-views', { counts, usage: state, graph: await graph.innerText() });
     await shot('graph');
   }
 
   let browserErrors = 0;
+  const requests = { reloads: 0, setup: 0, checks: 0, candidate: 0, saved: 0 };
   report.installs = 0;
   page.on('pageerror', () => browserErrors++);
   page.on('request', req => {
-    if (req.method() === 'POST' && req.url() === baseUrl + updates) report.installs++;
+    if (req.method() !== 'POST') return;
+    if (req.url() === baseUrl + updates) requests.saved++;
+    if (req.url() === baseUrl + binding + '/update') requests.candidate++;
+    if (req.url() === baseUrl + binding + '/setup') requests.setup++;
+    if (req.url() === baseUrl + binding + '/check') requests.checks++;
+    report.installs = requests.saved + requests.candidate;
   });
   await page.addLocatorHandler(local('[data-bootcamp-action="decline"]'), button => button.click());
   await page.addLocatorHandler(local('#knowledgeGuideSkip'), button => button.click());
   await page.goto(baseUrl, { waitUntil: 'domcontentloaded' });
   assert.equal(new URL(page.url()).origin, baseUrl, 'Unexpected OpenFlow host');
   await page.waitForFunction(() => !!window.OpenFlowAppShell);
+  if (config.recovery) page.on('request', req => {
+    if (req.isNavigationRequest() && req.frame() === page.mainFrame()) requests.reloads++;
+  });
   await navigate('page');
   const toggle = local('#knowledgeWorkspaceEnabled');
-  if (stage === 'cold') {
+  if (stage === 'cold' || stage === 'recover-fresh') {
     if (!await toggle.isChecked()) {
       assert.equal(await local('#knowledgeSavedBinding').isVisible(), false, 'Cold install found a previous binding');
       await click('#knowledgeEnable');
       await visible('#knowledgeWorkspaceEnabled:checked:enabled');
     }
-    await cold();
+    if (stage === 'cold') await cold();
   }
   assert.ok(await toggle.isChecked(), 'Knowledge did not stay enabled');
-  const initial = await checkedBinding(a);
+  const initial = config.recovery ? await recover() : await checkedBinding(a);
   await checkEnvironment(initial);
   if (stage === 'rebind') await rebind(initial);
   else {
     await checkBoth(initial, stage);
-    if (stage === 'verify') {
+    if (stage === 'verify' || config.recovery) {
       if (config.hubBinding) await probe();
       await views();
     }
+  }
+  if (config.recovery) {
+    note('recovery-requests', requests);
+    checkRecoveryRequests(stage, requests);
+    report.automaticRecovery = true;
   }
   assert.equal(browserErrors, 0, 'Uncaught page errors');
 }
 
 async function main(args = process.argv.slice(2)) {
   const [stage, file, dir] = args;
-  if (args.length !== 3) throw Error('Usage: node browser.cjs cold|update|rebind|verify CONFIG.json NEW_EVIDENCE_DIR');
+  if (args.length !== 3) throw Error('Usage: node browser.cjs ' + stages.join('|') + ' CONFIG.json NEW_EVIDENCE_DIR');
   fs.mkdirSync(path.dirname(path.resolve(dir)), { recursive: true });
   fs.mkdirSync(dir);
   const output = path.join(dir, 'browser.json');
@@ -463,5 +584,6 @@ async function main(args = process.argv.slice(2)) {
   console.log(JSON.stringify({ stage, status: report.status, output }));
 }
 
-module.exports = { configuration, checkDestination, checkOffer, checkHubRead, setupProof, main };
+module.exports = { configuration, checkDestination, checkOffer, checkRecoveryPlan, checkRecoveryRequests, checkUsageMetric,
+  checkHubRead, setupProof, main };
 if (require.main === module) main().catch(error => { console.error(error.message); process.exitCode = 1; });

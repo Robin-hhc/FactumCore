@@ -8,7 +8,7 @@
 
 1. 在两仓分别看 `git status --short --branch` 和 `git remote get-url origin`。按[开发规范](../../AGENTS.md)核对环境，准备 Python 3.12 和 Git 2.38+。整套知识工具最低要求 Node.js 20，宿主还须满足待测 OpenFlow 版本在 `package.json` 中声明的 `engines.node`。通过 `python dev/lab.py status` 查已登记资源。
 2. 从实际发布清单提取以下四项，在 Git 外保存为 `previous.json`。提交均为 40 位小写 Git SHA，版本填完整三段数字。两份源码应能还原上周实际包。内部适配补丁或已发布包和源码不一致时先记录差异，缺少实际基线不能宣称完成历史升级。
-3. 每轮用独立 ID。报告放在测试根的 `reports/<id>`，临时文件放在 `runs/<id>/work`，配置及凭据在私有目录。按[宿主恢复指南](../../dev/beta/HOSTS.md)选择已登记的两端资源。所有机器先校时。
+3. 每轮用独立 ID。总报告放在测试根的 `reports/<id>`，临时文件放在各端另行登记的 `runs/<端侧ID>/work`。配置及凭据在私有目录。按[宿主恢复指南](../../dev/beta/HOSTS.md)选择已登记的两端资源。所有机器先校时。
 
 ```json
 {
@@ -23,13 +23,26 @@
 
 ```sh
 python dev/beta/weekly.py prepare --previous "$LAST" --openflow "$OF" --out "$R"
+# 先完成下方的空间登记，再导出到 Windows 控制端返回的工作目录 W
 python dev/beta/weekly.py export --run "$R" --openflow "$OF" --out "$W/export"
 ```
 
 - 有 PR 时只给第一条追加 `--openflow-pr <编号>` 或 `--factumcore-pr <编号>`，多个按指定顺序重复。按两个 origin 的 `refs/heads/main` 和 `refs/pull/<编号>/head` 取对象，在本机用 Git 合成候选树。分支、索引和工作区保持原样。依赖 PR 没有被点名时不自行加入。检查指定 PR 自身是否已携带其他提交。
 - 对照 `sources.json` 中两侧 refs、旧 SHA、候选 tree、包版本、Skill 清单与预期。指定 PR 不存在、冲突、准备中远端变化、版本倒退或清单不符时停止。仅有 `PREPARED_ONLY` 表示准备完成。每组生成 `checks.json`、`sessions.json` 和带版本及 Hub 能力的浏览器配置模板。控制包、版本、指定 PR 改动后重新开一轮。
-- 一次导出，四组复用。`archives.json` 记录六个 ZIP 的 SHA256。`control.zip` 包含本轮冻结的脚本、候选 Skill 原文、合成材料、安装策略及启动器。`test.zip` 仅含本轮 `refs/heads/test` 的样本代码、配置、原件、卡片及登记等资料。另四包为两仓的 `previous` 与 `candidate`。核对传输前后摘要再解压。产品包不含测试样本和离线模型。只在全新目录展开，程序及匹配的依赖可以只读复用，宿主和执行账户的状态按组隔离。
+- 一次导出，四组复用。`archives.json` 记录各 ZIP 的 SHA256。`control.zip` 包含本轮冻结的脚本、候选 Skill 原文、合成材料、安装策略及启动器。`test.zip` 仅含本轮 `refs/heads/test` 的样本代码、配置、原件、卡片及登记等资料。另四包为两仓的 `previous` 与 `candidate`。核对传输前后摘要再解压。产品包不含测试样本和离线模型。只在全新目录展开，程序及匹配的依赖可以只读复用，宿主和执行账户的状态按组隔离。
+- 准备程序比较两版的安装器、Setup Skill、工具更新、绑定和知识环境等文件。触发历史迁移专项时，`sources.json` 的 `legacy` 给出两仓固定提交，额外导出两个 `*-legacy.zip`。改动涉及上述功能但未匹配路径时给 prepare 追加 `--legacy-022`。上周实发版本和原有四组照常验收。
 - 首装和升级通过 `HIMATE_KNOWLEDGE_NPM_REGISTRY` 统一指定隔离源。若当前两仓 main 仍未包含统一配置，负责人可明确指定叠加 FactumCore #28、OpenFlow #85。实际按两侧提交核对能力，已合入的改动无需重复指定。不能默认带入其他未合入 PR。
+
+### 空间登记
+
+在 Windows 本机（当前 E 盘）、Linux 本地、SSH 的 Linux 对端分别执行一次。使用各端已登记的测试根和对应仓库中的脚本。没有完整仓库的执行端，可把本轮 `dev/lab.py`、`dev/beta/storage.py` 按原结构放入工作目录外的固定控制目录，按开发指南初始化独立测试根。不要重新初始化已有登记。将同一份 `sources.json` 原样分发，各端使用不同的端侧 ID。每个独立账户或额外测试卷分别登记。
+
+```sh
+# SIDE 依次为 windows、linux、ssh。示例 TEST_ROOT 为 E:/FactumCore-Test，ID 为 week-01-win
+python dev/beta/storage.py --root "$TEST_ROOT" --id "$ID" begin --side "$SIDE" --sources "$R/sources.json"
+```
+
+以输出的 `work` 为本端 W，`report` 为本端收据目录。把各端的 `before.json` 复制到总报告的 `storage/<端侧ID>/before.json`。记录可用空间，按格串行，至少为导出、解压、安装和万卡生成留出实际所需空间。测试状态、安装缓存、解压副本、万卡及临时语音包都放在 W 内。涉及共享路径时在授权的 Linux 共享测试根单独登记，仅放可丢弃的夹具。证据、私有配置、公共依赖和正式资料均留在 W 外。
 
 ## 四组必须都跑
 
@@ -62,6 +75,8 @@ python control/dev/beta/registry.py --root "$REG" --verdaccio "$V" --port "$PORT
 python control/dev/beta/registry.py --root "$REG" --verdaccio "$V" --port "$PORT" --packages "$OLD_CLI" "$OLD_MCP" --next "$NEW_CLI" "$NEW_MCP" --timeout 28800
 ```
 
+历史迁移专项从 `factumcore-legacy.zip` 解压得到的 `himate/himate-tools` 中用 `npm pack --ignore-scripts --pack-destination "$W"` 生成一次普通 CLI 0.26.22 包。两种部署的升级组都将同一文件用 `--legacy-cli "$W/himate-knowledge-cli-0.26.22.tgz"` 追加到带 `--next` 的命令，检查 `registry.json` 中的 `legacyCli` 与包摘要。该时期的知识 MCP 内置于旧宿主，不能补造一个上周的 MCP 放入历史现场。
+
 在 `registry.json` 变成 `ready` 后按[宿主恢复步骤 3–5](../../dev/beta/HOSTS.md)设置本轮源、映射、安装账户、能力包和模型。软件源只用隔离回环地址。Windows 格须从 Linux 对端实际访问同一地址，核对安装请求确实到达测试源。不得往公司或公共源发布测试包。使用实际 Terra 会话、实际 npm 下载、`setup --with-mcp` 和真实 doctor。记录模型 ID 与请求、执行端、工具安装路径和实际版本，报告内隐去凭据、个人目录及无关会话。
 
 ### 先安装，再核对升级和恢复
@@ -80,7 +95,7 @@ python control/dev/beta/registry.py --root "$REG" --verdaccio "$V" --port "$PORT
 2. **冷装。** 选本组对应的一条命令。浏览器点击实际按钮，检查缺失项目、执行端、安装会话、安装工具和实际绑定，保留 `cold/browser.json` 及截图。首次安装若卡在授权、网络、工具不可见，检查本轮会话与实际请求，不能手工预装后改判成功。
 3. **升级组。** 在上周的完整版本中向 A 提问「Profile 1 对端一直 busy，79 ms 和 80 ms 分别怎么处理？」核对原件与代码，在权限范围内保存消息 ID、引用、OpenFlow 所选路径、执行端实际根、原件、卡片和来源摘要。按[宿主恢复步骤 6](../../dev/beta/HOSTS.md)停机并保留旧数据。创建 `$REG/promote` 空文件，等 `promoted`。用同一地址启动候选 OpenFlow，保留旧能力包和旧工具，执行 `update`。更新由页面发起，检查当前值、目标值、作业数、复查结果和原绑定。版本相同应为已最新且没有安装请求。回到原对话问「如果对端不再 busy 呢？请核对实现。」要求重新检索、读卡并据代码确认返回 0。按 U04 在旧能力包上换绑并恢复 A，不能仅因旧能力包没有默认库功能要求升级。再同步新版 Skill 及 Workflow。
 4. **两类都做。** 在候选能力包上执行 `rebind`，检查 A→B→A 及重复绑定 A。在 B 查询独有的队列卡，回 A 后不应继续命中。真正停止并重启宿主，运行 `verify`，核对重启后状态和基础视图。无 Hub 绑定能力的源码从知识库页切回并查 Hub 状态，有该能力必须从 Hub 切回。Hub 只显示「已绑定」或「待检查」时，还要用当前 ETag 调用 `read-context`，核实实际执行路径和知识根 ID。
-5. **异常另开隔离副本。** B06 分别从仅安装 CLI、仅保留受管 MCP 的副本恢复。U05 用正在运行的任务、双窗口同时点击、源暂时不可达、发布源缺单包等重现失败。检查不能误报成功、不能串到 Windows 本机，恢复后同端重试。无版本差时用另一个明确记录的旧包副本补测更新按钮，保留上周真实基线的无更新结论。失败和修复都留证，不改正式安装。
+5. **异常另开隔离副本。** 主线 `verify` 后按下节执行 B06、U02、U05，保留健康升级的原始证据。先停主线宿主，复用本格测试源。完成恢复验证后再用原账户启动主线宿主继续业务测试。
 
 ```sh
 # 冷装组
@@ -94,6 +109,31 @@ node control/dev/beta/browser.cjs update "$C/candidate.json" "$C/update"
 node control/dev/beta/browser.cjs rebind "$C/candidate.json" "$C/rebind"
 node control/dev/beta/browser.cjs verify "$C/candidate.json" "$C/verify"
 ```
+
+### 环境恢复回归
+
+两种部署均验证。每条路径另建空白应用数据、HOME、prefix 和缓存，用 `fixture.py prepare` 生成不同路径的 A，确认有已发布卡。按上表填写对应的 `recover-*.json`。每个现场从头到尾保留同一账户、路径、SSH 与映射。不要手改绑定记录。恢复阶段会写入 `browser.json` 和截图，手工观察在 `checks.json` 对应项的 `proofs` 中填相对文件路径，每个观察点单独存证。
+
+| 场景 | 准备及操作 | 通过条件 |
+|---|---|---|
+| 四组 B06 缺 MCP | 冷装组仅装候选 CLI，先不部署 Setup Skill。升级组使用下方旧版未绑定现场。在候选宿主执行 `recover-fresh` | 首次选 A 可直接更新，仅一次更新请求，页面自己再次检查并保存 A |
+| 升级组 U02 已绑定 | 旧宿主已绑定 A，保留绑定与旧 Skill，受管 MCP 不存在。运行 `recover-saved` | 从知识环境一键更新，无新会话、无重提目录。原错误自动消失，还能读原卡 |
+| 四组 B06 缺 CLI | 在独立的配套安装副本中仅移出本次测试的 CLI 及启动入口，保留受管 MCP。在执行端记录两者实际状态。用候选 Setup Skill 从页面确认修复 | 同一执行端补齐后 doctor、绑定、读卡正常。计划可能包含两个包，不能据此判断初始缺项 |
+| 四组 B06 Skill 异常 | 在修复确实需要会话时，分别使用缺失及不支持受管 MCP 的 Setup Skill。工具健康时再验证 A→B→A | 前者明确提示补齐或更新 Skill，未创建无效会话，补齐后可继续。健康时正常绑定，无须会话 |
+| 升级组 U05 失败恢复 | 另建故障现场，先取得可更新计划，再临时中断隔离源连接或令单包安装失败。保留失败截图。恢复连接，分别试直接重试和“在会话中修复” | 失败不误报成功，首次不提前保存，换库保留原绑定。会话路径只创建一次，核实实际 Setup Skill、安装器和目标版本。同页恢复后检查 Hub，重启仍可用。另验占用、解除和双窗口竞争 |
+
+**旧现场准备。** 在升级组的隔离源推广前先准备两份旧现场。普通周用上周宿主和能力包，一份在旧宿主正常绑定 A 后停机，仅移出该专用账户的受管 MCP，另一份打开旧宿主但从未绑定、仅安装上周 CLI。历史专项改用 `openflow-legacy.zip` 与 `factumcore-legacy.zip` 中的宿主和能力包，在隔离执行端从同一 Verdaccio 显式安装 `@himate/knowledge-cli@0.26.22`，由旧宿主内置 MCP 完成已绑定现场。保留另一份未绑定现场。两份记录设置摘要、Skill 摘要、CLI 版本、无受管 MCP 的证据，以及绑定状态。正常升级主线仍用上周版本。
+
+**恢复和重启。** 主线 verify 完成后切到以上副本。仅将旧宿主换成候选版，保留旧 Skill 直到直接更新结束。每次只启动当前阶段的宿主。冷装组执行第一条。升级组逐个执行四条，verify 前按[停机与启动步骤](../../dev/beta/HOSTS.md)实际重启该副本。
+
+```sh
+node control/dev/beta/browser.cjs recover-fresh "$C/recover-fresh.json" "$C/recover-fresh"
+node control/dev/beta/browser.cjs verify "$C/recover-fresh.json" "$C/recover-fresh/restart"
+node control/dev/beta/browser.cjs recover-saved "$C/recover-saved.json" "$C/recover-saved"
+node control/dev/beta/browser.cjs verify "$C/recover-saved.json" "$C/recover-saved/restart"
+```
+
+脚本先看同一页面自动恢复并打开最近更新的卡，再允许复查版本。刷新后才恢复仍记失败。无统计历史时允许明确的 `not_recorded` 空态，B14 仍需验证真实增量。升级组两份副本重启后各用普通会话询问 A 中的 busy 阈值，核对检索、读卡、最终引用和预览，分别存入 U02 的重启证据。不要把这些会话混入主线三次问答。
 
 ## 真实业务主线与分支
 
@@ -164,7 +204,24 @@ B15 在**本格实际安装的 Linux 执行端**另建空白工作目录。`PY` 
 
 1. 完成检查后按[收尾步骤](../../dev/beta/HOSTS.md)停止宿主和回环源。将 `stopped` 状态的 `registry.json`、本格 `fixture.json`、两次代码变化记录、脱敏日志与截图存入报告。保留模型信息、安装包摘要、耗时、人工介入及错误。不要复制登录态、用户凭据和完整聊天库。
 2. 在每格 `checks.json` 填 `status`、`note` 和 `evidence`。只有实际符合判据的项才填 `PASS`。例如 B05 填写观察到的安装执行端、工具版本和会话数，`evidence` 填 `["cold/browser.json","receipts/doctor.json"]`，文件路径相对本格，实际文件均需存在。失败写 `FAIL`，外部条件不足写 `BLOCKED`，未做保持 `NOT_RUN`。步骤未达预期先保留证据，不能直接改状态。修复后重新生成受影响的独立环境，归档失败组再完整复测该组。两仓输入或脚本变化时开新轮。
-3. 在原准备目录运行汇总。`summary-*.json` 保留每次结论。缺组、缺证据、环境复用、版本或摘要不符、步骤乱序、命令缺口、旧会话、路由不全均不能通过。`INCOMPLETE` 返回非零。`PASS` 仅对应所列代码树和已复核的证据。汇报时给出四组结论、实际模型、两侧 SHA 及 PR、实际版本、覆盖数字、失败或跳过和报告路径。脚本不会合入、发版或自动启动下一轮。
+3. B16 先确认本格已停机、未遗留占用且证据已归档。四组合齐后执行下方预检和回收。最终的 `summary-*.json` 保留每次结论。缺组、缺证据、环境复用、版本或摘要不符、步骤乱序、命令缺口、旧会话、路由不全或未回收均不能通过。`INCOMPLETE` 返回非零。汇报时给出四组结论、实际模型、两侧 SHA 及 PR、实际版本、覆盖数字、失败或跳过、空间变化和报告路径。脚本不会合入、发版或自动启动下一轮。
+
+### B16 释放 E 盘和两端临时空间
+
+预检只核对证据。仅当输出 `READY_FOR_CLEANUP`，才将本轮生成的 `preflight-*.json` 原样分发到每个已登记端的工作目录外。失败时保留现场及未回收原因，禁止以新一轮预检放行旧目录。
+
+```sh
+python dev/beta/weekly.py report --run "$R" --preflight
+```
+
+按[宿主收尾步骤](../../dev/beta/HOSTS.md)确认目录归属、唯一资料、依赖和进程。每个端侧 ID 在原机、原登记根分别预览，核对路径、字节数与保留报告位置，确认后加 `--apply` 执行。Windows 在 E 盘本地执行，SSH 组还须登录 Linux 对端执行。控制脚本在回收目标外运行。`--stopped` 是操作人对进程已退出的确认。
+
+```sh
+python dev/beta/storage.py --root "$TEST_ROOT" --id "$ID" finish --preflight "$PREFLIGHT" --stopped
+python dev/beta/storage.py --root "$TEST_ROOT" --id "$ID" finish --preflight "$PREFLIGHT" --stopped --apply
+```
+
+将各端收据目录的 `storage.json` 复制到 `$R/storage/<端侧ID>/`，与 `before.json` 放在一起，最后汇总。只有原运行目录确实消失才有回收收据，预览和 `cleanup.json` 不能替代。按卷分列开始、清理前和清理后可用字节。逻辑文件大小会受硬链接影响，并行任务也会占用或释放空间，不把可用空间净增量当成本轮删除量。
 
 ```sh
 python dev/beta/weekly.py report --run "$R"

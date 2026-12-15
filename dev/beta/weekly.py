@@ -16,10 +16,24 @@ CELLS = ("linux-cold", "linux-upgrade", "windows-ssh-cold", "windows-ssh-upgrade
 TERMINAL = {"PASS", "FAIL", "BLOCKED", "NOT_RUN"}
 SHA = re.compile(r"[0-9a-f]{40}")
 VERSION = re.compile(r"\d+\.\d+\.\d+")
+# Source snapshots from the CLI 0.26.22 era, with a bundled MCP. These never
+# replace the release list or participate in the ordinary paired upgrade.
+LEGACY = {"cli": "0.26.22", "factumcore": "5d52e0eaedf9c0dc050092c6ba15530ebcdb27b8",
+          "openflow": "8cd09d14574d33f8967d8a2dfa53ca94af827d80"}
+RECOVERY_PATHS = {
+    "factumcore": ["himate/himate-skills/skills/hs-knowledge-setup",
+                   "himate/himate-tools/knowledge-cli/distribution/npm",
+                   "himate/himate-tools/knowledge-mcp/src/installation-policy.cjs"],
+    "openflow": ["public/js/knowledge-" + name + ".js" for name in ("environment", "workspace", "recovery")]
+                + ["src/master/knowledge-binding-setup.js", "src/master/routes/knowledge-routes.js",
+                   "src/services/knowledge-cli-update*.js", "src/services/knowledge-mcp-service.js",
+                   "src/services/knowledge-service.js", "scripts/knowledge-cli-update.cjs",
+                   "src/mcp/knowledge-installation-policy.js"],
+}
 CONTROLS = tuple("beta/" + item for item in (
     "weekly.py", "branches.cjs", "routes.json", "cases.json", "browser.cjs", "fixture.py",
-    "skills.cjs", "registry.py", "operations.py", "samples.py"
-)) + ("performance/check.py", "performance/generate.py", "performance/fixtures.json")
+    "skills.cjs", "registry.py", "operations.py", "samples.py", "storage.py"
+)) + ("lab.py", "performance/check.py", "performance/generate.py", "performance/fixtures.json")
 LIBRARY = "himate/himate-knowledge-wifi-mp"
 SAMPLE_PATHS = ["main"] + [f"{LIBRARY}/{name}" for name in (
     "config.yml", "AGENTS.md", "docs-raw", "knowledge", "governance"
@@ -113,6 +127,21 @@ def inventory(repo, ref):
     return skills
 
 
+def legacy_needed(repos, pinned):
+    return any(git(repos[k], "diff", "--name-only", pinned[k]["previous"], pinned[k]["candidate"],
+                   "--", *paths) for k, paths in RECOVERY_PATHS.items())
+
+
+def recovery_cli(data, upgrade):
+    if not upgrade:
+        return data["candidate"]["cli"]
+    return (data.get("legacy") or data["previous"])["cli"]
+
+
+def recovery_stages(upgrade):
+    return ("recover-fresh", "recover-saved") if upgrade else ("recover-fresh",)
+
+
 def prepare(args):
     prev = read(args.previous)
     root = args.out.absolute()
@@ -123,6 +152,13 @@ def prepare(args):
         raise ValueError("Choose distinct repositories")
     pinned = {k: pin(repo, prev[k], getattr(args, k + "_pr"), with_samples=k == "factumcore")
               for k, repo in repos.items()}
+    legacy = LEGACY if args.legacy_022 or legacy_needed(repos, pinned) else None
+    if legacy:
+        for name, repo in repos.items():
+            try:
+                git(repo, "cat-file", "-e", legacy[name] + "^{commit}")
+            except subprocess.CalledProcessError:
+                git(repo, "fetch", "--no-tags", "--no-write-fetch-head", "--refmap=", "origin", legacy[name])
     kb = repos["factumcore"]
     before = versions(kb, prev["factumcore"])
     after = versions(kb, pinned["factumcore"]["candidate"])
@@ -138,9 +174,10 @@ def prepare(args):
     hub = {key: "data-mcp-bind-knowledge" in git(repos["openflow"], "show",
             pinned["openflow"][key] + ":public/js/mcp-hub.js") for key in ("previous", "candidate")}
     root.mkdir(parents=True)
-    save(root / "sources.json", {"prepared": datetime.now(timezone.utc).isoformat(), "sources": pinned, "hubBinding": hub,
-                                "previous": before, "candidate": after, "skills": skills, "cases": matrix,
-                                "controls": controls()})
+    data = {"prepared": datetime.now(timezone.utc).isoformat(), "sources": pinned, "hubBinding": hub,
+            "previous": before, "candidate": after, "skills": skills, "cases": matrix, "legacy": legacy,
+            "controls": controls()}
+    save(root / "sources.json", data)
     for cell in CELLS:
         folder = root / cell
         folder.mkdir()
@@ -151,6 +188,8 @@ def prepare(args):
                               "evidence": [], "note": ""}
                 if "queryPrompt" in item:
                     cases[key]["queryPrompt"] = item["queryPrompt"]
+                if "proofs" in item:
+                    cases[key]["proofs"] = dict.fromkeys(item["proofs"], "")
         save(folder / "checks.json", cases)
         save(folder / "sessions.json", {g: [] for g in ("setup", "query", "capture", "maintain", "commit", "ingest", "lint")})
         deployment, scenario = cell.rsplit("-", 1)
@@ -161,10 +200,13 @@ def prepare(args):
             save(folder / "previous.json", {**template, "cliVersion": before["cli"], "mcpVersion": before["mcp"],
                                              "hubBinding": hub["previous"]})
             template.update(previousCliVersion=before["cli"], previousMcpVersion=before["mcp"])
-        save(folder / "candidate.json", {**template, "cliVersion": after["cli"], "mcpVersion": after["mcp"],
-                                          "hubBinding": hub["candidate"]})
+        template.update(cliVersion=after["cli"], mcpVersion=after["mcp"], hubBinding=hub["candidate"])
+        save(folder / "candidate.json", template)
+        template.pop("previousMcpVersion", None)
+        for stage in recovery_stages(scenario == "upgrade"):
+            save(folder / (stage + ".json"), {**template, "previousCliVersion": recovery_cli(data, scenario == "upgrade")})
     print(json.dumps({"root": str(root), "sources": pinned, "previous": before, "candidate": after,
-                      "skills": len(skills), "state": "PREPARED_ONLY"}, ensure_ascii=False, indent=2))
+                      "legacy": legacy, "skills": len(skills), "state": "PREPARED_ONLY"}, ensure_ascii=False, indent=2))
 
 
 def export_samples(repo, ref, path):
@@ -184,9 +226,11 @@ def export(args):
     for name in ("factumcore", "openflow"):
         item = data["sources"][name]
         repo = getattr(args, name)
-        for phase in ("previous", "candidate"):
+        phases = {k: item[k] for k in ("previous", "candidate")}
+        if data.get("legacy"):
+            phases["legacy"] = data["legacy"][name]
+        for phase, ref in phases.items():
             path = args.out / f"{name}-{phase}.zip"
-            ref = item[phase]
             if not SHA.fullmatch(ref):
                 raise ValueError("Invalid revision")
             # Export only release inputs. No .git, local business documents or caches.
@@ -194,6 +238,9 @@ def export(args):
                      ":(exclude)himate/himate-tools/knowledge-cli/distribution/models"] if name == "factumcore" else [
                 "src", "public", "config", "extensions", "resources", "scripts", "package.json",
                 "package-lock.json", "start.js", "vendor", "message-ui", "workflow-modeler"]
+            if name == "factumcore" and phase == "legacy":
+                paths = ["himate/himate-skills", "himate/himate-tools",
+                         ":(exclude)himate/himate-tools/distribution/models"]
             git(repo, "-c", "core.autocrlf=false", "archive", "--format=zip", "--output=" + str(path.absolute()), ref, "--", *paths)
     # Keep the driver separate: the two release trees need not include this test suite.
     control = args.out / "control.zip"
@@ -227,7 +274,8 @@ def document(folder, filename):
         raise ValueError("Use relative evidence inside this cell")
     path = (folder / filename).resolve(strict=True)
     if (not path.is_relative_to(folder.resolve()) or not path.is_file() or path.stat().st_size == 0
-            or path.name in {"checks.json", "candidate.json", "previous.json", "sessions.json"}):
+            or path.name in {"checks.json", "candidate.json", "previous.json", "sessions.json",
+                             "recover-saved.json", "recover-fresh.json"}):
         raise ValueError(f"Missing, empty or external evidence: {filename}")
     return path
 
@@ -282,6 +330,38 @@ def audit_datasets(folder, data, deployment, passed, unique):
     return {"sampleCards": samples["cards"], "sampleQueries": samples["queries"], "performanceMs": elapsed}
 
 
+def audit_recovery(data, deployment, upgrade, passed, unique, earliest):
+    expected = {"cli": recovery_cli(data, upgrade), "mcp": None}
+    after = earliest
+    for stage in recovery_stages(upgrade):
+        record = passed(stage + "/browser.json")
+        job = record.get("jobId" if stage == "recover-saved" else "setupId")
+        if (record["stage"] != stage or record["previous"] != expected or record["installs"] != 1
+                or not job or record.get("conversationId") or record["automaticRecovery"] is not True):
+            raise ValueError("Expected a single automatic recovery from missing MCP: " + stage)
+        saved = stage == "recover-saved"
+        counts = {"reloads": 0, "setup": 0, "checks": 0 if saved else 2, "candidate": int(not saved), "saved": int(saved)}
+        if not any(s["event"] == "recovery-requests" and counts.items() <= s.items() for s in record["steps"]):
+            raise ValueError("Missing evidence of automatic recovery without manual refresh")
+        unique(("recovery", job))
+        root = None
+        for step in ([record, passed(stage + "/restart/browser.json")] if upgrade else [record]):
+            actual = step["remoteRoot"] if deployment == "windows-ssh" else step["root"]
+            started = fresh(data, step["startedAt"])
+            finished = fresh(data, step["finishedAt"])
+            if (step["deployment"] != deployment or step["versions"] != data["candidate"]
+                    or step["mode"] != ("ssh_mcp" if deployment == "windows-ssh" else "local")
+                    or not actual.startswith("/") or started < after or finished < started
+                    or step["hubBinding"] != data["hubBinding"]["candidate"]):
+                raise ValueError("Wrong recovery endpoint, version or sequence: " + stage)
+            if root is None:
+                root = actual
+                unique(("library", deployment, root))
+            elif step["stage"] != "verify" or step["installs"] or root != actual or step["root"] != record["root"]:
+                raise ValueError("Binding or installation changed on restart: " + stage)
+            after = finished
+
+
 def audit_cell(folder, data, used, digests, totals):
     cases = {k: v for k, v in data["cases"].items() if applies(folder.name, v)}
     checks = read(folder / "checks.json")
@@ -300,7 +380,11 @@ def audit_cell(folder, data, used, digests, totals):
                 raise ValueError("PASS requires the observed result and evidence")
             for name in row["evidence"]:
                 document(folder, name)
-        except (OSError, ValueError, TypeError) as e:
+            if "proofs" in cases[key]:
+                proofs = [document(folder, row["proofs"][name]) for name in cases[key]["proofs"]]
+                if len(set(proofs)) != len(proofs):
+                    raise ValueError("Provide separate observations for each recovery step")
+        except (OSError, ValueError, TypeError, KeyError) as e:
             errors.append(f"{key} {e}")
     if errors:
         return errors
@@ -326,6 +410,12 @@ def audit_cell(folder, data, used, digests, totals):
     required = [data["previous"], data["candidate"]] if upgrade else [data["candidate"]]
     if registry["status"] != "stopped" or len(registry["rounds"]) != len(required):
         raise ValueError("Missing or incomplete Verdaccio rounds")
+    if upgrade and data.get("legacy"):
+        old = registry["legacyCli"]
+        if (data["legacy"] != LEGACY or old["name"] != "@himate/knowledge-cli" or old["version"] != LEGACY["cli"]
+                or not re.fullmatch(r"[a-f0-9]{64}", old["sha256"])
+                or digests.setdefault((old["name"], old["version"]), old["sha256"]) != old["sha256"]):
+            raise ValueError("Wrong legacy CLI package")
     for packages, pair in zip(registry["rounds"], required):
         if len(packages) != 2 or {p["name"]: p["version"] for p in packages} != {
                 "@himate/knowledge-" + k: v for k, v in pair.items()} or not all(
@@ -358,6 +448,7 @@ def audit_cell(folder, data, used, digests, totals):
             unique(("install", browser["conversationId"]))
         if actual != original:
             raise ValueError("Changed execution root across stages")
+    audit_recovery(data, deployment, upgrade, passed, unique, previous_time)
     commands = passed("commands.json")
     fresh(data, commands["startedAt"])
     unique(("commands", deployment, commands["fixture"]))
@@ -405,14 +496,52 @@ def audit_cell(folder, data, used, digests, totals):
     for row in proof["sessions"]:
         unique(("session", row["id"]))
     datasets = audit_datasets(folder, data, deployment, passed, unique)
-    totals[folder.name] = {**datasets, "cases": len(checks), "skills": len(proof["skills"]), "sessions": len(proof["sessions"]),
+    totals[folder.name] = {**datasets, "recovery": list(recovery_stages(upgrade)), "cases": len(checks),
+                           "skills": len(proof["skills"]), "sessions": len(proof["sessions"]),
                            "cli": len(commands["cli"]), "mcp": len(commands["mcp"]),
                            "calls": len(commands["steps"]), "expectedBlocks": len(negatives)}
     return []
 
 
-def report(root):
+def audit_storage(root, data, digest, preflight):
+    sides = {"windows": "windows-ssh", "ssh": "windows-ssh", "linux": "linux"}
+    receipts, initial = {}, {}
+    for path in (root / "storage").iterdir():
+        start = read(document(root, f"storage/{path.name}/before.json"))
+        side = start["side"]
+        if (start["runId"] != path.name or start["sourcesDigest"] != digest or side not in sides
+                or type(start["freeBefore"]) is not int or start["freeBefore"] < 0):
+            raise ValueError("Wrong storage run " + path.name)
+        begun = fresh(data, start["startedAt"])
+        if any(begun > fresh(data, read(root / cell / "registry.json")["startedAt"])
+               for cell in CELLS if cell.startswith(sides[side] + "-")):
+            raise ValueError("Record storage before starting test servers")
+        receipts[path.name] = initial[path.name] = start
+        if preflight:
+            continue
+        result = read(document(root, f"storage/{path.name}/storage.json"))
+        if (not start.items() <= result.items() or result["status"] != "RECLAIMED"
+                or fresh(data, result["finishedAt"]) < begun
+                or any(type(result[k]) is not int or result[k] < 0
+                       for k in ("freeAfter", "freeAtCleanup", "logicalBytes"))):
+            raise ValueError("Invalid cleanup receipt " + path.name)
+        receipts[path.name] = result
+    if {item["side"] for item in receipts.values()} != set(sides):
+        raise ValueError("Windows, Linux and SSH storage evidence required")
+    if not preflight:
+        latest = max(root.glob("preflight-*.json"), default=None)
+        if not latest:
+            raise ValueError("Missing preflight before cleanup")
+        gate = read(document(root, latest.name))
+        if (gate["status"] != "READY_FOR_CLEANUP" or gate["sourcesDigest"] != digest
+                or gate["storage"] != initial or gate["issues"]):
+            raise ValueError("Storage run list changed or preflight failed")
+    return receipts
+
+
+def report(root, preflight=False):
     data = read(root / "sources.json")
+    digest = hashlib.sha256((root / "sources.json").read_bytes()).hexdigest()
     problems = {}
     if data["cases"] != read(HERE / "cases.json") or data["controls"] != controls():
         problems["cases"] = ["Controller or case definitions changed. Prepare a new run."]
@@ -434,11 +563,19 @@ def report(root):
             raise ValueError("Missing or changed workflow branch")
     except (ValueError, TypeError, OSError, KeyError, AttributeError) as e:
         problems["routing"] = [str(e)]
-    result = {"status": "INCOMPLETE" if problems else "PASS", "cells": list(CELLS),
+    storage = {}
+    try:
+        storage = audit_storage(root, data, digest, preflight)
+    except (ValueError, TypeError, OSError, KeyError, AttributeError) as e:
+        problems["storage"] = [str(e)]
+    success = "READY_FOR_CLEANUP" if preflight else "PASS"
+    result = {"status": "INCOMPLETE" if problems else success, "cells": list(CELLS),
+              "sourcesDigest": digest, "storage": storage, "legacy": data.get("legacy"),
               "sources": data["sources"], "previous": data["previous"], "candidate": data["candidate"],
               "verified": totals, "workflowExits": len(expected) if "routing" not in problems else 0,
               "issues": problems}
-    filename = root / ("summary-" + datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ") + ".json")
+    prefix = "preflight-" if preflight else "summary-"
+    filename = root / (prefix + datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ") + ".json")
     save(filename, result)
     print(result["status"], filename)
     for cell, issues in problems.items():
@@ -451,6 +588,7 @@ def main():
     subs = cli.add_subparsers(dest="action", required=True)
     prepare_cmd = subs.add_parser("prepare")
     prepare_cmd.add_argument("--previous", type=Path, required=True)
+    prepare_cmd.add_argument("--legacy-022", action="store_true", help="Force bundled-MCP migration coverage")
     extract = subs.add_parser("export")
     for cmd in (prepare_cmd, extract):
         cmd.add_argument("--out", type=Path, required=True)
@@ -458,7 +596,9 @@ def main():
         cmd.add_argument("--factumcore", type=Path, default=PROJECT)
     for name in ("openflow", "factumcore"):
         prepare_cmd.add_argument("--" + name + "-pr", action="append", type=int, default=[])
-    for cmd in (extract, subs.add_parser("report")):
+    summary = subs.add_parser("report")
+    summary.add_argument("--preflight", action="store_true", help="Check evidence before reclaiming test volumes")
+    for cmd in (extract, summary):
         cmd.add_argument("--run", type=Path, required=True)
     args = cli.parse_args()
     if args.action == "prepare":
@@ -466,7 +606,7 @@ def main():
     elif args.action == "export":
         export(args)
     else:
-        return report(args.run)
+        return report(args.run, args.preflight)
 
 
 if __name__ == "__main__":

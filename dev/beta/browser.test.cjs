@@ -5,7 +5,17 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { configuration, checkDestination, checkOffer, checkHubRead, setupProof, main } = require('./browser.cjs');
+const { configuration, checkDestination, checkOffer, checkRecoveryPlan, checkRecoveryRequests,
+  checkHubRead, checkUsageMetric, setupProof, main } = require('./browser.cjs');
+
+test('new libraries have no usage history, but loading or error is not an empty result', () => {
+  checkUsageMetric('not_recorded', '—');
+  checkUsageMetric('ready', '1,200');
+  checkUsageMetric('partial', '0');
+  for (const state of ['loading', 'error', 'ready', 'partial']) {
+    assert.throws(() => checkUsageMetric(state, '—'));
+  }
+});
 
 const linux = { baseUrl: 'http://127.0.0.1:59165/', deployment: 'linux', root: '/sandbox/a/library',
   otherRoot: '/sandbox/b/library', cliVersion: '0.26.32', mcpVersion: '0.4.9', playwright: __dirname };
@@ -44,6 +54,48 @@ test('same library name on a different execution endpoint does not qualify as a 
   assert.throws(() => checkDestination(a, unc, { ...remote, knowledgeRoot: '/real/a/library' }));
   assert.throws(() => checkDestination(a, '\\\\test-host\\test-share\\ab\\library', remote));
   assert.throws(() => checkDestination({ ...a, canonical: '\\\\other\\share\\a\\library' }, unc, remote));
+});
+
+test('both recovery paths start with an exact CLI version and no managed MCP, even when CLI is current', () => {
+  for (const stage of ['recover-saved', 'recover-fresh']) {
+    assert.throws(() => configuration(stage, ssh), /installed CLI/u);
+    for (const previousCliVersion of ['0.26.22', expected[0]]) {
+      for (const source of [ssh, linux]) {
+        const config = configuration(stage, { ...source, previousCliVersion, previousMcpVersion: installed[1] });
+        assert.deepEqual(config.recovery, [previousCliVersion, null]);
+        assert.equal(config.previous, false);
+        const { checkId, ...offerFields } = offer;
+        const update = { ...offerFields, currentVersion: previousCliVersion, currentMcpVersion: null,
+          executionLabel: source === ssh ? offer.executionLabel : '本机 · 当前账户' };
+        if (stage === 'recover-saved') {
+          assert.ok(checkOffer({ ...update, checkId }, config.recovery, expected, config.a.mode));
+          assert.throws(() => checkOffer(update, config.recovery, expected, config.a.mode));
+          continue;
+        }
+        const check = { status: 'needs_setup', execution: source === ssh ? 'ssh' : 'local',
+          knowledgeRoot: source.root, remoteRoot: source.remoteRoot, update, checkId };
+        checkRecoveryPlan(check, config);
+        for (const patch of [{ checkId: undefined }, { status: 'ready' }, { execution: 'unknown' },
+          { knowledgeRoot: source.otherRoot }, { remoteRoot: linux.otherRoot }, { update: undefined },
+          { update: { ...update, currentMcpVersion: installed[1] } }, { update: { ...update, blockedReason: 'busy' } },
+          { update: { ...update, targetMcpVersion: '1.2.3' } }]) {
+          assert.throws(() => checkRecoveryPlan({ ...check, ...patch }, config));
+        }
+      }
+    }
+  }
+});
+
+test('recovery rejects page reloads, setup sessions, skipped automatic rechecks and duplicate updates', () => {
+  const saved = { saved: 1, candidate: 0, checks: 0, reloads: 0, setup: 0 };
+  const fresh = { ...saved, saved: 0, candidate: 1, checks: 2 };
+  for (const [stage, expected] of [['recover-saved', saved], ['recover-fresh', fresh]]) {
+    checkRecoveryRequests(stage, expected);
+    for (const [key, count] of Object.entries(expected)) {
+      assert.throws(() => checkRecoveryRequests(stage, { ...expected, [key]: count + 1 }));
+      if (count > 0) assert.throws(() => checkRecoveryRequests(stage, { ...expected, [key]: count - 1 }));
+    }
+  }
 });
 
 test('Hub without rebinding needs a live read of the selected Linux root even before its first probe', async () => {

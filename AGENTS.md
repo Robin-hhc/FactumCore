@@ -35,7 +35,9 @@ WiFi 知识根位于 `himate/himate-knowledge-wifi-mp/`。
 
 ## 开发与验收流程
 
-### 在 main 开发和自测
+### 基于 main 开发和自测
+
+仓库协作者从最新 `main` 创建功能分支，按[贡献指南](CONTRIBUTING.md)提交 PR，获得至少一人批准后合入。仓库管理员保留直接推送权限。下文同步 `test` 的步骤由维护者在改动进入远端 `main` 后执行。
 
 按上述场景完成自测。统一入口将报告放入测试根的 `reports/<run-id>`，临时状态放入 `runs/<run-id>/work`；需要直接调用底层 runner 时，显式分开 `--output-dir` 和 `--temp-dir`。[验收命令](himate/himate-tools/knowledge-cli/evals/README.md#执行)
 

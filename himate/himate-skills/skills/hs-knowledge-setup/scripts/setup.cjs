@@ -188,17 +188,23 @@ function parseArgs(args) {
   const inputIndex = args.indexOf("--input");
   const input = inputIndex > 0 ? args[inputIndex + 1] : null;
   const withMcp = args.indexOf("--with-mcp") > 0;
+  const pairIndex = args.indexOf("--target-pair");
+  const pairValue = pairIndex > 0 ? args[pairIndex + 1] : null;
+  const versions = pairValue?.split(",");
   const target = rootIndex > 0 ? ["--knowledge-root", root] : ["--environment-only"];
   const expected = [action, ...target, ...(capabilityIndex > 0 ? ["--capability", capability] : []),
-    ...(inputIndex > 0 ? ["--input", input] : []), ...(withMcp ? ["--with-mcp"] : []), "--json"];
+    ...(inputIndex > 0 ? ["--input", input] : []), ...(withMcp ? ["--with-mcp"] : []),
+    ...(pairIndex > 0 ? ["--target-pair", pairValue] : []), "--json"];
   if (!["check", "install"].includes(action) || args.length !== expected.length
       || expected.some((value) => !value || args.filter((arg) => arg === value).length !== 1)
+      || (pairIndex > 0 && (!withMcp || versions?.length !== 2 || !versions.every(stableVersion)))
       || (capabilityIndex > 0 && !CAPABILITIES.has(capability))
       || (inputIndex > 0 && (!root || !path.isAbsolute(input || "") || /[\r\n\0]/.test(input)))
       || (rootIndex > 0 && (!path.isAbsolute(root) || /[\r\n\0]/.test(root)))) {
-    fail("INVALID_ARGUMENT", "用法：setup.cjs check|install (--knowledge-root <绝对路径> [--input <私有配置绝对路径>] | --environment-only) [--with-mcp] [--capability documents|ocr|libreoffice] --json");
+    fail("INVALID_ARGUMENT", "用法：setup.cjs check|install (--knowledge-root <绝对路径> [--input <私有配置绝对路径>] | --environment-only) [--with-mcp [--target-pair CLI版本,MCP版本]] [--capability documents|ocr|libreoffice] --json");
   }
-  return { action, root, capability, input, withMcp };
+  return { action, root, capability, input, withMcp,
+    targetPair: versions && { cli: versions[0], mcp: versions[1] } };
 }
 
 function samePath(a, b) {
@@ -578,7 +584,7 @@ function activeMcp(home, execute, registry) {
   }
   return candidate;
 }
-function publishedPair(npm, execute, knowledge, registry) {
+function publishedPair(npm, execute, knowledge, registry, targetPair) {
   verifyNpmRegistry(npm, execute, registry);
   const view = args => {
     const result = execute(npm, ["view", ...args, "--json", "--registry", registry]);
@@ -588,18 +594,23 @@ function publishedPair(npm, execute, knowledge, registry) {
   };
   const value = view([MCP, "versions"]);
   const versions = [...new Set((Array.isArray(value) ? value : [value]).filter(stableVersion))].sort((a, b) => compareVersions(b, a));
-  for (const version of versions.slice(0, 50)) {
+  for (const version of targetPair ? versions.filter(v => v === targetPair.mcp) : versions.slice(0, 50)) {
     const pkg = view([MCP + "@" + version]);
     let metadata;
     try { metadata = checkedCompatibility(pkg); } catch (error) { if (error.code === "KNOWLEDGE_MCP_PAIR_UNAVAILABLE") continue; throw error; }
     if (pkg.version !== version || !integrityValue(pkg.dist?.integrity)
         || knowledge && compareVersions(metadata.cli.version, knowledge.version) < 0
           && !installationPolicy.supportsCli(pkg, knowledge.version)) continue;
+    // A failed update can retain a newer supported CLI, but cannot request an arbitrary CLI build.
+    if (targetPair && targetPair.cli !== metadata.cli.version
+        && !(knowledge?.version === targetPair.cli && compareVersions(targetPair.cli, metadata.cli.version) > 0)) continue;
     const cli = view([CLI + "@" + metadata.cli.version]);
     if (cli?.name !== CLI || cli.version !== metadata.cli.version || !integrityValue(cli.dist?.integrity)) continue;
     return { version, metadata, packageJson: pkg, integrity: pkg.dist.integrity };
   }
-  fail("KNOWLEDGE_MCP_PAIR_UNAVAILABLE", "软件源暂未提供适用于当前 CLI 的完整配套版本，不自动降级现有工具。");
+  fail("KNOWLEDGE_MCP_PAIR_UNAVAILABLE", targetPair
+    ? "软件源未提供本次更新指定的配套版本，请重新检查更新。"
+    : "软件源暂未提供适用于当前 CLI 的完整配套版本，不自动降级现有工具。");
 }
 function prepareMcp(home, pair, npm, execute, registry) {
   const paths = mcpPaths(home, pair.version);
@@ -645,7 +656,7 @@ function runSetup(args, { home = os.homedir(), toolRoot = path.join(home, ".hima
   const receipt = { status: "blocked", knowledge_root: null, knowledge: null, models: { status: "not_requested" },
     usage_reporting: { status: "not_checked" }, hostname: os.hostname(), platform: process.platform, planned: [], performed: [], diagnostics: [] };
   try {
-    const { action, root, capability, input, withMcp } = parseArgs(args);
+    const { action, root, capability, input, withMcp, targetPair } = parseArgs(args);
     let pair, preparedMcp, preparedReporting;
     const flags = capability ? ["--capability", capability === "ocr" ? "documents" : capability] : [];
     const actualRoot = root ? confirmRoot(root, toolRoot) : null;
@@ -684,20 +695,26 @@ function runSetup(args, { home = os.homedir(), toolRoot = path.join(home, ".hima
         probePython(find, execute, true);
       }
       const selected = withMcp && installationPolicy.select({ managed: mcp, cliVersion: knowledge?.version });
-      if (withMcp && (!selected.compatible || preparedMcp || receipt.planned.includes("install_cli"))) {
+      const needsTarget = targetPair && (knowledge?.version !== targetPair.cli || mcp?.version !== targetPair.mcp);
+      if (needsTarget && ((knowledge && compareVersions(knowledge.version, targetPair.cli) > 0)
+          || (mcp && compareVersions(mcp.version, targetPair.mcp) > 0))) {
+        fail("KNOWLEDGE_MCP_PAIR_UNAVAILABLE", "更新目标低于已安装版本，请重新检查更新，不自动降级。");
+      }
+      if (withMcp && (needsTarget || !selected.compatible || preparedMcp || receipt.planned.includes("install_cli"))) {
         const npm = npmCommand(find);
         if (!npm) fail("NPM_UNAVAILABLE", "执行端缺少可用的 npm。请先确认 Node.js 和 npm 安装。");
-        pair ||= mcp && installationPolicy.pairedRelease(mcp.packageJson)
+        pair ||= !targetPair && mcp && installationPolicy.pairedRelease(mcp.packageJson)
             && (!knowledge || installationPolicy.supportsCli(mcp.packageJson, knowledge.version))
-          ? mcp : publishedPair(npm, execute, knowledge, registry);
-        if (!knowledge || !installationPolicy.supportsCli(pair.packageJson, knowledge.version)) {
+          ? mcp : publishedPair(npm, execute, knowledge, registry, targetPair);
+        const cliVersion = targetPair?.cli || (knowledge && installationPolicy.supportsCli(pair.packageJson, knowledge.version)
+          ? knowledge.version : pair.metadata.cli.version);
+        if (knowledge?.version !== cliVersion) {
           if (!receipt.planned.includes("install_cli")) receipt.planned.push("install_cli");
         }
         if (!preparedMcp) receipt.planned.push("install_mcp");
         else receipt.planned.push("activate_mcp");
         receipt.mcp = { ...receipt.mcp, status: preparedMcp ? "prepared" : "needs_setup", targetVersion: pair.version,
-          cliVersion: knowledge && installationPolicy.supportsCli(pair.packageJson, knowledge.version)
-            ? knowledge.version : pair.metadata.cli.version, recommendedCliVersion: pair.metadata.cli.version };
+          cliVersion, recommendedCliVersion: pair.metadata.cli.version };
         receipt.diagnostics.push({ code: "KNOWLEDGE_MCP_SETUP_REQUIRED", message: "执行端需要安装或启用配套 Knowledge MCP。" });
       }
       const needsNpm = receipt.planned.some((step) => ["install_models", "install_cli", "install_mcp"].includes(step));

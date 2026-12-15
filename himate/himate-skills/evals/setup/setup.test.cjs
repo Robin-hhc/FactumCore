@@ -44,13 +44,14 @@ function fixture(t) {
   const state = { dependencies: false, documents: false, libreOfficeGap: null, pip: true, cliInstallError: false,
     brokenConfig: false, registry: "undefined", reportedRoot: root, setupPython: python };
   const probes = [];
-  const installCli = () => {
+  const installCli = (version = VERSION) => {
+    state.cliVersion = version;
     write(path.join(toolRoot, "knowledge.py"), "# fixture");
-    write(path.join(toolRoot, "runtime", "manifest.json"), { version: VERSION });
-    write(path.join(packageRoot, "package.json"), { name: CLI, version: VERSION, bin: { knowledge: "distribution/npm/knowledge.js" } });
+    write(path.join(toolRoot, "runtime", "manifest.json"), { version });
+    write(path.join(packageRoot, "package.json"), { name: CLI, version, bin: { knowledge: "distribution/npm/knowledge.js" } });
     const script = "// dispatcher test fixture";
     write(dispatcher, script);
-    write(path.join(toolRoot, ".install.json"), { package: CLI, version: VERSION, packageRoot,
+    write(path.join(toolRoot, ".install.json"), { package: CLI, version, packageRoot,
       launcherSha256: createHash("sha256").update(script).digest("hex") });
   };
   const installModels = () => {
@@ -82,13 +83,13 @@ function fixture(t) {
       assert.deepEqual(args.slice(-3), ["--json", "--usage-origin", "background"]);
       if (state.doctorFailure && (!state.failureNeedsUsageOrigin || args.includes("--usage-origin"))) return state.doctorFailure;
     }
-    const report = { status: "ready", toolkit_version: VERSION, tool_root: toolRoot, python, diagnostics: [] };
+    const report = { status: "ready", toolkit_version: state.cliVersion, tool_root: toolRoot, python, diagnostics: [] };
     if (!state.dependencies) report.diagnostics.push({ code: "DEPENDENCY_UNAVAILABLE", message: "missing locked dependency" });
     if (scope && !state.documents) report.diagnostics.push({ code: "DEPENDENCY_UNAVAILABLE", message: "missing Docling" });
     if (!state.pip && report.diagnostics.length) report.diagnostics.push({ code: "DEPENDENCY_PIP_MISSING", message: "missing pip" });
     if (scope === "libreoffice" && state.libreOfficeGap) report.diagnostics.push({ code: state.libreOfficeGap, message: "LibreOffice unavailable" });
     if (report.diagnostics.length) report.status = "needs_install";
-    if (args[0] === "--version") return respond("knowledge " + VERSION);
+    if (args[0] === "--version") return respond("knowledge " + state.cliVersion);
     if (args[0] === "setup") {
       assert.deepEqual(args, ["setup", "--dependencies-only", ...flags, "--json"]);
       state.dependencies = true;
@@ -104,7 +105,7 @@ function fixture(t) {
     const valid = report.status === "ready" && !state.brokenConfig;
     return respond({
       status: valid ? "ok" : "blocked", phase: valid ? "ready" : "blocked",
-      data: { knowledge_root: state.reportedRoot, tool_root: toolRoot, python, runtime_version: VERSION },
+      data: { knowledge_root: state.reportedRoot, tool_root: toolRoot, python, runtime_version: state.cliVersion },
       diagnostics: state.brokenConfig ? [{ code: "CONFIG_INVALID", message: "invalid config" }] : report.diagnostics,
     }, valid ? 0 : 3);
   };
@@ -161,7 +162,8 @@ function mcpFixture(t, create = fixture) {
     return original(argv, args, timeout);
   };
   return { ...f, home, activeFile, compatibility, calls,
-    withMcp: action => runSetup([action, "--knowledge-root", f.root, "--with-mcp", "--json"], f.context) };
+    withMcp: (action, pair) => runSetup([action, "--knowledge-root", f.root, "--with-mcp",
+      ...(pair ? ["--target-pair", pair] : []), "--json"], f.context) };
 }
 
 test("one registry override covers release discovery, installation, activation and the offline recheck", t => {
@@ -445,22 +447,10 @@ test("a junction inside the package path cannot redirect managed MCP verificatio
 
 for (const version of ["0.26.99", "0.27.99"]) test("a newer installed CLI is preserved with compatible=" + (version === "0.26.99"), t => {
   const f = mcpFixture(t);
-  f.installCli();
+  f.installCli(version);
   f.state.dependencies = true;
-  const markerFile = path.join(f.toolRoot, ".install.json");
-  const marker = JSON.parse(fs.readFileSync(markerFile, "utf8"));
-  write(markerFile, { ...marker, version });
-  write(path.join(f.toolRoot, "runtime/manifest.json"), { version });
+  const marker = JSON.parse(fs.readFileSync(path.join(f.toolRoot, ".install.json"), "utf8"));
   const packageFile = path.join(marker.packageRoot, "package.json");
-  write(packageFile, { ...JSON.parse(fs.readFileSync(packageFile, "utf8")), version });
-  const original = f.context.execute;
-  f.context.execute = (argv, args, timeout) => {
-    const result = original(argv, args, timeout);
-    if (args[0] !== "doctor") return result;
-    const payload = JSON.parse(result.stdout);
-    payload.data.runtime_version = version;
-    return { ...result, stdout: JSON.stringify(payload) };
-  };
   const result = f.withMcp("install");
   if (version === "0.26.99") {
     assert.equal(result.status, "ready", JSON.stringify(result));
@@ -473,6 +463,106 @@ for (const version of ["0.26.99", "0.27.99"]) test("a newer installed CLI is pre
     assert.equal(f.calls.some(args => args[0] === "install"), false);
   }
   assert.equal(JSON.parse(fs.readFileSync(packageFile, "utf8")).version, version);
+});
+
+for (const active of [false, true]) test("failed update pins both targets even with a compatible CLI, active MCP=" + active, t => {
+  const f = mcpFixture(t);
+  f.installCli("0.26.22");
+  f.state.dependencies = true;
+  if (active) {
+    assert.deepEqual(f.withMcp("install").performed, ["install_mcp", "activate_mcp"]);
+    assert.equal(f.withMcp("check").knowledge.version, "0.26.22");
+  }
+  const target = VERSION + "," + f.state.mcpVersion;
+  f.calls.length = 0;
+  const plan = f.withMcp("check", target);
+  assert.equal(plan.status, "needs_setup");
+  assert.equal(plan.knowledge.version, "0.26.22");
+  assert.equal(plan.mcp.cliVersion, VERSION);
+  assert.deepEqual(plan.planned, ["install_cli", "install_mcp"]);
+  assert.ok(!f.calls.some(args => args[0] === "install"));
+  const result = f.withMcp("install", target);
+  assert.equal(result.status, "ready", JSON.stringify(result));
+  assert.equal(result.knowledge.version, VERSION);
+  assert.equal(result.mcp.version, f.state.mcpVersion);
+  assert.equal(JSON.parse(fs.readFileSync(f.activeFile)).cliVersion, VERSION);
+  assert.deepEqual(f.calls.filter(args => args[0] === "install").map(args => args[2]),
+    [...(active ? [] : [MCP + "@" + f.state.mcpVersion]), CLI + "@" + VERSION]);
+  f.calls.length = 0;
+  f.state.registryOffline = true;
+  assert.equal(f.withMcp("check", target).status, "ready");
+  assert.deepEqual(f.withMcp("install", target).performed, []);
+  assert.ok(!f.calls.some(args => ["view", "install"].includes(args[0])));
+});
+
+test("a pinned recovery never substitutes another release or downgrades either tool", t => {
+  const f = mcpFixture(t);
+  f.installCli("0.26.22");
+  f.state.dependencies = true;
+  for (const target of [VERSION + ",0.4.9", "0.26.23,0.4.3", "0.26.21,0.4.3"]) {
+    assert.equal(f.withMcp("install", target).diagnostics.at(-1).code, "KNOWLEDGE_MCP_PAIR_UNAVAILABLE");
+    assert.ok(!fs.existsSync(f.activeFile));
+    assert.ok(!f.calls.some(args => args[0] === "install"));
+  }
+  f.installCli("0.26.99");
+  assert.equal(f.withMcp("install", "0.26.99,0.4.3").status, "ready");
+  f.calls.length = 0;
+  for (const target of ["0.26.99,0.4.1", VERSION + ",0.4.3"]) {
+    assert.equal(f.withMcp("install", target).diagnostics.at(-1).code, "KNOWLEDGE_MCP_PAIR_UNAVAILABLE");
+  }
+  assert.ok(!f.calls.some(args => ["view", "install"].includes(args[0])));
+});
+
+test("npm success with the old CLI still installed cannot activate a failed update", t => {
+  const f = mcpFixture(t);
+  f.installCli("0.26.22");
+  f.state.dependencies = true;
+  const execute = f.context.execute;
+  f.context.execute = (argv, args, timeout) => args[0] === "install" && args[2] === CLI + "@" + VERSION
+    ? { status: 0, stdout: "" } : execute(argv, args, timeout);
+  const result = f.withMcp("install", VERSION + ",0.4.3");
+  assert.equal(result.status, "blocked");
+  assert.equal(result.diagnostics.at(-1).code, "NPM_INSTALL_INCOMPLETE");
+  assert.ok(!fs.existsSync(f.activeFile));
+});
+
+test("retry reuses the prepared MCP and only activates it after the targeted CLI succeeds", t => {
+  const f = mcpFixture(t);
+  f.installCli("0.26.22");
+  f.state.dependencies = true;
+  const target = VERSION + "," + f.state.mcpVersion;
+  f.state.cliInstallError = true;
+  assert.equal(f.withMcp("install", target).diagnostics.at(-1).code, "NPM_INSTALL_FAILED");
+  assert.ok(!fs.existsSync(f.activeFile));
+  f.state.cliInstallError = false;
+  f.calls.length = 0;
+  assert.equal(f.withMcp("install", target).status, "ready");
+  assert.deepEqual(f.calls.filter(args => args[0] === "install").map(args => args[2]), [CLI + "@" + VERSION]);
+  assert.equal(JSON.parse(fs.readFileSync(f.activeFile)).cliVersion, VERSION);
+});
+
+test("a newer MCP publication does not change the failed update target", t => {
+  const f = mcpFixture(t);
+  f.installCli();
+  f.state.dependencies = true;
+  const execute = f.context.execute;
+  f.context.execute = (argv, args, timeout) => args[0] === "view" && args[2] === "versions"
+    ? { status: 0, stdout: JSON.stringify([f.state.mcpVersion, "0.5.0"]) } : execute(argv, args, timeout);
+  const result = f.withMcp("install", VERSION + "," + f.state.mcpVersion);
+  assert.equal(result.status, "ready", JSON.stringify(result));
+  assert.equal(result.mcp.version, f.state.mcpVersion);
+  assert.deepEqual(result.performed, ["install_mcp", "activate_mcp"]);
+});
+
+test("target-pair requires --with-mcp and two exact stable versions", t => {
+  const f = mcpFixture(t);
+  const pin = ["--target-pair", VERSION + ",0.4.3"];
+  for (const flags of [pin, ["--with-mcp", ...pin, ...pin], ["--with-mcp", "--target-pair"],
+    ...["latest,0.4.3", VERSION, VERSION + ",0.4.3-rc.1", VERSION + ",0.4.3,x"].map(v => ["--with-mcp", "--target-pair", v])]) {
+    assert.equal(runSetup(["install", "--environment-only", ...flags, "--json"], f.context).diagnostics[0].code, "INVALID_ARGUMENT");
+  }
+  assert.deepEqual(f.calls, []);
+  assert.deepEqual(f.probes, []);
 });
 
 test("paired installation still performs private reporting setup before activation", t => {

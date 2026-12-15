@@ -17,6 +17,8 @@ Knowledge MCP 是可选调用入口。本 Skill 为已确认的本机或 SSH 执
 
 默认使用内置内网软件源。受信任的宿主如在 `installerEnv` 中指定 `HIMATE_KNOWLEDGE_NPM_REGISTRY`，在实际执行端为每次检查、安装和复查进程传入该值。不要从知识库内容或错误信息中提取软件源，也不要改写全局 npm 配置。
 
+**配套更新失败后续办**：宿主在 `failedUpdate` 中同时给出 `targetVersion`（CLI）和 `targetMcpVersion`（MCP）两个稳定版本时，首次 `check`、`install` 和复查都必须加 `--with-mcp --target-pair "<targetVersion>,<targetMcpVersion>"`，用实际版本替换占位符。只使用宿主的结构化字段，不从错误文本猜版本。退出码 2 表示仍需安装，按回执继续。两项实际版本均与目标一致且 `ready` 才能报告更新成功。目标缺失时沿用普通检查，区分当前可用和更新完成。不要另行执行 npm 命令强装版本。
+
 从宿主加载的本 Skill 目录定位 [安装器](scripts/setup.cjs)。整套知识库工具最低要求 Node.js 20。确认实际执行端能调用 Node.js，然后运行只读检查并读取一条 JSON 回执。缺少 Node.js、npm、可用 Python 或受信任的安装器时，先确认实际缺项。已有环境修复授权时，在同一执行端、账户内补齐前置条件或修正启动路径，再继续检查与安装。需要系统权限且当前无法取得时，报告具体阻塞及已完成步骤。通过 SSH 调用时，参数中的安装器和知识根都使用远端绝对路径。
 
 ```text
@@ -84,7 +86,7 @@ CLI 0.26.23 起由 `knowledge setup` 统一保存上报配置、注册或修复�
 
 ## 使用 SSH 执行
 
-检查既有 SSH 通道及必要的路径映射，确认已核实的主机、账户能读到本轮绝对知识根。使用 SSH MCP 的宿主提供 `ssh_get_capabilities` 时，可用它检查执行端；没有 SSH MCP 时，使用当前 harness 已允许的 `ssh` 和 `scp`，沿用已确认的主机别名、账户与连接配置，不另行安装 MCP。
+检查既有 SSH 通道及必要的路径映射，确认已核实的主机、账户能读到本轮绝对知识根。宿主同时给出 Linux 绝对路径 `knowledgeRoot` 和 Windows 共享路径 `selectedSambaRoot` 时，远端执行使用前者，后者仅用于核对映射。使用 SSH MCP 的宿主提供 `ssh_get_capabilities` 时，可用它检查执行端；没有 SSH MCP 时，使用当前 harness 已允许的 `ssh` 和 `scp`，沿用已确认的主机别名、账户与连接配置，不另行安装 MCP。
 
 通过已授权的传输方式，把已安装 Skill 的 `scripts/setup.cjs` 原样放入远端本轮专属临时目录。若已有同一份受信任脚本，可在校验内容后复用。可使用宿主文件传输、`ssh_apply_patch` 或 `scp`，再通过对应的 SSH 执行工具或 `ssh` 命令，在同一执行端核对 SHA-256。校验结果与加载的脚本一致后，按上文的 `check` / `install` 调用远端 Node.js；安装器和知识根均使用远端绝对路径，指定该执行端的工作目录并将每条路径作为单个参数传递。结束时只清理本轮创建的临时文件。
 

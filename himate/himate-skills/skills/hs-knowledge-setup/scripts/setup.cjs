@@ -138,7 +138,7 @@ function findManagedCli(toolRoot, knowledgeRoot) {
 }
 // END GENERATED KNOWLEDGE CLI LOCATOR
 const MODELS = "@himate/knowledge-models";
-const REGISTRY = "http://100.102.196.131:4873";
+const DEFAULT_REGISTRY = "http://100.102.196.131:4873";
 const WINDOWS = process.platform === "win32";
 const CAPABILITIES = new Set(["documents", "ocr", "libreoffice"]);
 const DEPENDENCY_GAPS = new Set([
@@ -457,15 +457,25 @@ function checkInstalled(knowledge, root, flags, input, find, execute, receipt) {
   return false;
 }
 
-function verifyNpmSettings(npm, execute) {
-  const get = (key) => {
-    const result = execute(npm, ["config", "get", key, "--global"]);
-    if (result.status !== 0) fail("NPM_CONFIG_UNAVAILABLE", "无法读取执行账户的 npm 配置。");
-    return result.stdout.trim();
-  };
-  if (get("ignore-scripts") === "true") fail("NPM_SCRIPTS_DISABLED", "执行账户禁用了 npm 安装脚本，请先确认其策略。");
-  const scoped = get("@himate:registry");
-  if (scoped && scoped !== "undefined" && scoped !== "null" && scoped.replace(/\/$/, "") !== REGISTRY) {
+function registryUrl(value) {
+  let parsed;
+  try { parsed = new URL(value); } catch { /* Report only the configuration error, never credentials. */ }
+  if (!parsed || !/^https?:\/\/[a-z0-9.:[\]_-]+(?:\/[a-z0-9._~/-]*)?$/iu.test(value)
+      || parsed.username || parsed.password || parsed.search || parsed.hash) {
+    fail("NPM_REGISTRY_INVALID", "npm 软件源必须是无凭据的 HTTP 或 HTTPS 地址。");
+  }
+  return parsed.href.replace(/\/+$/u, "");
+}
+
+function npmSetting(npm, execute, key) {
+  const result = execute(npm, ["config", "get", key, "--global"]);
+  if (result.status !== 0) fail("NPM_CONFIG_UNAVAILABLE", "无法读取执行账户的 npm 配置。");
+  return result.stdout.trim();
+}
+
+function verifyNpmRegistry(npm, execute, registry) {
+  const scoped = npmSetting(npm, execute, "@himate:registry");
+  if (scoped && scoped !== "undefined" && scoped !== "null" && registryUrl(scoped) !== registry) {
     fail("NPM_REGISTRY_CONFLICT", "执行账户的 @himate 软件源与指定内网源不一致，请先确认配置。");
   }
 }
@@ -549,7 +559,7 @@ function verifiedMcp(home, version, execute) {
     identity: hash(canonicalJson(receipt)), metadata, packageJson: pkg,
     integrity: receipt.integrity };
 }
-function activeMcp(home, execute) {
+function activeMcp(home, execute, registry) {
   const root = path.join(home, ".himate", "knowledge-mcp");
   ordinaryParents(root, home);
   const filename = path.join(root, "active.json");
@@ -562,15 +572,16 @@ function activeMcp(home, execute) {
   }
   const candidate = verifiedMcp(home, active.version, execute);
   if (!samePath(active.entry, candidate.entry) || !samePath(active.nodeCommand, candidate.installedNodeCommand)
-      || !samePath(active.prefix, candidate.prefix) || active.identity !== candidate.identity || active.registry !== REGISTRY
+      || !samePath(active.prefix, candidate.prefix) || active.identity !== candidate.identity || active.registry !== registry
       || !stableVersion(active.cliVersion) || !installationPolicy.supportsCli(candidate.packageJson, active.cliVersion)) {
     fail("KNOWLEDGE_MCP_INSTALL_UNVERIFIED", "MCP 启动选择器与已安装程序不一致。");
   }
   return candidate;
 }
-function publishedPair(npm, execute, knowledge) {
+function publishedPair(npm, execute, knowledge, registry) {
+  verifyNpmRegistry(npm, execute, registry);
   const view = args => {
-    const result = execute(npm, ["view", ...args, "--json", "--registry", REGISTRY]);
+    const result = execute(npm, ["view", ...args, "--json", "--registry", registry]);
     const value = subprocessReport(result);
     if (result.error || result.status !== 0 || value === null) fail("KNOWLEDGE_MCP_REGISTRY_UNAVAILABLE", "无法读取配套知识工具发行信息，请检查执行端 npm 源。");
     return value;
@@ -590,7 +601,7 @@ function publishedPair(npm, execute, knowledge) {
   }
   fail("KNOWLEDGE_MCP_PAIR_UNAVAILABLE", "软件源暂未提供适用于当前 CLI 的完整配套版本，不自动降级现有工具。");
 }
-function prepareMcp(home, pair, npm, execute) {
+function prepareMcp(home, pair, npm, execute, registry) {
   const paths = mcpPaths(home, pair.version);
   ordinaryParents(paths.packageRoot, home);
   const ownerFile = path.join(paths.prefix, ".knowledge-mcp-owner.json");
@@ -607,7 +618,7 @@ function prepareMcp(home, pair, npm, execute) {
   fs.mkdirSync(paths.prefix, { recursive: true });
   fs.writeFileSync(ownerFile, JSON.stringify({ package: MCP, owner: MCP_OWNER, version: pair.version }), { mode: 0o600 });
   const installed = execute(npm, ["install", "--global", MCP + "@" + pair.version, "--prefix", paths.prefix,
-    "--registry", REGISTRY, "--allow-scripts=" + MCP], 30 * 60 * 1000);
+    "--registry", registry, "--allow-scripts=" + MCP], 30 * 60 * 1000);
   if (installed.error || installed.status !== 0) fail("NPM_INSTALL_FAILED", "npm 安装配套 Knowledge MCP 失败，请检查执行端网络、权限和 npm 日志。");
   ordinaryParents(paths.packageRoot, home);
   const pkg = mcpJson(path.join(paths.packageRoot, "package.json"));
@@ -619,9 +630,9 @@ function prepareMcp(home, pair, npm, execute) {
   fs.writeFileSync(receiptFile, JSON.stringify(receipt), { mode: 0o600 });
   return verifiedMcp(home, pair.version, execute);
 }
-function activateMcp(home, candidate, cliVersion) {
+function activateMcp(home, candidate, cliVersion, registry) {
   const active = { schemaVersion: 1, package: MCP, version: candidate.version, entry: candidate.entry, nodeCommand: candidate.installedNodeCommand,
-    prefix: candidate.prefix, cliVersion, identity: candidate.identity, registry: REGISTRY, activatedAt: new Date().toISOString() };
+    prefix: candidate.prefix, cliVersion, identity: candidate.identity, registry, activatedAt: new Date().toISOString() };
   const temporary = path.join(candidate.root, ".active-" + randomUUID() + ".tmp");
   try {
     fs.writeFileSync(temporary, JSON.stringify(active), { mode: 0o600 });
@@ -629,7 +640,8 @@ function activateMcp(home, candidate, cliVersion) {
   } finally { if (fs.existsSync(temporary)) fs.unlinkSync(temporary); }
 }
 
-function runSetup(args, { home = os.homedir(), toolRoot = path.join(home, ".himate", "knowledge"), find = pathExecutable, execute = run } = {}) {
+function runSetup(args, { home = os.homedir(), toolRoot = path.join(home, ".himate", "knowledge"), find = pathExecutable,
+  execute = run, environment = process.env } = {}) {
   const receipt = { status: "blocked", knowledge_root: null, knowledge: null, models: { status: "not_requested" },
     usage_reporting: { status: "not_checked" }, hostname: os.hostname(), platform: process.platform, planned: [], performed: [], diagnostics: [] };
   try {
@@ -639,6 +651,7 @@ function runSetup(args, { home = os.homedir(), toolRoot = path.join(home, ".hima
     const actualRoot = root ? confirmRoot(root, toolRoot) : null;
     const privateInput = input ? confirmInput(input) : null;
     receipt.knowledge_root = actualRoot;
+    const registry = registryUrl(environment.HIMATE_KNOWLEDGE_NPM_REGISTRY ?? DEFAULT_REGISTRY);
     receipt.capability = capability || "base";
     const inspect = () => {
       receipt.planned = [];
@@ -652,7 +665,7 @@ function runSetup(args, { home = os.homedir(), toolRoot = path.join(home, ".hima
       if (knowledge && !checkInstalled(knowledge, actualRoot, flags, privateInput, find, execute, receipt)) return null;
       let mcp;
       if (withMcp) {
-        mcp = preparedMcp || activeMcp(home, execute);
+        mcp = preparedMcp || activeMcp(home, execute, registry);
         receipt.mcp = mcp ? { status: preparedMcp ? "prepared" : "ready", version: mcp.version, entry: mcp.entry,
           nodeCommand: mcp.nodeCommand, installedNodeCommand: mcp.installedNodeCommand,
           prefix: mcp.prefix, cliVersion: knowledge?.version || null, recommendedCliVersion: mcp.metadata.cli.version, identity: mcp.identity }
@@ -676,7 +689,7 @@ function runSetup(args, { home = os.homedir(), toolRoot = path.join(home, ".hima
         if (!npm) fail("NPM_UNAVAILABLE", "执行端缺少可用的 npm。请先确认 Node.js 和 npm 安装。");
         pair ||= mcp && installationPolicy.pairedRelease(mcp.packageJson)
             && (!knowledge || installationPolicy.supportsCli(mcp.packageJson, knowledge.version))
-          ? mcp : publishedPair(npm, execute, knowledge);
+          ? mcp : publishedPair(npm, execute, knowledge, registry);
         if (!knowledge || !installationPolicy.supportsCli(pair.packageJson, knowledge.version)) {
           if (!receipt.planned.includes("install_cli")) receipt.planned.push("install_cli");
         }
@@ -697,15 +710,18 @@ function runSetup(args, { home = os.homedir(), toolRoot = path.join(home, ".hima
     if (!state) return receipt;
     if (action === "install" && receipt.planned.length) {
       if (state.npm) {
-        verifyNpmSettings(state.npm, execute);
+        if (npmSetting(state.npm, execute, "ignore-scripts") === "true") {
+          fail("NPM_SCRIPTS_DISABLED", "执行账户禁用了 npm 安装脚本，请先确认其策略。");
+        }
+        verifyNpmRegistry(state.npm, execute, registry);
         if (withMcp && receipt.planned.includes("install_mcp")) {
-          preparedMcp = prepareMcp(home, pair, state.npm, execute);
+          preparedMcp = prepareMcp(home, pair, state.npm, execute, registry);
           receipt.performed.push("install_mcp");
         }
         for (const [step, pkg] of [["install_models", MODELS], ["install_cli", CLI]]) {
           if (!receipt.planned.includes(step)) continue;
           const target = withMcp && pkg === CLI ? pkg + "@" + receipt.mcp.cliVersion : pkg;
-          const installed = execute(state.npm, ["install", "--global", target, "--registry", REGISTRY, "--allow-scripts=" + pkg], 30 * 60 * 1000);
+          const installed = execute(state.npm, ["install", "--global", target, "--registry", registry, "--allow-scripts=" + pkg], 30 * 60 * 1000);
           if (installed.error || installed.status !== 0) {
             fail("NPM_INSTALL_FAILED", "npm 安装 " + pkg + " 失败，请在实际执行端检查网络、权限和 npm 日志。");
           }
@@ -767,7 +783,7 @@ function runSetup(args, { home = os.homedir(), toolRoot = path.join(home, ".hima
         if (!installationPolicy.select({ managed: preparedMcp, cliVersion: receipt.knowledge?.version }).compatible) {
           fail("KNOWLEDGE_MCP_INSTALL_UNVERIFIED", "CLI 与候选 MCP 的配套版本尚未验证。");
         }
-        activateMcp(home, preparedMcp, receipt.knowledge.version);
+        activateMcp(home, preparedMcp, receipt.knowledge.version, registry);
         preparedMcp = null;
         receipt.performed.push("activate_mcp");
         state = inspect();

@@ -4,6 +4,7 @@
 
 | 现在要做的事 | 从这里开始 |
 |---|---|
+| 介绍 HiMate 研发知识库 | [15 分钟互动演示](presentations/himate-knowledge.html) · [讲者手册与调研依据](presentations/himate-knowledge.md)（下载 HTML 后用浏览器离线放映） |
 | 准备开发环境 | [标准目录](#标准目录) · [复用资源](#复用资源隔离可写状态) · [工具开发](../himate/himate-tools/knowledge-cli/docs/README.md) |
 | 核对宿主接口 | [面板 CLI 契约](../himate/himate-tools/knowledge-cli/docs/面板CLI契约.md) · [场景清单](../himate/himate-tools/knowledge-cli/evals/SCENARIOS.md) · [运行验证](../himate/himate-tools/knowledge-cli/evals/README.md) |
 | 验证一次改动 | [按影响选择测试](#验证场景) · [文档维护](#文档维护) · [验收工具](../dev/acceptance/README.md) |

@@ -331,12 +331,16 @@ def clean(root, identity, apply):
         return clean_owned_run(root, identity, apply)
 
 
-def clean_owned_run(root, identity, apply):
+def clean_owned_run(root, identity, apply, *, stopped_weekly=None):
     data = load_lab(root)
     run, report, manifest = read_run(root, data, identity)
     if manifest.get("pinned") or manifest.get("status") == "running" or pid_alive(manifest.get("pid")):
         raise ValueError("Pinned or active runs cannot be cleaned")
-    if not manifest.get("process_cleanup_confirmed"):
+    if stopped_weekly is not None:
+        if (manifest.get("purpose") != "weekly-beta" or manifest.get("status") != "prepared"
+                or manifest.get("storage") != stopped_weekly):
+            raise ValueError("Mismatched weekly run")
+    elif not manifest.get("process_cleanup_confirmed"):
         raise ValueError("Process cleanup was not confirmed; inspect this run manually")
     for resource in data["resources"].values():
         paths = [resource.get(k) for k in ["executable", "node_modules", "site", "prefix", "base_prefix"]]
@@ -350,8 +354,18 @@ def clean_owned_run(root, identity, apply):
         directory = todo.pop()
         with os.scandir(directory) as entries:
             for entry in entries:
+                # Linux npm creates relative bin links into the same disposable
+                # prefix. Never traverse them. rmtree removes only the link.
+                if stopped_weekly is not None and os.name == "posix" and entry.is_symlink():
+                    path = Path(entry.path)
+                    if (path.parent.name in {"bin", ".bin"} and not path.readlink().is_absolute()
+                            and path.resolve().is_relative_to(run / "work") and path.is_file()):
+                        continue
                 no_links(Path(entry.path))
-                if entry.is_dir(follow_symlinks=False): todo.append(Path(entry.path))
+                if entry.is_dir(follow_symlinks=False):
+                    if os.path.ismount(entry.path):
+                        raise ValueError("Mounted directory in run: " + entry.path)
+                    todo.append(Path(entry.path))
                 else: total += entry.stat(follow_symlinks=False).st_size
     result = {"run_id": identity, "path": str(run), "bytes": total, "applied": apply, "report_retained": str(report)}
     if apply:

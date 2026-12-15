@@ -200,3 +200,4 @@ node control/dev/openflow_host.cjs launch.json
 2. 升级格第一次重启只把 site 切换到候选程序，使用标准启动器。保留 home、data、executionHome、npmBin、SSH 配置、原账户、源地址、历史会话和旧能力包。不要提前更换旧 Skill、手动更新工具或重建会话。
 3. 到同步新版能力包时再停机。逐一核对并备份本轮部署在 app/config 下的旧 hs-knowledge-* 目录到程序和扫描范围外，按第 4 节部署候选 Skill 和工作流。其他配置不变。再次更换状态文件并启动，核对能力包版本、历史对话和绑定。
 4. 保存脱敏证据和两库状态。停止宿主，在本格源目录写入 stop 文件，等待 registry.json 为 stopped。关闭本轮前台 SSH 转发，核对转发端口已释放。仅在当前 LocalPath 和 RemotePath 均与本轮记录匹配、无打开文件时，用 `Remove-SmbMapping -LocalPath $Drive` 回收本次映射。退出专用终端。保留失败现场，不改既有映射、公共机器或持久凭据。
+5. 按[周版空间登记与收尾](../../docs/acceptance/weekly-beta.md)回收本轮工作目录。先确认没有进程或后续组仍引用这些路径，验收报告、可复用材料和失败现场已单独保留。对第 2 节创建的依赖链接核对目标，只断开本轮创建的链接本身。Linux 的 `bin`、`.bin` 内指向本轮 work 内普通文件的相对软链接可随目录回收。发现其他链接、挂载点、共享资源、旧目录、保留标记或唯一资料时停止，记录具体路径和原因。不要递归清空测试根或扫描历史目录删除。

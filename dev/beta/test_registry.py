@@ -20,14 +20,14 @@ else:
     from . import registry
 
 
-def archive(root, name, version, **metadata):
+def archive(root, name, version, *, entries=None, **metadata):
     info = {"name": name, "version": version, **metadata}
     target = root / (name.split("/")[-1] + ".tgz")
-    content = json.dumps(info).encode()
     with tarfile.open(target, "w:gz") as tgz:
-        member = tarfile.TarInfo("package/package.json")
-        member.size = len(content)
-        tgz.addfile(member, io.BytesIO(content))
+        for filename, content in {"package.json": json.dumps(info).encode(), **(entries or {})}.items():
+            member = tarfile.TarInfo("package/" + filename)
+            member.size = len(content)
+            tgz.addfile(member, io.BytesIO(content))
     return target
 
 
@@ -110,14 +110,17 @@ class RegistryTests(unittest.TestCase):
                 self.site._verify(self.cli, {version: digest})
             fetch.assert_called_once()
 
-    def test_only_identical_bytes_may_reuse_a_version(self):
-        files = [archive(self.base, self.cli, "1.2.3"), archive(self.base, self.mcp, "2.3.4")]
+    def prepare_publisher(self):
         self.site._home = self.base
         self.site._server = Mock()
         self.site._server.poll.return_value = None
         self.site._npm = ["node", "npm-cli.js"]
         self.site._env = {}
         self.root.mkdir()
+        return [archive(self.base, self.cli, "1.2.3"), archive(self.base, self.mcp, "2.3.4")]
+
+    def test_only_identical_bytes_may_reuse_a_version(self):
+        files = self.prepare_publisher()
         with patch.object(self.site, "_verify"), patch.object(registry.tools, "pair"), \
                 patch.object(subprocess, "run", return_value=Mock(returncode=0)) as run:
             self.assertTrue(all(row["published"] for row in self.site.publish(files)))
@@ -131,6 +134,48 @@ class RegistryTests(unittest.TestCase):
                 self.site.publish(files)
             self.assertEqual(run.call_count, 2)
 
+    def legacy(self, version="0.26.22", name=None, manifest="0.26.22", **metadata):
+        return archive(self.root, name or self.cli, version,
+                       bin={"knowledge": "distribution/npm/knowledge.js"},
+                       scripts={"postinstall": "node distribution/npm/install.js"},
+                       entries={"distribution/npm/knowledge.js": b"", "distribution/npm/install.js": b"",
+                                "knowledge.py": b"", "runtime/manifest.json": json.dumps({"version": manifest}).encode()},
+                       **metadata)
+
+    def test_legacy_archive_does_not_change_release_rounds_or_latest(self):
+        files = self.prepare_publisher()
+        legacy = self.legacy()
+        with patch.object(self.site, "_verify"), patch.object(registry.tools, "pair") as check, \
+                patch.object(subprocess, "run", return_value=Mock(returncode=0)) as run:
+            self.site.publish(files, legacy_cli=legacy)
+            self.assertEqual([Path(c.args[0][3]).name for c in run.call_args_list],
+                             ["package-2.tgz", "package-0.tgz", "package-1.tgz"])
+            self.assertEqual(list(self.site._versions[self.cli]), ["0.26.22", "1.2.3"])
+            with self.assertRaisesRegex(registry.RegistryError, "first round"):
+                self.site.publish(files, legacy_cli=legacy)
+            archive(self.base, self.cli, "1.2.4")
+            self.site.publish(files)
+            self.assertEqual(check.call_count, 2)
+            self.assertEqual(list(self.site._versions[self.cli]), ["0.26.22", "1.2.3", "1.2.4"])
+            record = registry.tools.read_json(self.root / "registry.json")
+            self.assertEqual([len(r) for r in record["rounds"]], [2, 2])
+            self.assertEqual(record["legacyCli"], {"name": self.cli, "version": "0.26.22", "published": True,
+                                                  **registry._digest(legacy.read_bytes())})
+
+    def test_legacy_cannot_replace_pair_or_bypass_package_checks(self):
+        files = self.prepare_publisher()
+        with patch.object(subprocess, "run") as run, patch.object(registry.tools, "pair"):
+            for bad in [{"version": "0.26.21"}, {"name": self.mcp}, {"manifest": "0.26.23"},
+                        {"private": True}, {"publishConfig": {"registry": "https://wrong.invalid"}}]:
+                with self.subTest(bad=bad), self.assertRaises(registry.RegistryError):
+                    self.site.publish(files, legacy_cli=self.legacy(**bad))
+            with self.assertRaises(registry.RegistryError):
+                self.site.publish(files[:1], legacy_cli=self.legacy())
+            archive(self.base, self.cli, "0.26.22")
+            with self.assertRaisesRegex(registry.RegistryError, "predate"):
+                self.site.publish(files, legacy_cli=self.legacy())
+            run.assert_not_called()
+
 
 def real_smoke(args):
     """Exercise the operator CLI with real archives, without modifying the caller's npm setup."""
@@ -138,7 +183,8 @@ def real_smoke(args):
     with tempfile.TemporaryDirectory(prefix="beta-registry-smoke-") as work:
         run = Path(work).resolve()
         root = run / "registry"
-        child = subprocess.Popen([sys.executable, "-B", str(tool), "--root", str(root),
+        extra = ["--legacy-cli", args.legacy_cli] if args.legacy_cli else []
+        child = subprocess.Popen([sys.executable, "-B", str(tool), "--root", str(root), *extra,
                                   "--verdaccio", args.verdaccio, "--packages", *args.packages,
                                   "--next", *args.next, "--timeout", "180"])
 
@@ -195,6 +241,7 @@ if __name__ == "__main__":
         parser.add_argument("--verdaccio", required=True)
         parser.add_argument("--packages", nargs=2, required=True)
         parser.add_argument("--next", nargs=2, required=True)
+        parser.add_argument("--legacy-cli")
         real_smoke(parser.parse_args())
     else:
         unittest.main()

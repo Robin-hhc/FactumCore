@@ -4,6 +4,7 @@ from io import StringIO
 import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 import zipfile
@@ -63,6 +64,46 @@ class SourceTest(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "changed"):
                 w.pin(self.repo, self.start, [])
 
+    def test_legacy_only_for_installation_and_binding_changes(self):
+        def needed():
+            return w.legacy_needed(dict.fromkeys(w.RECOVERY_PATHS, self.repo),
+                                   dict.fromkeys(w.RECOVERY_PATHS, {"previous": self.start, "candidate": self.current}))
+        self.assertFalse(needed())
+        for change in ("src/services/knowledge-cli-update-service.js",
+                       "himate/himate-skills/skills/hs-knowledge-setup/scripts/setup.cjs"):
+            (self.repo / change).parent.mkdir(parents=True)
+            self.start = self.current
+            self.current = self.commit(change, "installation")
+            self.assertTrue(needed())
+
+    def test_prepare_separates_missing_mcp_from_normal_upgrade(self):
+        old = {"cli": "0.26.33", "mcp": "0.4.10"}
+        candidate = {"cli": "0.26.34", "mcp": "0.4.11"}
+        previous = self.repo / "previous.json"
+        w.save(previous, {**old, "factumcore": self.start, "openflow": self.start})
+        host = self.repo / "host"
+        host.mkdir()
+        frozen = {"previous": self.start, "candidate": self.current, "refs": {}}
+        for legacy in (True, False):
+            out = self.repo / str(legacy)
+            args = SimpleNamespace(previous=previous, out=out, factumcore=self.repo, openflow=host,
+                                   factumcore_pr=[], openflow_pr=[], legacy_022=legacy)
+            with patch.object(w, "pin", return_value=frozen), patch.object(w, "git", return_value=""), \
+                    patch.object(w, "versions", side_effect=[old, candidate]), \
+                    patch.object(w, "inventory", return_value={"skill": "test"}), redirect_stdout(StringIO()):
+                w.prepare(args)
+            for cell in w.CELLS:
+                folder = out / cell
+                cold = cell.endswith("-cold")
+                fresh = w.read(folder / "recover-fresh.json")
+                self.assertNotIn("previousMcpVersion", fresh)
+                self.assertEqual(fresh["previousCliVersion"], candidate["cli"] if cold else
+                                 ("0.26.22" if legacy else old["cli"]))
+                self.assertEqual((folder / "recover-saved.json").exists(), not cold)
+                if not cold:
+                    self.assertEqual(w.read(folder / "candidate.json")["previousMcpVersion"], old["mcp"])
+                    self.assertEqual(w.read(folder / "previous.json")["cliVersion"], old["cli"])
+
     def test_test_branch_is_data_only(self):
         for name in w.SAMPLE_PATHS:
             path = self.repo / name
@@ -101,6 +142,7 @@ class ReportTest(unittest.TestCase):
                  "hubBinding": {"previous": False, "candidate": True},
                  "sources": {"factumcore": {"tree": "test", "refs": {"refs/heads/test": "f"*40}}}})
         self.put("archives.json", {"test.zip": "e"*64})
+        self.storage_receipts()
         routes = w.read(w.HERE / "routes.json")
         edges = [{"flow": f, "node": n, "exit": e, "target": to} for f, rows in routes.items()
                  for n, (_, _, exits) in rows.items() for e, to in exits.items()]
@@ -109,8 +151,15 @@ class ReportTest(unittest.TestCase):
             base = self.root / cell
             deployment, scenario = cell.rsplit("-", 1)
             upgrade = scenario == "upgrade"
-            self.put(base / "checks.json", {k: {"status": "PASS", "note": "observed", "evidence": ["cold/browser.json"]}
-                                            for k, v in cases.items() if w.applies(cell, v)})
+            checks = {}
+            for k, v in cases.items():
+                if not w.applies(cell, v):
+                    continue
+                proofs = {key: key + ".json" for key in v.get("proofs", [])}
+                for key, file in proofs.items():
+                    self.put(base / file, {"observation": key})
+                checks[k] = {"status": "PASS", "note": "observed", "evidence": ["cold/browser.json"], "proofs": proofs}
+            self.put(base / "checks.json", checks)
             releases = [old, pair] if upgrade else [pair]
             self.put(base / "registry.json", {"status": "stopped", "startedAt": self.at, "rounds": [
                 [{"name": "@himate/knowledge-" + k, "version": v, "sha256": "a"*64} for k, v in p.items()]
@@ -121,6 +170,19 @@ class ReportTest(unittest.TestCase):
                          "versions": old if first else pair, "previous": old, "installs": int(phase == "update"),
                          "hubBinding": not first, "startedAt": self.at, "finishedAt": self.at, "conversationId": cell,
                          "root": "/" + cell, "remoteRoot": "/" + cell, "mode": "local" if deployment == "linux" else "ssh_mcp"})
+            for phase in w.recovery_stages(upgrade):
+                saved = phase == "recover-saved"
+                name = cell + "-" + phase
+                common = {"status": "PASS", "hubBinding": True, "deployment": deployment, "versions": pair,
+                          "startedAt": self.at, "finishedAt": self.at, "root": "/" + name, "remoteRoot": "/" + name,
+                          "mode": "local" if deployment == "linux" else "ssh_mcp"}
+                self.put(base / phase / "browser.json", {
+                    **common, "stage": phase, "previous": {"cli": (old if upgrade else pair)["cli"], "mcp": None},
+                    "automaticRecovery": True, "installs": 1, "jobId" if saved else "setupId": name,
+                    "steps": [{"event": "recovery-requests", "reloads": 0, "setup": 0, "checks": 0 if saved else 2,
+                               "candidate": int(not saved), "saved": int(saved)}]})
+                if upgrade:
+                    self.put(base / phase / "restart/browser.json", {**common, "stage": "verify", "installs": 0})
             refusal = {"cli": "KNOWLEDGE_ROOT_UNAVAILABLE", "mcp": "KNOWLEDGE_UNCONFIGURED"}
             self.put(base / "commands.json", {"deployment": deployment, "fixture": cell, "startedAt": self.at,
                      "root_isolation": {"clean": refusal, "legacy": refusal, "cli": ["seven", "three", "seven"],
@@ -150,6 +212,20 @@ class ReportTest(unittest.TestCase):
                                       "code_count": 10000, "milliseconds": 230},
                          "graph": {"node_count": 21000, "edge_count": 30000, "components": 1, "milliseconds": 530}}})
 
+        self.preflight()
+
+    def preflight(self):
+        with redirect_stdout(StringIO()):
+            self.assertEqual(w.report(self.root, preflight=True), 0)
+
+    def storage_receipts(self):
+        digest = w.hashlib.sha256((self.root / "sources.json").read_bytes()).hexdigest()
+        for side in ("windows", "linux", "ssh"):
+            start = {"side": side, "runId": side, "sourcesDigest": digest, "startedAt": self.at, "freeBefore": 800}
+            self.put(f"storage/{side}/before.json", start)
+            self.put(f"storage/{side}/storage.json", {**start, "status": "RECLAIMED", "freeAtCleanup": 100,
+                                                     "freeAfter": 90, "logicalBytes": 700, "finishedAt": self.at})
+
     def put(self, path, obj):
         file = self.root / path
         file.parent.mkdir(exist_ok=True, parents=True)
@@ -164,6 +240,37 @@ class ReportTest(unittest.TestCase):
         (self.cell / "checks.json").unlink()
         self.run_report(1)
 
+    def test_ready_for_cleanup_is_not_a_pass(self):
+        (self.root / "storage/windows/storage.json").unlink()
+        self.preflight()
+        pre = w.read(next(self.root.glob("preflight-*.json")))
+        self.assertEqual(pre["status"], "READY_FOR_CLEANUP")
+        self.run_report(1)
+        (self.root / "storage/ssh/before.json").unlink()
+        with redirect_stdout(StringIO()):
+            self.assertEqual(w.report(self.root, preflight=True), 1)
+
+    def test_legacy_coexists_with_previous_pair(self):
+        self.put("sources.json", {**w.read(self.root / "sources.json"), "legacy": w.LEGACY})
+        self.storage_receipts()
+        self.run_report(1)
+        for name in ("windows-ssh-upgrade", "linux-upgrade"):
+            reg = self.root / name / "registry.json"
+            self.put(reg, {**w.read(reg), "legacyCli": {"name": "@himate/knowledge-cli", "version": "0.26.22",
+                                                        "sha256": "d"*64}})
+            for stage in w.recovery_stages(True):
+                path = self.root / name / stage / "browser.json"
+                self.put(path, {**w.read(path), "previous": {"cli": "0.26.22", "mcp": None}})
+        self.preflight()
+        self.run_report(0)
+
+    def test_missing_extra_volume_after_preflight(self):
+        base = self.root / "storage"
+        self.put(base / "extra/before.json", {**w.read(base / "ssh/before.json"), "runId": "extra"})
+        self.preflight()
+        (base / "extra").rename(self.root / "omitted")
+        self.run_report(1)
+
     def test_reject_unproven_results(self):
         for file, change in [
             ("checks.json", lambda d: d["B01"].update(status="NOT_RUN")),
@@ -171,6 +278,16 @@ class ReportTest(unittest.TestCase):
             ("checks.json", lambda d: d["U01"].update(evidence=["checks.json"])),
             ("registry.json", lambda d: d["rounds"][1][0].update(sha256="b"*64)),
             ("update/browser.json", lambda d: d.update(installs=0)),
+            ("checks.json", lambda d: d["U05"]["proofs"].pop("setupFallback")),
+            ("checks.json", lambda d: d["B06"]["proofs"].update(cliMissing="cliRestored.json")),
+            ("recover-saved/browser.json", lambda d: d.update(automaticRecovery=False)),
+            ("recover-saved/browser.json", lambda d: d["steps"][0].update(reloads=1)),
+            ("recover-fresh/browser.json", lambda d: d["previous"].update(mcp="0.4.11")),
+            ("recover-fresh/browser.json", lambda d: d.update(conversationId="unexpected")),
+            ("recover-fresh/restart/browser.json", lambda d: d.update(remoteRoot="/other")),
+            ("recover-fresh/restart/browser.json", lambda d: d.update(finishedAt="2026-01-02T01:01:00Z")),
+            ("../storage/ssh/storage.json", lambda d: d.update(status="PREVIEW")),
+            ("../storage/windows/storage.json", lambda d: d.update(sourcesDigest="f"*64)),
             ("rebind/browser.json", lambda d: d.update(mode="local")),
             ("verify/browser.json", lambda d: d.update(remoteRoot="/wrong")),
             ("commands.json", lambda d: d["steps"][1].update(outcome="EXPECTED_BLOCK")),

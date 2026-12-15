@@ -27,7 +27,11 @@ npm view @himate/knowledge-mcp versions --json --registry "$REG" "$AUTH"
 
 ## 普通发布
 
+### 1. 选择要发布的包
+
 从源码目录发布 CLI 时，`prepublishOnly` 会执行发布守卫，`publishConfig.access` 已设为 `public`。MCP 需显式指定访问级别。下列命令逐条执行，每一步成功后再继续，跳过无需更新的包。
+
+### 2. 发布到已核对的内网源
 
 ```bash
 (cd knowledge-cli && npm publish --registry "$REG" "$AUTH")
@@ -36,7 +40,11 @@ npm view @himate/knowledge-mcp versions --json --registry "$REG" "$AUTH"
 unset AUTH NPM_TOKEN
 ```
 
-发布后从同一内网源核对已发布版本，按[安装基础环境](DEPLOY.md#安装基础环境)验证实际的 CLI、MCP 与 doctor 回执。发布了模型时再按[文档解析步骤](DEPLOY.md#按需准备文档解析)安装，核对分片校验和最终模型。
+### 3. 安装
+
+使用 OpenFlow 时，按[启动与连接](DEPLOY.md#启动-openflow)选择知识根并准备环境。Windows 选择 Samba 共享的 Linux 知识库时，CLI 和 MCP 都安装在 SSH 对应的 Linux 执行端。
+
+手工安装或验证发行包时，从同一内网源核对已发布版本，按[安装基础环境](DEPLOY.md#安装基础环境)验证实际的 CLI、MCP 与 doctor 回执。发布了模型时再按[文档解析步骤](DEPLOY.md#按需准备文档解析)安装，核对分片校验和最终模型。
 
 ## 内部配套发行
 

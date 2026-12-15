@@ -1,6 +1,6 @@
 # 开发验收工具
 
-统一入口：[验收目录](../../docs/ACCEPTANCE.md)。稳定性沿用真实页面全链路；质量使用固定小素材和独立判据，不依赖旧 `.scratch` 或历史运行目录。
+套件选择和共用证据要求见[验收目录](../../docs/acceptance/README.md)。从仓库根执行以下命令。
 
 ```text
 python dev/acceptance.py list
@@ -9,7 +9,7 @@ python dev/acceptance.py snapshot --run <run-id> --stage before
 python dev/acceptance.py freeze --run <run-id>
 ```
 
-`prepare` 只准备状态。实际会话执行、只读观察和发布核验见[质量指南](../../docs/INGEST_QUALITY.md)。本机 runtime.json 留外部报告目录；驱动不配置账户/角色/权限，`launch` 默认预览，需要显式 `--execute` 才发起模型工作。首次页面验收用真实 UI，随后 `attach` 只读登记观察。
+`prepare` 只准备状态。实际会话执行、只读观察和发布核验见[质量指南](../../docs/acceptance/ingest-quality.md)。本机 runtime.json 留外部报告目录；驱动不配置账户/角色/权限，`launch` 默认预览，需要显式 `--execute` 才发起模型工作。首次页面验收用真实 UI，随后 `attach` 只读登记观察。
 
 `collect.py` 原始版本来自本轮已验证的只读快照工具；目前按仓库相对路径加载实际契约，并记录代码引用证据鲜度。`mechanical.py` 的版本链按通过 P4 到实际 P5 提交前的观测选稿，不以匹配正式 hash 反推最终稿，也不要求被退回的旧稿等于正式稿。同卡多次发布只将最后一次对应最终正文。
 
@@ -17,9 +17,10 @@ python dev/acceptance.py freeze --run <run-id>
 
 ## 工具自身验证
 
-使用登记的 Python 3.12 和 Node，临时目录指定到本轮标准测试根，依赖只读复用：
+使用登记的 Python 3.12 和 Node，临时目录指向本轮标准测试根。下面的命令直接调用当前解释器，请先确认它与 `python dev/lab.py status` 中登记的环境一致。夹具会解析 C 和 C++ 符号，若代码引用返回 `unavailable`，先按[基础依赖锁](../../himate/himate-tools/knowledge-cli/runtime/requirements-base.lock.txt)核对解析器，再检查引用内容。
 
 ```text
+python -B -c "import tree_sitter, tree_sitter_c, tree_sitter_cpp"
 python -B -m unittest discover -s dev/acceptance -p "test_*.py" -v
 node --test dev/acceptance/openflow.test.cjs
 ```

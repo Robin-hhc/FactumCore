@@ -1,5 +1,7 @@
 # 万卡知识库性能对比：本机与 SSH MCP / Samba
 
+> **历史实测**　结果只适用于文中注明的版本与环境。当前复测入口见[周版验收](../acceptance/weekly-beta.md)。
+
 采样日期：2026-12-01；报告整理：2026-12-02。本文比较 Windows OpenFlow 使用本机知识库与经 Samba / SSH MCP 使用远端 Linux 知识库的两轮实测；按要求只归档数据和分析，没有实施性能优化。
 
 ## 结论
@@ -67,7 +69,7 @@
 | 无变更刷新API | **2324.72** | **7081.23** | 3.05× |
 | 刷新后首次读同一卡 | 783.76 | 2887.38 | 3.68× |
 
-两轮各65次请求均通过业务断言，覆盖绑定根、revision、数量、分页不重复、精确及空搜索、引用、原件字节SHA256和图计数。完整数值、每项最大值及服务端数据见[CSV](performance/2026-12-01-knowledge-10k/comparison.csv)和[JSON](performance/2026-12-01-knowledge-10k/comparison.json)。初始化单次观测[另列](performance/2026-12-01-knowledge-10k/comparison-initialization.csv)。
+两轮各65次请求均通过业务断言，覆盖绑定根、revision、数量、分页不重复、精确及空搜索、引用、原件字节SHA256和图计数。完整数值、每项最大值及服务端数据见[CSV](2026-12-01-knowledge-10k/comparison.csv)和[JSON](2026-12-01-knowledge-10k/comparison.json)。初始化单次观测[另列](2026-12-01-knowledge-10k/comparison-initialization.csv)。
 
 `read-first-in-group`没有合并比较：第2/3组通常已被上一组刷新后的读卡填热，不能把它们称作三次冷读。上表的重复读取则均紧接同卡读取，代表宿主缓存命中；它与下面的浏览器缓存是两种路径。
 
@@ -81,7 +83,7 @@
 | 暖宿主卡，HTTP41 | 729.854 | 462.224 | 266.681 | 0 | 0.949 |
 | 全局图，HTTP15 | 13810.660 | 570.071 | 2507.096 | **10720.623** | 12.870 |
 
-SSH执行列包含远端命令和传输封装，不能冒称远端CLI纯CPU时间。MCP、执行池、SSH高低层记录互相嵌套，分析器已按区间去重；[完整分解](performance/2026-12-01-knowledge-10k/ssh/http-decomposition.json)保留各请求的原始关联。
+SSH执行列包含远端命令和传输封装，不能冒称远端CLI纯CPU时间。MCP、执行池、SSH高低层记录互相嵌套，分析器已按区间去重；[完整分解](2026-12-01-knowledge-10k/ssh/http-decomposition.json)保留各请求的原始关联。
 
 - **缓存命中仍慢的原因明确**：远端宿主缓存命中后，仍先规范化/检查共享根和路径映射，再经`ssh_exec`读取远端SQLite发布版本。本机缓存命中不需要这些网络步骤。
 - **图谱大结果触发额外传输**：CLI原始结果每次1,121,889字节，超过128KiB内联阈值，需要执行→SFTP下载→清理执行；HTTP重新序列化后的响应约1.06MB。代表样本SFTP约占该请求78%。观测速率不能直接当作物理链路带宽。
@@ -90,7 +92,7 @@ SSH执行列包含远端命令和传输封装，不能冒称远端CLI纯CPU时�
 
 源码审计还发现上游SFTP下载使用顺序ReadStream，默认64KiB读取缓冲，未调用并发`fastGet`，且每文件重建SFTP channel。这与高RTT下大文件下载较慢相符，但尚未通过单变量A/B验证。增大缓冲、并发下载或应用层压缩均只是候选，**本轮没有执行这些实验或修改产品**。
 
-本机独立profile中，概览`panel.run`约1.60毫秒、SQLite execute约0.27毫秒，模块编译约345毫秒、规则加载约285毫秒。它说明本机CLI固定开销值得优化；profile累计项重叠且有观测开销，不能相加或直接推成远端耗时占比。[profile摘要](performance/2026-12-01-knowledge-10k/local/overview-profile-summary.json)
+本机独立profile中，概览`panel.run`约1.60毫秒、SQLite execute约0.27毫秒，模块编译约345毫秒、规则加载约285毫秒。它说明本机CLI固定开销值得优化；profile累计项重叠且有观测开销，不能相加或直接推成远端耗时占比。[profile摘要](2026-12-01-knowledge-10k/local/overview-profile-summary.json)
 
 ## 4. 页面与聊天引用
 
@@ -119,20 +121,20 @@ SSH执行列包含远端命令和传输封装，不能冒称远端CLI纯CPU时�
 | 第六张卡09996，未预取、首次打开 | 896.5ms | 2823.1ms |
 | 同一卡09996再次打开 | 10.2ms | 1264.0ms、1157.5ms |
 
-另外，有SSH的已预取候选09991首次打开仍需1167.6毫秒，随后再开856.5毫秒；原始记录显示每次仍发HTTP请求。预取能减少远端CLI重复执行，但没有获得知识库面板那种前端结果命中的毫秒级体验。相应优化应针对实际聊天引用路径，不能只加大宿主32项缓存容量。[本机引用](performance/2026-12-01-knowledge-10k/local/chat-evidence.json) · [SSH引用](performance/2026-12-01-knowledge-10k/ssh/chat-evidence.json)
+另外，有SSH的已预取候选09991首次打开仍需1167.6毫秒，随后再开856.5毫秒；原始记录显示每次仍发HTTP请求。预取能减少远端CLI重复执行，但没有获得知识库面板那种前端结果命中的毫秒级体验。相应优化应针对实际聊天引用路径，不能只加大宿主32项缓存容量。[本机引用](2026-12-01-knowledge-10k/local/chat-evidence.json) · [SSH引用](2026-12-01-knowledge-10k/ssh/chat-evidence.json)
 
 ### 未完成和异常记录
 
 - SSH页面已完成概览、列表、分页、精确/空搜索、开卡与返回、全局/局部图、文档/代码预览和跨类型导航。
 - 后续列表/筛选步骤出现一次元素等待超时；归档时列表已恢复、搜索框和类型均为空、页面无错误提示。没有足够证据区分页面瞬时耗时与自动化观测问题；该失败步骤不当作正常时延，用户要求仅报告后未继续复测。
 - SSH原件树展开、原件预览及刷新**未完成页面验证**；对应HTTP操作三组均已通过。不能以接口通过代替页面通过。
-- 本机启动时进入知识库被自动恢复会话覆盖，已两次复现并留证。SSH会话启动完成后才操作，没有拿本轮证明它已修复。[本机复现](performance/2026-12-01-knowledge-10k/local/navigation-repro.json)
+- 本机启动时进入知识库被自动恢复会话覆盖，已两次复现并留证。SSH会话启动完成后才操作，没有拿本轮证明它已修复。[本机复现](2026-12-01-knowledge-10k/local/navigation-repro.json)
 
 ## 5. 图谱覆盖限制
 
 两侧全局图都只返回4,000张卡、3,999条边，文档/代码节点均为0；完整库实际为21,000节点、30,000边。原因是全局接口上限4,000节点/15,000边/4MiB，按typed ID排序截取时卡片排在文档、代码之前。
 
-因此，这不是“万卡全部节点绘图通过”。局部图能显示文档/代码关系，但全局总览的证据覆盖不足。优化传输同时也应评估按类型保留代表节点、后端查找和按需邻域加载，不能只扩大节点上限。[本机图计数](performance/2026-12-01-knowledge-10k/local/graph-metadata.jsonl) · [SSH图计数](performance/2026-12-01-knowledge-10k/ssh/graph-metadata.jsonl)
+因此，这不是“万卡全部节点绘图通过”。局部图能显示文档/代码关系，但全局总览的证据覆盖不足。优化传输同时也应评估按类型保留代表节点、后端查找和按需邻域加载，不能只扩大节点上限。[本机图计数](2026-12-01-knowledge-10k/local/graph-metadata.jsonl) · [SSH图计数](2026-12-01-knowledge-10k/ssh/graph-metadata.jsonl)
 
 ## 6. 环境与保留状态
 
@@ -160,13 +162,13 @@ Z盘原有WSL转发桥已停止过，通过既有登录任务恢复；未改登�
 
 ## 7. 归档与离线核验
 
-证据目录：[performance/2026-12-01-knowledge-10k](performance/2026-12-01-knowledge-10k/manifest.json)。归档包含原始请求、页面JSON、来源/图计数、分层trace、依赖摘要和测量方法，不含私钥、密码、设置文件、模型、运行环境副本或21,000份资料文件。
+证据目录：[performance/2026-12-01-knowledge-10k](2026-12-01-knowledge-10k/manifest.json)。归档包含原始请求、页面JSON、来源/图计数、分层trace、依赖摘要和测量方法，不含私钥、密码、设置文件、模型、运行环境副本或21,000份资料文件。
 
-- [本机原始HTTP](performance/2026-12-01-knowledge-10k/local/http.jsonl)、[SSH原始HTTP](performance/2026-12-01-knowledge-10k/ssh/http.jsonl)：各65个measurement，均有业务校验结果。
-- [本机页面汇总](performance/2026-12-01-knowledge-10k/local/ui-three-round-summary.json)、[SSH页面原始记录](performance/2026-12-01-knowledge-10k/ssh/ui-page-session.json)。
-- [API阶段链路汇总](performance/2026-12-01-knowledge-10k/ssh/api-trace/summary.json)、[页面阶段链路汇总](performance/2026-12-01-knowledge-10k/ssh/ui-trace/summary.json)：`localCliZero=true`，同时保留真实MCP/SFTP记录。
-- [口径审计](performance/2026-12-01-knowledge-10k/comparison-audit.md)、[输入与文件SHA256清单](performance/2026-12-01-knowledge-10k/manifest.json)：未转换文件逐字节保留；HTTP选段保留原始JSONL行并明确筛选条件。
-- [离线重建与核验脚本](performance/2026-12-01-knowledge-10k/rebuild.py)：只读仓内证据，检查hash、计数并重算客户端比值，不连接网络或服务。
+- [本机原始HTTP](2026-12-01-knowledge-10k/local/http.jsonl)、[SSH原始HTTP](2026-12-01-knowledge-10k/ssh/http.jsonl)：各65个measurement，均有业务校验结果。
+- [本机页面汇总](2026-12-01-knowledge-10k/local/ui-three-round-summary.json)、[SSH页面原始记录](2026-12-01-knowledge-10k/ssh/ui-page-session.json)。
+- [API阶段链路汇总](2026-12-01-knowledge-10k/ssh/api-trace/summary.json)、[页面阶段链路汇总](2026-12-01-knowledge-10k/ssh/ui-trace/summary.json)：`localCliZero=true`，同时保留真实MCP/SFTP记录。
+- [口径审计](2026-12-01-knowledge-10k/comparison-audit.md)、[输入与文件SHA256清单](2026-12-01-knowledge-10k/manifest.json)：未转换文件逐字节保留；HTTP选段保留原始JSONL行并明确筛选条件。
+- [离线重建与核验脚本](2026-12-01-knowledge-10k/rebuild.py)：只读仓内证据，检查hash、计数并重算客户端比值，不连接网络或服务。
 
 ```powershell
 python docs/performance/2026-12-01-knowledge-10k/rebuild.py

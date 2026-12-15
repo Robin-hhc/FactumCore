@@ -1,5 +1,7 @@
 # 存量文档提交检查设计
 
+> **提案 · 尚未实施**　本文讨论提交前的可选检查。当前可用功能见[知识库使用指南](../../himate/himate-knowledge-wifi-mp/docs-llm-wiki/HiMate知识库使用指南.md)。
+
 **建议以独立 Skill 实现检查与复检，以独立 Workflow 编排批次和人工决策。** 使用者选择一批文档，先拿到逐篇检查报告。发现影响使用的分歧时，由人讨论并确定修订范围或补件办法。通过检查的原件或修订稿可以按现有入口正常入库。本页描述拟议能力及验收要求。
 
 ## 使用流程
@@ -22,11 +24,11 @@ flowchart TD
 | 独立 Workflow | 调用同一 Skill，维护批次、选择待处理项，等待用户决定，把修订和复检串成闭环。 | 团队常态处理存量文档，需要清楚看到处理进度和人工待办。 |
 | 现有入库 Workflow | 接收选定的正式输入，按 P1–P5 完成备料、规划、写卡、独审和发布。 | 文档准备好后按现在的使用方式启动。 |
 
-建议先以 Skill 试跑报告和人工说明格式，随后用独立 Workflow 承载团队的等待和返工。检查阶段借用已有的原件读取、代码定位、引用核对能力，每批在独立目录保存报告、修订稿和决定。[原件处理规则](../himate/himate-knowledge-wifi-mp/docs-raw/AGENTS.md) · [现有入库编排](../himate/himate-skills/workflows/hs-knowledge-ingest/workflow.yaml)
+建议先以 Skill 试跑报告和人工说明格式，随后用独立 Workflow 承载团队的等待和返工。检查阶段借用已有的原件读取、代码定位、引用核对能力，每批在独立目录保存报告、修订稿和决定。[原件处理规则](../../himate/himate-knowledge-wifi-mp/docs-raw/AGENTS.md) · [现有入库编排](../../himate/himate-skills/workflows/hs-knowledge-ingest/workflow.yaml)
 
 ## 检查输入与判定
 
-用户主动选择文件、文件夹或文档清单。开始前列出实际主文档和关联附件，记录原件出处、已知版次及内容指纹。批次可以给出公共目标，各文档可以有不同适用范围。涉及实现的材料要确定芯片、侧别、对应源码仓和提交或可重读的快照。涉及编译或实际运行时，加上决定行为的构建配置和必要试验。工作区的模块配置用于缩小定位范围，具体实现依据取自目标源码。[领域工作区配置](../himate/himate-knowledge-wifi-mp/config.yml)
+用户主动选择文件、文件夹或文档清单。开始前列出实际主文档和关联附件，记录原件出处、已知版次及内容指纹。批次可以给出公共目标，各文档可以有不同适用范围。涉及实现的材料要确定芯片、侧别、对应源码仓和提交或可重读的快照。涉及编译或实际运行时，加上决定行为的构建配置和必要试验。工作区的模块配置用于缩小定位范围，具体实现依据取自目标源码。[领域工作区配置](../../himate/himate-knowledge-wifi-mp/config.yml)
 
 检查在材料所在的已确认执行端运行，使用该端允许访问的原件、源码和解析能力。未登记的文档在批次目录读取。普通 OpenFlow 模板的工具范围沿用宿主实际配置，知识入库和治理工具由宿主对现有模板按节点提供。初版只需要读材料与源码、写本批报告和修订稿。[OpenFlow 知识工作流工具路由](https://github.com/xmkid/OpenFlow/blob/2d94328d6abd9f75f88b066b2f7f3b35205379c0/src/services/knowledge-ingest-coordinator.js#L6-L41)
 
@@ -37,7 +39,7 @@ flowchart TD
 | 定向核实 | 按目标定位函数、宏、配置和必要上下游。旧基线可得时先看相关依赖差异。对实际运行结论核对构建或试验。 | 记录相符、已证实冲突、只适用其他版本、缺证和未审。定位变化单独说明。 |
 | 决定去向 | 判断文档的核心用途是否仍有足够依据。按章节标出可用内容、阻断问题及修复成本。 | 给出直接提交、修订后复检、待补材料或仅归档的建议。存在等效材料时记录其位置。 |
 
-快速检查先查会改变结论的条件和行为，报告同时列明实际阅读范围与未审范围。关键主题有证据并且上下文足够，才判该范围可提交。若主体是过时实现，建议从当前代码重写核心流程。若设计与实现确有分歧，并且两方都能定位，写清适用范围和分歧即可继续评估。正式 P2/P4 沿用现有标准继续阅读并判断最终卡片。上传预检提供可读性与分类信号，技术判定由本流程在目标范围内完成。[上传预检](../himate/himate-tools/knowledge-cli/runtime/governance/contracts/intake.py#L247-L279) · [独立内容复核](../himate/himate-skills/skills/hs-knowledge-review/SKILL.md)
+快速检查先查会改变结论的条件和行为，报告同时列明实际阅读范围与未审范围。关键主题有证据并且上下文足够，才判该范围可提交。若主体是过时实现，建议从当前代码重写核心流程。若设计与实现确有分歧，并且两方都能定位，写清适用范围和分歧即可继续评估。正式 P2/P4 沿用现有标准继续阅读并判断最终卡片。上传预检提供可读性与分类信号，技术判定由本流程在目标范围内完成。[上传预检](../../himate/himate-tools/knowledge-cli/runtime/governance/contracts/intake.py#L247-L279) · [独立内容复核](../../himate/himate-skills/skills/hs-knowledge-review/SKILL.md)
 
 ## 报告与修订记录
 
@@ -51,9 +53,9 @@ flowchart TD
 | 人工决定及复检 | 决定人和时间、对应的文档版本和问题编号、选择的动作及原因、修订稿位置和差异、复检结果。 |
 | 可提交清单 | 通过版本、实际主文档和附件、声明用途与目标、关联报告、未审说明。按输入顺序保存，供发起现有入库时选择。 |
 
-例如，旧稿写「最多 3 次额外重试」。如果目标为 Profile 2，报告定位到 `retry_allowed()` 和 `TX_RETRY_LIMIT_V2`，给出「最多 4 次额外重试，初次发送另计」的修订建议，并要求核对已完成 3 次和 4 次的分支。原稿仍可按 Profile 1 的明确范围留存。这个例子来自开发验收夹具。[手册原文](../dev/acceptance/fixtures/quality/canonical/baseline-handbook.canonical.md#L3-L11) · [夹具实现](../dev/acceptance/fixtures/quality/code/tx_runtime.c#L4-L37)
+例如，旧稿写「最多 3 次额外重试」。如果目标为 Profile 2，报告定位到 `retry_allowed()` 和 `TX_RETRY_LIMIT_V2`，给出「最多 4 次额外重试，初次发送另计」的修订建议，并要求核对已完成 3 次和 4 次的分支。原稿仍可按 Profile 1 的明确范围留存。这个例子来自开发验收夹具。[手册原文](../../dev/acceptance/fixtures/quality/canonical/baseline-handbook.canonical.md#L3-L11) · [夹具实现](../../dev/acceptance/fixtures/quality/code/tx_runtime.c#L4-L37)
 
-每批提供一份 Markdown 报告。Workflow 用批次状态保存文档标识、当前候选指纹、证据基线、问题和决定编号，由同一份状态生成报告摘要和可提交清单。历史决定与修订稿按版本追加记录，续办先读取批次和当前候选，再决定重跑哪些条目。输出目录置于现有 `docs-raw/` 和已绑定外部来源的扫描范围之外。已归档旧件可原位读取，普通扫描仍遵循原配置。[现有扫描范围](../himate/himate-tools/knowledge-cli/runtime/governance/contracts/ingest.py#L184-L254)
+每批提供一份 Markdown 报告。Workflow 用批次状态保存文档标识、当前候选指纹、证据基线、问题和决定编号，由同一份状态生成报告摘要和可提交清单。历史决定与修订稿按版本追加记录，续办先读取批次和当前候选，再决定重跑哪些条目。输出目录置于现有 `docs-raw/` 和已绑定外部来源的扫描范围之外。已归档旧件可原位读取，普通扫描仍遵循原配置。[现有扫描范围](../../himate/himate-tools/knowledge-cli/runtime/governance/contracts/ingest.py#L184-L254)
 
 ## 人工接管与复检
 
@@ -116,11 +118,11 @@ sequenceDiagram
 2. 使用现有上传方式把确认的版本归档为正式来源，或以既有 `--source` 指定已归档文档。宿主可生成的 `upload_ingest` 清单沿用有序主文件路径与 SHA-256 契约。附件与代码基线由提交评估在交接前核对。
 3. 在 P2 会话中可提供报告链接，让阅读者复用同版证据。P1 仍按现有材料准备逻辑运行，P2 照常决定组卡，P4 按现有规则独立审阅，P5 照常发布。报告通过表示材料可进入该流程，正式结果以入库回执为准。
 
-现有入口以整份主文档为交接单位。报告中的页段说明核查范围，局部通过的材料依前节整理为独立稿，避免将整份带阻断问题的旧稿作为本次输入。[上传批次清单](../himate/himate-skills/skills/hs-knowledge-source/references/upload-batch.md) · [P1 指定来源和续办](../himate/himate-skills/skills/hs-knowledge-source/SKILL.md#L14-L29)
+现有入口以整份主文档为交接单位。报告中的页段说明核查范围，局部通过的材料依前节整理为独立稿，避免将整份带阻断问题的旧稿作为本次输入。[上传批次清单](../../himate/himate-skills/skills/hs-knowledge-source/references/upload-batch.md) · [P1 指定来源和续办](../../himate/himate-skills/skills/hs-knowledge-source/SKILL.md#L14-L29)
 
 ## 试行与验收
 
-先用一批有代表性的现成文档试跑独立 Skill。冻结原件、附件、目标代码和预期判断，由维护者独立核对报告。记录发现的问题有多少经确认、漏掉哪些关键问题、每篇耗时，以及随后 P2 复用了多少核对结果。需要上 OpenFlow 时，在实际宿主验证人工 Gate、暂停与续办、报告交接和现有入库入口。[既有入库质量验收方法](INGEST_QUALITY.md)
+先用一批有代表性的现成文档试跑独立 Skill。冻结原件、附件、目标代码和预期判断，由维护者独立核对报告。记录发现的问题有多少经确认、漏掉哪些关键问题、每篇耗时，以及随后 P2 复用了多少核对结果。需要上 OpenFlow 时，在实际宿主验证人工 Gate、暂停与续办、报告交接和现有入库入口。[既有入库质量验收方法](../acceptance/ingest-quality.md)
 
 | 用例 | 预期结果 |
 | --- | --- |

@@ -34,4 +34,4 @@ knowledge --knowledge-root himate/himate-knowledge-wifi-mp read wifi-snap-encaps
 
 `mac_set_snap` 能找到静态封装分析卡。索引和查询报告留在本地测试检出。
 
-面板方案、现有数据与拟议接口见[OpenFlow 面板与知识图谱适配建议](../himate/himate-knowledge-wifi-mp/docs-llm-wiki/OpenFlow面板与知识图谱适配建议.md)。知识内容、代码定位、机械检查和宿主 UI 验收分别判断；本样本不将它们等同。
+[早期面板与图谱设计](../archive/openflow-panel/README.md)保留当时的方案和效果图。知识内容、代码定位、机械检查和宿主 UI 验收分别判断。

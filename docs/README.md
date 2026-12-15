@@ -1,6 +1,37 @@
-# 开发和验证指南
+# 开发与验证
 
-本指南承接根目录 [AGENTS.md](../AGENTS.md)。Agent 先读入口规则，再根据改动选择本页场景。生产 CLI、领域 Skill 和知识库使用说明仍由各自目录维护；本页不替代业务知识根的 `AGENTS.md` 和 `config.yml`。
+首次参与请先读[贡献指南](../CONTRIBUTING.md)。本页说明如何在完整仓库里准备开发环境、验证修改、交付版本。日常使用请从[项目首页](../README.md)进入。
+
+| 现在要做的事 | 从这里开始 |
+|---|---|
+| 准备开发环境 | [标准目录](#标准目录) · [复用资源](#复用资源隔离可写状态) · [工具开发](../himate/himate-tools/knowledge-cli/docs/README.md) |
+| 核对宿主接口 | [面板 CLI 契约](../himate/himate-tools/knowledge-cli/docs/面板CLI契约.md) · [场景清单](../himate/himate-tools/knowledge-cli/evals/SCENARIOS.md) · [运行验证](../himate/himate-tools/knowledge-cli/evals/README.md) |
+| 验证一次改动 | [按影响选择测试](#验证场景) · [文档维护](#文档维护) · [验收工具](../dev/acceptance/README.md) |
+| 运行真实验收 | [选择套件](acceptance/README.md) · [稳定性](acceptance/openflow-e2e.md) · [入库质量](acceptance/ingest-quality.md) |
+| 准备周版 | [配套发行与复测](release.md) · [四组验收](acceptance/weekly-beta.md) · [恢复宿主](../dev/beta/HOSTS.md) |
+| 复现性能问题 | [构造万卡样本](../dev/performance/README.md) · [本机与 SSH 性能实测](performance/knowledge-10k.md) · [连续阅读缓存](performance/reading-cache.md) |
+
+## 提案、调研与历史记录
+
+现行操作以各包的使用手册为准。提案描述计划中的能力，研究记录注明当时的版本和证据范围。
+
+- **待评审的产品方案**　[存量文档提交检查](proposals/document-submission-review.md)
+- **知识组织与收益**　[LLM Wiki 实现](research/wiki-survey.md) · [OKL 对比](research/okl-comparison.md) · [开发效率评估设计](research/developer-impact.md)
+- **部署与宿主**　[部署更新方案](research/deployment-update-2026-12-07.md) · [远端访问与预览](research/openflow-remote-access.md) · [MCP 问题基线](research/mcp-baseline-2026-12-05.md) · [统计与汇总](research/usage-reporting.md)
+- **旧版本回归**　[Windows 0.24.2 问题与复测记录](history/windows-cli-0.24.2.md)
+
+## 文档维护
+
+主仓 README 只做任务分流。知识根放业务使用方法和设计，能力包放部署和执行说明，工具文档维护命令契约。开发流程、测试数据、GitHub 协作、发布凭据管理和历史研究留在外层。独立交付的目录不能通过相对链接或操作步骤要求用户访问外层目录。
+
+开发环境使用依赖锁中的 `markdown-it-py`。第一条命令检查仓内相对链接、标题锚点、行号范围和独立交付目录边界。第二条还需要 Node.js 与 npm，检查验收手册入口，并用 `npm pack --dry-run` 核对 CLI 与 MCP 随包文档和许可。两项检查都不访问外链。
+
+```sh
+python dev/check_docs.py
+python -B -m unittest discover -s dev -p "test_check_docs.py"
+```
+
+更改路径时一并核对生成报告的脚本、模板、固定行号及独立包。已冻结的性能证据和验收 seed 保持原字节。更新上层说明后，按报告中的命令验证归档。
 
 ## 标准目录
 
@@ -55,7 +86,7 @@ python dev/lab.py register-python --executable <Python绝对路径> --default
 
 ### Node 和产品资源
 
-用对应 OpenFlow 检出的 package-lock 和 Node 版本/ABI确认依赖。新依赖安装完成后登记；工作树直接引用一份固定实体，不通过其他临时工作树串联多级 junction。
+整套知识工具最低要求 Node.js 20。运行 OpenFlow 时还要核对所选版本的 `engines.node`、依赖锁和 Node ABI。登记依赖后，工作树直接引用一份固定实体，避免串联多级目录链接。
 
 ```text
 python dev/lab.py register-node --site <OpenFlow检出绝对路径> --executable <node绝对路径> --default
@@ -80,7 +111,7 @@ OCR 模型按实际测试执行账户安装一次。普通宿主使用固定执�
 
 页面冷启动与安装冷启动分开选择：前者是空应用状态，后者是干净安装目标。不要为了每次首次引导验证都复制全部依赖和模型。
 
-大版本或入库/治理核心流程变更后，从[统一验收套件](ACCEPTANCE.md)选择范围。[OpenFlow 稳定性流程](OPENFLOW_E2E.md)手动启动核心场景，按改动选择故障/迁移等扩展，使用[稳定性报告模板](templates/OPENFLOW_E2E_REPORT.md)记录冷配置、两种Capture、PDF完整范围、治理及索引/引用；[入库质量流程](INGEST_QUALITY.md)提供固定素材、外部判据、直接入库/L2 对比及[质量报告模板](templates/INGEST_QUALITY_REPORT.md)。完整消息分页、人工恢复与原路径结果分别保留；不创建定时任务，程序自测、真实模型、内容质量和页面验收分别报告。
+大版本或核心流程改动请从[验收目录](acceptance/README.md)选择套件。页面稳定性和知识内容质量分别取证，保留人工恢复记录。
 
 ### 日常统一入口
 
@@ -178,6 +209,6 @@ python dev/lab.py clean --run <run-id> --apply
 
 ## 发布与完成
 
-发布按根 [AGENTS.md](../AGENTS.md#开发与验收流程) 执行，维护 main 空库模板和 test 实际样本；没有本轮授权不提交、推送或合入。跨仓联动分别报告目的仓库、分支、PR/提交和验收范围。
+维护者按[发布手册](release.md)准备候选包，按[仓库规则](../AGENTS.md#开发与验收流程)发布获准的提交并单向同步测试分支。跨仓改动分别列出仓库、分支、版本和验证范围。
 
-完成时应能回答：改了什么；为什么；用什么提交/执行端/版本验证；实际通过、失败和跳过什么；有哪些人工介入或未覆盖范围；临时状态已回收还是因何保留；Git 与业务资料是否仍在授权范围内。
+报告保留验证条件、完成项、失败与跳过项、人工介入和现场保留原因。结束前检查 Git 状态和知识库资料的边界。

@@ -1,5 +1,7 @@
 # OpenFlow 知识库面板设计
 
+> 历史方案，保留 2026 年 11 月的接口和效果图。现行使用方法见[使用指南](../../himate/himate-knowledge-wifi-mp/docs-llm-wiki/HiMate知识库使用指南.md)。
+
 2026-11-06。本文记录已确认的产品流程、页面效果、双方接口职责及图谱规模约束，供 FactumCore 与 OpenFlow 开发者适配。页面布局已由用户确认；接口与性能预算是待实现、待验收的设计，不表示当前版本已经具备这些能力。
 
 ## 1. 产品流程与范围
@@ -39,7 +41,7 @@
 
 列表与阅读区并列，提供关键词、类型/目录和标签筛选；选中后显示完整正文、条件和来源侧栏。点击引用打开原文定位，点击“在图谱中查看”围绕当前卡进入局部图。分页和检索结果的截断应可见。
 
-现行新卡头为必填 `id/doc_ref/code_ref`、可选 `tags/lifecycle`，标题取正文 H1；缺少 `profile/claims/scope` 不影响展示。旧卡实际声明的条件、Claim 和历史定位完整保留，不补造适用条件。[卡片规范](../governance/specs/cards.md)、[搜索和读取契约](../skills/hs-knowledge-query/references/public-api.md)。
+现行新卡头为必填 `id/doc_ref/code_ref`、可选 `tags/lifecycle`，标题取正文 H1；缺少 `profile/claims/scope` 不影响展示。旧卡实际声明的条件、Claim 和历史定位完整保留，不补造适用条件。[卡片规范](https://github.com/Robin-hhc/FactumCore/blob/31e9b6adc9d5a860635d841e1342e4fc03537b3a/himate/himate-knowledge-wifi-mp/governance/specs/cards.md)、[搜索和读取契约](https://github.com/Robin-hhc/FactumCore/blob/31e9b6adc9d5a860635d841e1342e4fc03537b3a/himate/himate-knowledge-wifi-mp/skills/hs-knowledge-query/references/public-api.md)。
 
 ![知识浏览效果图](assets/openflow-panel/02-knowledge.png)
 
@@ -150,7 +152,7 @@ CI 在完成可验证的正式提交检查点后生成一致读视图，原子�
 
 服务端在邻接查询和遍历时就停止，使用按来源/卡 ID 建立的索引及稳定排序；高扇出节点分块读取，避免先完整 BFS、解析全部卡或扫描全部邻居后再切片。需要排序或统计的度数/分组计数随 CI 预聚合；不能为了标注“还有多少”临时展开所有邻居。
 
-当前 `Catalog.all_cards()` 会全量解析卡，`cards_for/files_for` 返回完整集合，搜索 top_k 也不等于底层只读取 top_k。[Catalog](../governance/contracts/catalog.py)、[现有查询](../governance/contracts/library.py)。**新图接口与大库分页不能仅包装这些调用再截断**；应在派生投影/SQL 层先选有限 ID 与轻字段，再读取所选详情。索引首次构建与重建在后台完成，不放进图页每次请求。
+当前 `Catalog.all_cards()` 会全量解析卡，`cards_for/files_for` 返回完整集合，搜索 top_k 也不等于底层只读取 top_k。[Catalog](https://github.com/Robin-hhc/FactumCore/blob/31e9b6adc9d5a860635d841e1342e4fc03537b3a/himate/himate-knowledge-wifi-mp/governance/contracts/catalog.py)、[现有查询](https://github.com/Robin-hhc/FactumCore/blob/31e9b6adc9d5a860635d841e1342e4fc03537b3a/himate/himate-knowledge-wifi-mp/governance/contracts/library.py)。**新图接口与大库分页不能仅包装这些调用再截断**；应在派生投影/SQL 层先选有限 ID 与轻字段，再读取所选详情。索引首次构建与重建在后台完成，不放进图页每次请求。
 
 一条“卡→来源”边合并同一文件的多个引用，`locator_count` 表示具体定位数量；边详情独立分页。禁止返回只有一个端点的悬空边；节点或边预算不足时明确截断并允许继续探索。汇总边由已有关系聚合，不推断支持、冲突、调用或标准符合性。
 

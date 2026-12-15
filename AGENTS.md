@@ -1,6 +1,6 @@
 # FactumCore 开发规范
 
-本文件是 Agent 进入本仓后的开发入口，适用于开发、验证、环境管理和 Git 发布。按任务读取下级 `AGENTS.md`；环境与场景细节见[开发和验证指南](docs/DEVELOPMENT.md)，产品安装见 [HiMate 工具文档](himate/himate-tools/knowledge-cli/docs/README.md)。开发规范不随业务 Skill 部署到领域知识库。
+本文件是 Agent 进入本仓后的开发入口，适用于开发、验证、环境管理和 Git 发布。按任务读取下级 `AGENTS.md`；环境与场景细节见[开发和验证指南](docs/README.md)，产品安装见 [HiMate 工具文档](himate/himate-tools/knowledge-cli/docs/README.md)。开发规范不随业务 Skill 部署到领域知识库。
 
 ## 开始前
 
@@ -10,19 +10,11 @@
 
 ## 选择验证场景
 
-| 改动 | 至少完成 |
-|---|---|
-| 文档、Agent 指引 | 检查链接、命令与当前实现；涉及 Skill 行为时运行相应 eval |
-| 算法、CLI、契约 | 受影响测试组及相关集成；默认使用已登记 Python 3.12 |
-| 安装、依赖、发行 | 干净 HOME/prefix/venv 的安装/升级验证；需要时覆盖 Python 3.10/3.11/3.12 |
-| 解析、Skill、Workflow | 对应机制测试；内容/节点行为变化增加真实材料、真实模型执行与独立审阅 |
-| OpenFlow、SSH、Samba | 对应实际宿主/页面/执行端验收，单独记录版本和边界 |
+从[验收目录](docs/acceptance/README.md)选择验证范围，最低检查项见[开发手册](docs/README.md#验证场景)。文档调整运行 `python dev/check_docs.py`，涉及 Skill 时运行相应 eval。代码、接口和安装变更按影响执行测试组。按任务分别记录真实模型、样本、页面和跨机执行证据，不用机械检查代替内容审阅。
 
-日常优先 `python dev/lab.py run --groups <受影响组>`；`quick` 是局部冒烟，`full` 也只证明其实际执行层级。测试通过后，只有新增变更、失败或尚未解决的疑点才扩大或重复验证。隔离脚本通过、真实材料解析、模型工作流、真实页面和远端权限分别报告，不能互相替代。具体矩阵和命令见[开发和验证指南](docs/DEVELOPMENT.md#验证场景)。
+日常用 `python dev/lab.py run --groups <受影响组>`。质量验收先用 `python dev/acceptance.py list` 选择用例，再冻结输入和独立判据。报告分开记录流程完成与内容质量。
 
-全流程稳定性与入库质量验收统一从[验收目录](docs/ACCEPTANCE.md)选择；用 `python dev/acceptance.py list` 查看用例。质量轮次先冻结输入和独立判据，再执行真实工作流，分别报告流程完成与内容质量，不把历史种子、End 或机器检查通过当成本轮质量通过。
-
-收到周版发布前验收请求时按 [Beta 周版验收](docs/WEEKLY_BETA.md) 手动执行。取 OpenFlow 和 FactumCore 两仓最新 main，只叠加本轮指定的 PR。旧版本取实际发布清单。Linux 本地和 Windows 经 Samba、SSH 各跑冷装与升级，代码和知识根都放在 Linux。每组都要验收真实样本与万卡基础性能，汇总四组证据后再报告结论。
+收到周版发布前验收请求时按 [Beta 周版验收](docs/acceptance/weekly-beta.md) 手动执行。取 OpenFlow 和 FactumCore 两仓最新 main，只叠加本轮指定的 PR。旧版本取实际发布清单。Linux 本地和 Windows 经 Samba、SSH 各跑冷装与升级，代码和知识根都放在 Linux。每组都要验收真实样本与万卡基础性能，汇总四组证据后再报告结论。
 
 ## 分支约定
 
@@ -52,7 +44,7 @@ git fetch origin refs/heads/main:refs/remotes/origin/main refs/heads/test:refs/r
 git worktree add --detach .worktrees/test-sync origin/test
 git -C .worktrees/test-sync merge --no-edit origin/main
 git -C .worktrees/test-sync merge-base --is-ancestor origin/main HEAD
-git -C .worktrees/test-sync diff --exit-code origin/main HEAD -- AGENTS.md dev docs himate/himate-tools himate/himate-skills
+git -C .worktrees/test-sync diff --exit-code origin/main HEAD -- AGENTS.md CONTRIBUTING.md README.md LICENSE .github dev docs himate/himate-tools himate/himate-skills
 git -C .worktrees/test-sync diff --name-status origin/test HEAD -- .gitignore himate/himate-knowledge-wifi-mp main
 ```
 
@@ -85,4 +77,4 @@ git rev-parse HEAD
 - 活动运行、共享依赖、宿主数据、正式知识库、旧开发备份和没有所有权标记的历史目录不由运行清理命令删除。迁移或清理这些目录前，核对精确路径、运行引用、Git 状态及唯一资料；保留未提交修改。
 - 报告写明代码提交、执行端、依赖与模型版本、场景、结果、跳过/失败、人工介入和未验证范围；指向被回收目录的证据先转存到报告目录。结束前确认临时目录的回收或保留原因，以及 Git 改动范围。
 
-SDD 设计和任务说明放在 `.scratch/sdd/`，其中不保留完整运行环境；可复用资源与验证产物按[标准目录](docs/DEVELOPMENT.md#标准目录)管理。OpenFlow 知识库工作台联动开发记录见 [OpenFlow PR #29](https://github.com/xmkid/OpenFlow/pull/29)。
+SDD 设计和任务说明放在 `.scratch/sdd/`，其中不保留完整运行环境。可复用资源与验证产物按[标准目录](docs/README.md#标准目录)管理。有 OpenFlow 仓库权限时可查阅[知识库工作台联动记录 PR #29](https://github.com/xmkid/OpenFlow/pull/29)，对应合并提交 `2d952309`。

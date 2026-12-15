@@ -1,23 +1,22 @@
-# HiMate 知识库工具包
+# HiMate Knowledge CLI
 
-`knowledge-cli/` 提供 Windows 和 Linux 安装入口、知识 CLI、共用治理规则、依赖清单和离线 OCR 模型。一套工具可服务多个知识仓。`himate-skills/` 单独交付 Skill（含指引、参考和模板）以及 Workflow（节点、角色、出口和画布）。
+`@himate/knowledge-cli` 提供 `knowledge` 命令，用于检查环境、检索知识卡、管理文档入库和巡检。每次业务调用显式指定知识库。CLI 不保存默认知识库。
 
-配置好内网 npm 源后，按以下顺序安装。执行机器需要 Node.js 18 或更新版本，以及带 pip 的 Python 3.10–3.12。 [npm 安装说明](docs/NPM-PUBLISH.md)
+## 快速开始
+
+整套知识工具要求 Node.js 20 或更高版本。请在执行端准备 Node.js 和带 pip 的 Python 3.10–3.12。Windows 宿主通过 Samba 绑定 Linux 知识库时，使用 SSH 在 Linux 上执行。
 
 ```sh
-npm install -g @himate/knowledge-cli --registry http://10.143.57.12:4873 --allow-scripts=@himate/knowledge-cli
+npm install -g @himate/knowledge-cli --registry http://100.102.196.131:4873 --allow-scripts=@himate/knowledge-cli
 knowledge --version
 knowledge setup
+knowledge doctor --knowledge-root "/absolute/path/to/library" --json
 ```
 
-CLI 包注册全局 `knowledge`。`setup` 使用选定的 Python 安装基础锁定依赖并复查，安装位置应允许写入。可用 `HIMATE_KNOWLEDGE_PYTHON` 指定解释器绝对路径。文档解析工具和 OCR 模型按需准备。部署时更新配套的 Skills 和 Workflows，再启动或重启 OpenFlow。 [按需部署](docs/DEPLOY.md#按需准备文档解析)
+最后一条命令请使用实际知识根绝对路径。确认检查通过后，用 `knowledge --help` 查看命令。若已部署 `hs-knowledge-setup`，也可以让 Agent 在同一执行端检查环境、补齐缺项并复查。
 
-终端和自动化统一使用 `knowledge`。下例检查指定知识库的配置和运行环境。
+## 随包文档
 
-```powershell
-knowledge doctor --knowledge-root "E:\业务\himate-knowledge-xxx" --json
-```
-
-OpenFlow 在知识库页保存所选目录。启动 MCP、调用 CLI 时按实际执行端传入该目录。Windows 通过 Samba 选择 Linux 知识库时，CLI 和 MCP 安装在 SSH 对端。环境检查和安装沿用 Setup 核验的入口，直接在终端运行 `knowledge` 时需确保该命令位于 PATH。Skills 和 Workflows 由 `himate-skills` 仓内的 `.\deploy.ps1` 或 `sh ./deploy.sh` 安装。 [能力安装说明](../../himate-skills/README.md)
-
-工具包内 `runtime/` 放 CLI、运行依赖和规则，`distribution/` 放 npm、宿主环境入口和独立 OCR 模型包，`evals/` 放测试，`docs/` 放安装与开发说明。知识仓提供自己的 `AGENTS.md`、`config.yml`、`docs-raw/`、`knowledge/` 和 `governance/sources.lock.yaml`。 [开发文档](docs/README.md)
+- [安装与部署](docs/DEPLOY.md)介绍宿主接入、手工安装、按需解析、更新和排障。
+- [每日统计上报](docs/USAGE-COLLECTION.md)说明自动部署、手工配置、补传与去重。
+- [npm 发布](docs/NPM-PUBLISH.md)供维护者核对发行顺序与兼容版本。

@@ -2,7 +2,7 @@
   "name": "@himate/knowledge-mcp",
   "version": "0.4.10",
   "description": "Independent stdio MCP adapter for the HiMate Knowledge CLI",
-  "license": "UNLICENSED",
+  "license": "MIT",
   "type": "module",
   "bin": { "knowledge-mcp": "bin/knowledge-mcp.js" },
   "exports": {

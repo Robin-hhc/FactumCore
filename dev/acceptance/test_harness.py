@@ -33,6 +33,13 @@ class HarnessTests(unittest.TestCase):
 
     def test_stability_is_not_automatically_passed_or_dispatched(self):
         self.call("prepare", "--suite", "stability", "--run", "stable")
+        guides = self.call("list")["guides"]
+        self.assertEqual(len(set(guides)), 3)
+        for guide in guides:
+            self.assertTrue((harness.HERE.parent / guide).is_file(), guide)
+        review = harness.read(self.root / "reports/stable/stability-review.json")
+        self.assertIn(review["guide"], guides)
+        self.assertEqual(review["guide"], "docs/acceptance/openflow-e2e.md")
         result = self.call("report", "--run", "stable")
         self.assertEqual(22, len(result["stability"]["cases"]))
         self.assertTrue(all(row["status"] == "NOT_RUN" for row in result["stability"]["cases"].values()))

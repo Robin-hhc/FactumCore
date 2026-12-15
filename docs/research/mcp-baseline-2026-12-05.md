@@ -1,4 +1,8 @@
-# 通用 Knowledge MCP：业务问题基线对照
+# Knowledge MCP 解耦时的业务问题对照
+
+2026-12-05 的历史记录。下文的失败和正控只适用于列出的版本。判断后续版本是否仍受影响，需要用同一份材料和判据重新验证。
+
+归档于 `76f4cb87`　[通用 Knowledge MCP：业务问题基线对照](https://github.com/Robin-hhc/FactumCore/blob/76f4cb8730967c159be0fafefa834a36151d0264/docs/research/KNOWLEDGE_MCP_BASELINE_ATTRIBUTION_20261205.md)
 
 本记录将通用 MCP 解耦验收与业务缺陷分开。保留原失败，不修改业务逻辑、
 Skill、卡片或判据来获得通过；并发下沉候选不在本轮范围。

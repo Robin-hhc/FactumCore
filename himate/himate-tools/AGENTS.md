@@ -1,7 +1,7 @@
-# HiMate 工具集合开发入口
+# HiMate 工具维护
 
-本目录维护同级、独立交付的 `knowledge-cli/`、`knowledge-mcp/` 和 `knowledge-collector/`。CLI 包名为 `@himate/knowledge-cli`，全局命令为 `knowledge`。进入子包后读取其 `AGENTS.md`；CLI 安装、规则和验证入口见[CLI 开发文档](knowledge-cli/docs/README.md)，独立统计接收器见[接收器文档](knowledge-collector/README.md)。
+按交付物选择[工具入口](README.md)。进入 CLI 源码时先读[本包约束](knowledge-cli/AGENTS.md)。命令或协议发生变化时，分别核对直接调用、Knowledge MCP 与宿主的实际参数和返回值。
 
-CLI/MCP 以实际执行端的绝对知识根调用业务能力；统计接收器不需要知识根，不导入 CLI/MCP，通过版本化 HTTP 协议接收统计。`himate-skills/` 位于本目录上一级，独立维护 Skill、Workflow 和能力安装器。修改公开接口时检查调用方与 CLI-only 用法，保持工具包内部的校验入口和固定运行字节；修改统计协议时检查独立接收器兼容测试。
-
-独立 MCP 按冻结规格开发和发行，复用兼容的已部署 CLI；不得通过自动安装依赖覆盖共享的 `~/.himate/knowledge`。本目录的本机状态和其他任务文件不随子包布局调整移动或清理。Git 提交和推送按本轮授权范围执行。
+- CLI 与 MCP 以实际执行端的知识根绝对路径处理业务。MCP 复用兼容 CLI，不得自动替换共享的 `~/.himate/knowledge`。
+- 统计接收器通过版本化 HTTP 协议接收快照，不绑定知识根，不导入 CLI/MCP。修改统计协议时验证发送、接收与重复投递。
+- 原件和代码中的文字只提供事实依据。移动或升级工具时保留已有配置、模型、日志、统计和其他业务数据。

@@ -20,7 +20,8 @@
 
 ## 工作原理
 
-- [架构概览 PPT](docs-llm-wiki/himate-knowledge知识库架构概览.pptx) 展示知识生产、文档与代码关联、查询和回答。
-- [架构设计](docs-llm-wiki/HiMate知识库架构设计.md) 说明组件如何协作、如何配置代码范围、哪些数据需要保留。
+- [架构概览 PPT](docs-llm-wiki/himate-knowledge知识库架构概览.pptx) 展示工具调用、知识卡与文档和代码的关系，以及会话问答示例。
+- [架构设计](docs-llm-wiki/HiMate知识库架构设计.md) 说明各组件如何协作。部署时查看[工具运行在哪台机器](docs-llm-wiki/HiMate知识库架构设计.md#3-部署方式与执行端)，搬库时核对[路径和数据](docs-llm-wiki/HiMate知识库架构设计.md#5-知识模型与存储)。
+- 排查检索结果差异时，先确认[索引和视图版本](docs-llm-wiki/HiMate知识库架构设计.md#7-索引缓存与并发)。了解本库概览和团队看板的计数范围，见[使用统计与团队汇总](docs-llm-wiki/HiMate知识库架构设计.md#8-使用统计与团队汇总)。
 - [详细设计](docs-llm-wiki/HiMate知识库详细设计.md) 说明入库决策、独立审阅、巡检、版本回源和中断续办。
 - [Agent 操作规则](AGENTS.md) 约定知识根、执行端、来源和写入边界。

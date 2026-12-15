@@ -68,11 +68,13 @@ CLI 在实际执行端自动统计成功的检索和读卡。`search`、`read`�
 
 ## 巡检文档变化
 
-`patrol plan` 将文档新增、修改、删除和恢复返回为 `needs_ingest`，`data.next_file.task_type` 为 `document_ingest`。代码引用维护返回 `needs_maintenance` 和 `card_maintenance`。调用方沿用实际 `change` 值，不把文档删除改派为代码维护。
+`patrol plan` 对文档新增、修改、删除、恢复或同版续办返回 `needs_ingest`，`data.next_file.task_type` 为 `document_ingest`。已引用代码复核返回 `needs_maintenance` 和 `card_maintenance`。调用方沿用实际 `change` 和来源 ID。没有内容待办、仅索引过期时返回 `needs_reindex`。各批完成后重新调用 `patrol plan`，单个来源无待办不代表全库无待办。
 
 已登记文档删除后，`ingest scan` 返回 `prepared`，其中 `source.change: deleted`、`source.exists: false`、`source.hash: null`。不存在的原件没有解析稿或阅读覆盖。任务的 `document_deletion` 固定原卡、剩余文档及入链范围。沿用 `ingest check/commit` 检查并发布候选和删除清单，代码维护仍不允许删卡。没有剩余原文档来源的卡必须删除，多源候选只能使用固定的剩余来源。内容取舍由作者及独立 reviewer 核对。
 
 删除清单也是实际变更，纯删除不属于零修改。发布回执的 `deleted` 列出实际删除路径，来源登记保留身份并记为 `processed_exists: false`。已处理且没有残留引用的删除不重复产生待办。文档恢复后重新进入文档入库。已审输入或候选变化时拒绝旧凭据，部分发布按同批恢复，不先登记完成。
+
+文档的 `ingest check` 在独立内容审阅之前运行。已引用代码由 `maintain prepare` 分流，`prepared` 需要语义复核、`maintain check` 和独立审阅，`mechanical_prepared` 可直接交给 `maintain commit` 重验受限的定位变更。恢复前先查看 `ingest status` 与实际落位结果，详见[处理记录](../runtime/governance/specs/records.md#中断与恢复)。
 
 ## 环境检查和安装
 
@@ -80,9 +82,11 @@ CLI 在实际执行端自动统计成功的检索和读卡。`search`、`read`�
 
 | `status` | 含义 |
 | --- | --- |
-| `needs_install` | Python 依赖缺失或版本不符 |
+| `needs_install` | 依赖或所选能力未就绪，也可能是统计部署需要补齐。先看 `environment_status` 和 `usage_reporting`，仅上报任务缺失时无需重装 Python 依赖 |
 | `needs_cli` | 依赖齐全，命令待注册、修复或启动验证失败 |
-| `ready` | 依赖齐全，受管理的启动入口执行 `--help` 并返回 0。此项验证无需绑定知识库 |
+| `ready` | 依赖与启动入口检查通过，当前检查范围内没有待处理的统计部署缺项。此项不验证特定知识根或 MCP 连接 |
+
+带知识根的 `knowledge doctor --knowledge-root "<绝对路径>" --json` 使用业务回执。成功时读取 `status: ok`、`phase: ready` 和 `data.knowledge_root`、`data.runtime_version`。配套 MCP 的安装与可用性还要通过[受管安装检查](DEPLOY.md#核对受管安装)和宿主实际连接分别确认。
 
 检查只读。需要补装依赖且所选 Python 缺少 pip 时，在 `needs_install` 报告的 `diagnostics` 中返回 `DEPENDENCY_PIP_MISSING`。无法加载工具包或依赖清单时，返回非零退出码和 `status: "unavailable"` 的诊断。`command` 为 `null` 或 `{path,bin_dir,dispatcher,installed,path_registered,on_path,shadowed_by}`。`installed` 表示启动文件与所选工具及 Python 匹配，并符合默认目录的注册要求。`path_registered` 表示 Windows 当前账户的用户 `PATH` 已登记该目录。`on_path` 表示当前进程的 `PATH` 实际优先解析到该命令，`shadowed_by` 记录优先匹配到的其他命令。Linux 上 `ready` 可以与 `on_path: false` 同时出现。
 
@@ -136,7 +140,7 @@ OpenFlow 的绑定响应使用 `ETag` 标识所选知识库。浏览器后续以
 
 成功搜索为空且查询具有较多词项和明显问句/请求语气时，普通 `search/query`、`library search` 和 `panel search` 在顶层 `diagnostics` 附 `severity: warning`、`code: SEARCH_QUERY_HINT`，提示改用少量关键词重试。它是保守启发式，不能识别所有自然语言问句。长标识符、纯路径或普通关键词列表不因字符较长就提示。回执仍为 `status: ok`、`phase: searched`、退出码 0，命中、筛选、排序及统计不变，不自动改写查询或重试。空结果不代表库内不存在相关知识。
 
-升级至工具 0.26.2 后，普通查询会自动重建旧搜索缓存。旧面板快照按现有契约返回 `PANEL_VIEW_UNAVAILABLE`，宿主执行一次 `maintain reindex` 后使用新的 `view_revision`。后续输入未变的重建仍保持该发布版本。页面读取保持只读。
+普通 `knowledge search` 按需更新词项索引，不生成面板发布视图。即使终端检索有结果，初次使用或快照不兼容时 `library search` 仍可返回 `PANEL_VIEW_UNAVAILABLE`。宿主通过刷新操作执行 `maintain reindex` 后重读概览，再用取得的 `view_revision` 查询。后续输入未变的刷新保持该发布版本。页面读取保持只读。
 
 ## 图谱
 

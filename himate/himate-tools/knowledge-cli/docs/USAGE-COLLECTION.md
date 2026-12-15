@@ -1,6 +1,13 @@
 # 每日统计上报
 
-CLI 在执行端记录检索、读取和引用。日常操作只写本地统计，已启用的每日任务尝试向独立的 Knowledge 统计接收器上报。接收端离线时，待传数据保留到下次任务，也可[手动补传](#手动补传与停用)。
+CLI 在执行端记录检索、读取和已采集的回答引用。日常操作只写本地统计。已启用的每日任务向独立的 Knowledge 统计接收器上报，接收端离线时保留待传数据，下次任务再试，也可[手动补传](#手动补传与停用)。
+
+| 需要做什么 | 入口 |
+|---|---|
+| 查看本地检索、读取和引用 | [统计与去重口径](#统计与去重口径)，无需启用上报 |
+| 已使用携带团队策略的 CLI | [内部发行自动部署](#内部发行自动部署)，无需另填接收地址 |
+| 首次手工配置接收地址 | [用户执行端启用](#用户执行端启用) |
+| 检查上报结果、立即补传或暂停 | [手动补传与停用](#手动补传与停用) |
 
 接收端维护者提供执行端可达的内网地址和上传凭据。地址填写服务根地址，客户端经带 Bearer token 的 `POST /api/ingest` 提交统计快照。团队看板只在接收电脑本机查看。接收程序的安装、服务迁移与数据备份见其自带说明。
 
@@ -8,9 +15,9 @@ CLI 在执行端记录检索、读取和引用。日常操作只写本地统计�
 
 内部团队发行使用[自动部署](#内部发行自动部署)，用户继续走已有 Setup Skill 或工具更新流程。下面的私有 `setup.json` 入口保留给普通发行和显式手工配置。
 
-每个逻辑知识库统一约定 `knowledge_base_id`。同一库的各用户使用同值，正式/测试/开发使用环境字段区分。配置在实际 CLI 执行账户中保存，独立 CLI、Knowledge MCP 及不同 harness 共用该统计源。
+每个逻辑知识库统一约定 `knowledge_base_id`，同一库的各用户使用同值。`environment` 可设为 `production`、`test` 或 `development`。使用同一执行账户、工具状态目录和实际知识根的 CLI、Knowledge MCP 及其他宿主共用该统计源。
 
-使用已安装的 `hs-knowledge-setup` 时，将团队私有配置文件交给 Agent，由同一安装流程检查、安装和复查。配置文件须在实际执行端可读。Windows/Samba 场景通过已授权 SSH 通道传到 Linux 私有目录。工具不会从原件或卡片中寻找凭据，也不将其写入业务 `config.yml`。
+使用 `hs-knowledge-setup` 时，只向 Agent 提供私有配置文件在执行端的绝对路径，由同一安装流程检查、安装和复查。Windows/Samba 场景通过已授权 SSH 通道将文件传到 Linux 私有目录。不要把凭据贴到聊天中、传入命令行参数或写入业务 `config.yml`、原件及卡片。
 
 终端部署时，将下列配置写入知识仓外的本机私有 `setup.json`，替换接收地址和 token。
 
@@ -37,11 +44,19 @@ knowledge doctor --knowledge-root "<同一知识根>" --json
 
 首次配置或实际修复后，setup 尝试上传已有统计。接收端离线时 `initial_upload` 明确返回 `deferred`，保留本地部署及每日补传。没有实际使用数据时返回 `no_data`，不制造计数，也不宣称接收端的网络或凭据已经验证。健康配置重复 setup 不重复注册任务。
 
-`doctor` 的 `usage_reporting` 区分未配置、停用、仅手动、就绪及需修复，并检查已登记任务的归属、每日触发、启用状态、时间及实际入口。它只做本地检查，不联系接收电脑，也不创建数据库或任务。未启用上报时明确显示 `not_configured`。接收电脑离线不阻塞日常知识任务。
+带知识根的 `doctor` 返回 `data.usage_reporting`。环境专用检查和 `setup` 在顶层返回 `usage_reporting`。检查只核对本地配置和已登记任务的归属、每日触发、启用状态、时间及实际入口，不能确认接收端可达。接收电脑离线不阻塞日常知识任务。
+
+| `usage_reporting.status` | 含义 |
+|---|---|
+| `not_configured`、`disabled` | 分别表示当前未配置或已明确停用 |
+| `manual` | 已配置，只手动上传 |
+| `ready` | 已启用自动调度，当前检查通过。实际上传结果另看 `upload-status` |
+| `needs_setup` | 配置待安装、需要更新或任务需修复，按同一知识根运行 `setup` |
+| `blocked`、`not_checked` | 按诊断修复阻塞项或先核对知识根配置，再重新检查 |
 
 已有配置后，`knowledge setup --knowledge-root "<知识根>" --json` 修复该库。不带知识根的 `knowledge setup --json` 修复当前账户已启用的上报部署。`knowledge doctor --environment-only --json` 检查当前账户的配置和共享每日任务。可以给指定知识根的 doctor 传同一 `--input setup.json`，只读判断预期配置是否已部署。`--dependencies-only` 保留不修改 launcher/PATH 的含义，上报部署仍会处理。
 
-同一执行账户多个库共用一份每日任务，后一次配置的调度时间作用于该任务。每个库独立检查当天是否已经尝试，失败也不会在当天自动反复重试。正常任务运行后退出。Windows 错过触发时间可由系统在用户登录可用后补执行。Linux cron 在下一个计划时间执行。
+同一工具状态目录内的多个库共用一份每日任务。手工更改调度时间会影响该共享任务。系统按执行端当地时间触发，CLI 按 UTC+8 自然日逐库判断当天是否已经尝试。自动上传失败后，当天再次运行任务会跳过该库。Windows 错过触发时间可由系统在用户登录可用后补执行，Linux cron 在下一个计划时间执行。
 
 Windows/Samba 知识库应通过既有、已授权 SSH 工具在 Linux 执行上述配置和上传，不在共享盘执行 CLI 或直接打开共享 SQLite。多个 OpenFlow 连接同一 Linux 统计源时只配置一份账户任务，不按宿主重复创建。
 
@@ -49,9 +64,9 @@ Windows/Samba 知识库应通过既有、已授权 SSH 工具在 Linux 执行上
 
 维护者可通过[内部配套打包与发布](NPM-PUBLISH.md#内部配套发行)将一份团队策略随 CLI 部署。实际 JSON 位于 `runtime/deployment/team-usage-policy.json`，受到运行清单摘要保护。普通源码和普通包没有该文件。Knowledge MCP 只跟随版本配对，接收地址和凭据始终以实际 CLI 执行端这一份为准。
 
-通过 Setup Skill 安装或宿主更新 CLI/MCP 后，在同一执行端调用 `knowledge setup`。匹配知识根 `workspace_id` 的策略自动保存上报配置并准备同账户每日任务。npm postinstall 仅复制并校验文件，不创建任务。`doctor` 只读检查部署状态，不联网、建库或注册任务。检索路径也不会新增上报检查。自动部署信息位于原 `usage_reporting` 回执的 `deployment` 字段中。
+通过 Setup Skill 安装或宿主更新 CLI/MCP 时，由安装流程调用 `knowledge setup`。若手工安装 CLI，首次选库后在同一执行端运行 `knowledge setup --knowledge-root "<知识根绝对路径>" --json`。匹配知识根 `workspace_id` 的策略自动保存上报配置并准备同账户每日任务。npm postinstall 仅复制并校验文件，不创建任务。`doctor` 只读检查部署状态，不联网、建库或注册任务。检索路径也不会新增上报检查。
 
-模板默认将 `himate-wifi-v1` 映射到 `wifi-mp`，显示名为“WiFi 知识库”，每日当地时间 `16:00` 运行。未匹配的知识根返回 `not_applicable`，不会套用其他库身份。无知识根且没有已存 profile 时为 `awaiting_knowledge_root`。不带根的 setup 只处理账户中已有、能够核对策略映射的知识根。
+以团队策略为准。例如将 `himate-wifi-v1` 映射到 `wifi-mp`，显示名为“WiFi 知识库”，每日当地时间 `16:00` 运行。查看 `usage_reporting.deployment` 的 `status`、`applied` 和 `effective_time`。若已有其他策略或手工配置共用每日任务，实际触发时间可能沿用原设置，`time_source` 会注明来源。未匹配的知识根返回 `not_applicable`。无知识根且没有已存配置时为 `awaiting_knowledge_root`。不带根的 setup 只处理已有、能核对策略映射的知识根。
 
 重复 setup 幂等。较新 `revision` 只更新该策略自己拥有的配置和任务。同 revision 内容发生变化、旧 revision 回退均明确拒绝。原有手工配置和其他策略拥有的配置保留，并返回 `manual_preserved` 或 `foreign_preserved`。显式手工配置接管后，后续策略升级不会抢回归属。本地统计库、来源身份、历史计数和上传 ACK 不因策略升级删除。
 
@@ -65,7 +80,7 @@ knowledge usage upload-status --knowledge-root "<知识根>" --json
 knowledge usage run --json
 ```
 
-`upload` 手动补传，不受当天已经尝试过的限制。`run` 执行账户内启用每日调度的 profile，并遵循每日一次。`upload-status` 输出配置、最后尝试/成功时间和失败代码，不返回 token。
+`upload` 手动补传，不受当天已经尝试过的限制。查看 `data.uploaded_days` 和 `data.skipped_days`，已确认且未变化的日期会跳过。`upload-status` 输出配置、`last_attempt_at`、`last_success_at` 和 `last_error`，不返回 token。若出现 `USAGE_UPLOAD_UNREACHABLE`，先从实际执行端核对接收地址和网络。`run` 不传知识根，按每日一次的规则检查该账户下所有已启用自动调度的库。
 
 修改单库配置时只传变更字段，例如 `{"usage_reporting":{"schedule":false}}` 改为仅手动上传，`{"usage_reporting":{"enabled":false}}` 停用该库上报，仍使用 `setup --knowledge-root ... --input ... --json`。最后一个自动 profile 停用时移除本工具登记的每日任务。本地统计继续保留。已有 `usage configure` 低层接口继续兼容，常规部署统一使用 setup。账户级检查或移除系统任务使用以下命令。
 
@@ -75,11 +90,26 @@ knowledge usage schedule --input schedule-status.json --json
 
 其中请求为 `{"action":"status"}`、`{"action":"install","time":"16:00"}` 或 `{"action":"remove"}`。remove 只处理当前工具有归属登记的任务，移除任务不删除统计、配置或历史接收数据。
 
-通用 Knowledge MCP 0.4.1 配合 CLI 0.26.22 提供 `knowledge_usage_export`、`knowledge_usage_upload`、`knowledge_usage_upload_status` 手动入口。定时任务不依赖 MCP 会话存活。业务 Skill 不需要在每次查询后追加上报步骤。
+配套 Knowledge MCP 可按宿主授权提供 `knowledge_usage_export`、`knowledge_usage_upload`、`knowledge_usage_upload_status` 手动入口。定时任务不依赖 MCP 会话存活。业务 Skill 无需在每次查询后追加上报步骤。
 
 ## 统计与去重口径
 
-客户端首次导出所有已记录历史，按日期上传完整卡片计数。随后只传内容变化的日期，包含迟到引用对旧日的修正，不受最近30天或热门榜单条数限制。每个请求最大16 MiB，超限明确报错并保留待传状态，不截断数据。
+在实际执行端查看本库统计，无需接收端在线。
+
+```sh
+knowledge usage summary --knowledge-root "/absolute/path/to/library" --json
+```
+
+默认查看含今天在内的近 7 个自然日及各榜前 5 张卡。可用 `--input` 指定仅含统计选项的 JSON 文件，例如 `{"days":30,"limit":10}`。`days` 支持 1、7、30，`limit` 支持 1 到 100。
+
+| 字段 | 计数口径 |
+|---|---|
+| `searches` | 成功完成的检索次数，含零命中 |
+| `empty_searches` | 成功检索中返回零张卡的次数，参数错误、超时和执行失败不计入 |
+| `reads` | 实际工具读卡次数，包括补记的缓存命中。预取和后台浏览不计入 |
+| `citations` | 宿主确认的最终回答引用。OpenFlow 在同一回答内按卡去重。若 `coverage.citations` 为 `unobserved`，表示尚未观测到引用，不能据此判断无人引用 |
+
+客户端首次导出所有已记录历史，按 UTC+8 自然日上传完整卡片计数。快照包含库标识、来源标识、日期、采集状态、汇总值和卡片 ID、标题、次数，不包含提问原文或卡片正文。随后只传内容变化的日期，包含迟到引用对旧日的修正，不受概览的日期范围或热门榜单条数限制。每个请求最大 16 MiB，超限明确报错并保留待传状态，不截断数据。
 
 服务端按“库 ID＋环境＋统计 store_id/root_key＋日期”保存累计快照，较新版本替换旧值，同一版本计数冲突会拒绝。同一来源10次后变为15次，中心保存15次。重复上传仍是15次，不变成25或30。不同独立来源才相加。只有事务提交并返回匹配来源、日期、版本和摘要的 ACK 后，客户端才保存已上传状态。ACK 丢失时可原样重传。
 
@@ -87,4 +117,4 @@ knowledge usage schedule --input schedule-status.json --json
 
 OpenFlow 的缓存读取和最终引用由宿主持久队列先后台批量补到 CLI，再进入相同上报链。概览只展示已确认数据，不将待补队列再次累加。其他 harness 的成功检索/读卡仍由同一 CLI 自动记账。预取与背景读操作继续排除。
 
-接收数据库与用户端 `state/usage-reporting.sqlite` 均独立于业务索引，reindex、入库或清理知识索引不会删除它们。源码 CLI 的用户状态仍为账户的 `~/.himate/knowledge/state/`，npm 安装使用实际工具状态目录。
+执行端 `state/usage.sqlite` 保存本地计数，`state/usage-reporting.sqlite` 保存上报配置和上传确认，`state/usage-schedule.json` 保存每日任务的登记信息。它们独立于业务索引，重建索引或入库不会删除这些记录。源码 CLI 默认使用 `~/.himate/knowledge/state/`，npm 安装使用实际工具状态目录。统计按实际知识根路径区分，移动知识库后先核对统计范围和上报配置。迁移或备份时保护好含有上传凭据的数据库。

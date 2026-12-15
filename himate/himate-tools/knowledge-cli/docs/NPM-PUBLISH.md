@@ -18,23 +18,51 @@ CLI 和模型使用两个独立 npm 包。
 max_body_size: 1gb
 ```
 
-首次发布前登录。
+发布使用 token，向维护者获取后**内联到命令里**，不写入 `~/.npmrc`，也不提交到仓库。先验证 token 有效：
 
 ```bash
-npm adduser --registry http://100.102.196.131:4873
+npm whoami --registry http://100.102.196.131:4873/ --//100.102.196.131:4873/:_authToken=<TOKEN>
 ```
+
+返回账号名即有效；返回 401 说明 token 失效。
 
 ## 2. 发布
 
-```bash
-# CLI
-cd <himate-tools>/knowledge-cli
-npm publish --registry http://100.102.196.131:4873
+三个包都发布到同一个内网源。发布前先确认目标版本不存在：
 
-# 模型
-cd <himate-tools>/knowledge-cli/distribution/models
-npm publish --registry http://100.102.196.131:4873
+```bash
+REG=http://100.102.196.131:4873/
+npm view @himate/knowledge-cli version --registry $REG
+npm view @himate/knowledge-mcp version --registry $REG
 ```
+
+### 2.1 CLI
+
+`publishConfig.access` 已设为 `public`，`prepublishOnly` 发布守卫会在从目录发布时自动执行。
+
+```bash
+cd <himate-tools>/knowledge-cli && npm publish --registry http://100.102.196.131:4873/ --//100.102.196.131:4873/:_authToken=<TOKEN>
+```
+
+### 2.2 模型包
+
+```bash
+cd <himate-tools>/knowledge-cli/distribution/models && npm publish --registry http://100.102.196.131:4873/ --access public --//100.102.196.131:4873/:_authToken=<TOKEN>
+```
+
+### 2.3 MCP
+
+MCP 未配置 `publishConfig`，需显式加 `--access public`。发布前先跑 `check`：
+
+```bash
+cd <himate-tools>/knowledge-mcp && npm run check && npm publish --registry http://100.102.196.131:4873/ --access public --//100.102.196.131:4873/:_authToken=<TOKEN>
+```
+
+先发 CLI、再发 MCP。MCP 的 `knowledgeCompatibility.cli` 声明兼容的 CLI 版本与范围，两包版本需同步更新，避免宿主装上不兼容组合。
+
+> 需要携带团队统计策略的内部配套包，不要用上述直接发布命令，走下方[内部配套发行](#内部配套发行)入口。
+
+> token 内联会进入 shell history / 进程列表，敏感机器上用完执行 `history -c`。
 
 ## 3. 安装
 

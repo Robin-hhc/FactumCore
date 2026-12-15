@@ -18,4 +18,4 @@ knowledge --version
 knowledge setup
 ```
 
-CLI 源码归位不改变 npm 包名、命令或账户下的 `~/.himate/knowledge` 安装根。独立 MCP 的开发与交付遵循单独冻结的公开契约。统计接收器通过版本化 HTTP 协议与上报端对接，程序与数据独立部署，不导入 CLI/MCP。
+CLI 源码归位不改变 npm 包名、命令或账户下的 `~/.himate/knowledge` 安装根。独立 MCP 的开发与交付遵循单独冻结的公开契约。统计接收器通过版本化 HTTP 协议与上报端对接，程序与数据独立部署，不导入 CLI/MCP。维护者发布 CLI、模型包和 MCP 时使用 token 内联的一行命令，见 [npm 发布与安装](knowledge-cli/docs/NPM-PUBLISH.md)。

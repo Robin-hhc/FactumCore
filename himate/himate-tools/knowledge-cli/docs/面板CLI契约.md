@@ -3,7 +3,7 @@
 终端、Agent 和 OpenFlow 使用同一套 `knowledge` 命令与结果。宿主保存用户选择的知识根。启动 MCP 和调用 CLI 业务命令时传入实际执行端的 `--knowledge-root` 绝对路径，JSON 请求通过 stdin 传递。Windows 选择 Samba 映射目录时，通过 SSH 在 Linux 执行端使用对应的 Linux 路径。仅检查环境或安装基础依赖可在选择知识库前完成。可用 `HIMATE_KNOWLEDGE_PYTHON` 或宿主的 `OPENFLOW_KNOWLEDGE_PYTHON` 指定解释器。仍从源码部署的宿主可显式设置 `OPENFLOW_KNOWLEDGE_TOOLKIT_ROOT`。
 
 ```sh
-printf '%s' '{"limit":20}' | python -B /absolute/tool/root/knowledge.py library cards --knowledge-root /absolute/knowledge/root --input - --json
+printf '%s' '{"limit":20}' | knowledge library cards --knowledge-root /absolute/knowledge/root --input - --json
 ```
 
 成功读取 `status: "ok"` 和 `data`。失败读取 `diagnostics[].code` 和 `message`。卡、来源、路径等 ID 相对已绑定知识根解释。
@@ -12,67 +12,67 @@ printf '%s' '{"limit":20}' | python -B /absolute/tool/root/knowledge.py library 
 
 ## 本地使用统计
 
-CLI 0.26.23 将用户端统计上报部署纳入 `setup --knowledge-root ROOT --input setup.json`；输入仅接受 `{"usage_reporting":{...}}`，内层沿用下述上报配置契约。rooted doctor 可传同一输入做只读预期配置检查，普通 doctor 检查已保存配置；environment-only 检查账户共享每日任务。回执新增 `usage_reporting`，含 `status`、`required`、`configured`、诊断和安全任务摘要，不返回 token。未配置时为可选 `not_configured`，本地缺项通过 setup 修复；doctor 不访问接收端。环境专用回执继续使用 `ready/needs_cli/needs_install`，`environment_status` 保留基础依赖/launcher状态，避免统计任务缺失触发无关 pip 安装。安装后首次上传失败时 `initial_upload.status=deferred`，本地就绪状态保留。详见[每日统计上报](USAGE-COLLECTION.md)。
+从 CLI 0.26.23 起，执行端可用 `setup --knowledge-root ROOT --input setup.json` 部署统计上报。输入仅接受 `{"usage_reporting":{...}}`，内层沿用下述上报配置契约。带知识根的 `doctor` 可传同一输入做只读预期配置检查，普通 doctor 检查已保存配置。environment-only 检查账户共享每日任务。回执新增 `usage_reporting`，含 `status`、`required`、`configured`、诊断和安全任务摘要，不返回 token。未配置时为可选 `not_configured`，本地缺项通过 setup 修复。doctor 不访问接收端。环境专用回执继续使用 `ready/needs_cli/needs_install`，`environment_status` 保留基础依赖/launcher状态，避免统计任务缺失触发无关 pip 安装。安装后首次上传失败时 `initial_upload.status=deferred`，本地就绪状态保留。详见[每日统计上报](USAGE-COLLECTION.md)。
 
-CLI 在实际执行端自动统计成功的检索和读卡：`search`、`read`、`query` 及 `library/panel search/read` 沿用同一口径。每次成功检索计一次，成功返回零张卡另计一次无结果；失败、超时和参数错误不算无结果。统计不改变原业务响应，也不需要 Skill 增加操作。
+CLI 在实际执行端自动统计成功的检索和读卡。`search`、`read`、`query` 及 `library/panel search/read` 沿用同一口径。每次成功检索计一次，成功返回零张卡另计一次无结果。失败、超时和参数错误不算无结果。统计不改变原业务响应，也不需要 Skill 增加操作。
 
 | 动作 | 请求 | 成功结果 |
 | --- | --- | --- |
-| `usage summary` | `{days?,limit?,include_card_counts?}` | `phase: "listed"`；只读本地统计 |
-| `usage sync` | `{days?,limit?,include_card_counts?,events:[event],incomplete?}` | `phase: "synced"`；原子补记缓存读取/最终引用并返回统计及 `acknowledged_event_ids` |
+| `usage summary` | `{days?,limit?,include_card_counts?}` | `phase: "listed"`。只读本地统计 |
+| `usage sync` | `{days?,limit?,include_card_counts?,events:[event],incomplete?}` | `phase: "synced"`。原子补记缓存读取/最终引用并返回统计及 `acknowledged_event_ids` |
 
-`days` 为 1、7、30，默认7，按北京时间自然日计算，包含今日；`limit` 为1至100，默认5；`include_card_counts` 为布尔值，默认false。统计结果 `data` 含：
+`days` 可选 1、7、30，默认 7，按北京时间自然日计算，包含今日。`limit` 为 1 至 100，默认 5。`include_card_counts` 为布尔值，默认 `false`。统计结果 `data` 包含下列字段。
 
 - `schema_version: "1.0"`、`state: "ready" | "not_recorded"`、`timezone: "+08:00"` 和包含端点的 `window: {start_date,end_date}`。
-- `totals: {searches,empty_searches,reads,citations}`，以及 `rankings: {reads,citations}`。每条卡为 `{card_id,title,reads,citations}`；榜单按对应次数倒序、同分按卡ID稳定排序，零次项不进入该榜。
-- `daily` 按日期升序覆盖完整窗口，每个 `+08:00` 自然日一项 `{date:"YYYY-MM-DD",searches,empty_searches,reads,citations}`，长度恰为 1、7 或 30。知识根未开始记录，或日期早于 `recorded_since` 转换到 `+08:00` 后的开始日时，四项为 `null`，表示未采集；开始日及之后无行补 `0`，但 `coverage.citations: "unobserved"` 时，引用列仍整列为 `null`，不能画成已确认的零线。每列有值项均为非负整数，过滤 `null` 后分别求和等于窗口 `totals` 的对应列；未观测引用的空和为 0，保留原总数契约，不代表已确认没有引用。已有 `coverage.incomplete` 仍标识已知采集缺口，不额外推断每天完整性。
-- 显式选择时返回完整窗口 `card_counts`，不截断为排行榜前几项。`sources` 提供 `{store_id,root_key,kind,revision,recorded_since}`，支持后续识别同一来源的累计快照。`recorded_since` 为该根真实操作和已接收补报事件的最早发生时间；后到的历史补报可将它前移。
-- `coverage.citations` 为 `unobserved`，直到实际接收到该知识根的引用补报后为 `observed`。这是该根曾观测到引用的全局标记，不随统计窗口变化，也不证明历史或逐日完整性；已观测引用即使在窗口外，窗口内的引用量仍可为 0。`coverage.incomplete` 标记已知采集缺口，不能把缺失统计解释成零使用。
+- `totals: {searches,empty_searches,reads,citations}`，以及 `rankings: {reads,citations}`。每条卡为 `{card_id,title,reads,citations}`。榜单按对应次数倒序、同分按卡ID稳定排序，零次项不进入该榜。
+- `daily` 按日期升序覆盖完整窗口，每个 `+08:00` 自然日一项 `{date:"YYYY-MM-DD",searches,empty_searches,reads,citations}`，长度恰为 1、7 或 30。知识根未开始记录，或日期早于 `recorded_since` 转换到 `+08:00` 后的开始日时，四项为 `null`，表示未采集。开始日及之后无行补 `0`，但 `coverage.citations: "unobserved"` 时，引用列仍整列为 `null`，不能画成已确认的零线。每列有值项均为非负整数，过滤 `null` 后分别求和等于窗口 `totals` 的对应列。未观测引用的空和为 0，保留原总数契约，不代表已确认没有引用。已有 `coverage.incomplete` 仍标识已知采集缺口，不额外推断每天完整性。
+- 显式选择时返回完整窗口 `card_counts`，不截断为排行榜前几项。`sources` 提供 `{store_id,root_key,kind,revision,recorded_since}`，支持后续识别同一来源的累计快照。`recorded_since` 为该根真实操作和已接收补报事件的最早发生时间。后到的历史补报可将它前移。
+- `coverage.citations` 为 `unobserved`，直到实际接收到该知识根的引用补报后为 `observed`。这是该根曾观测到引用的全局标记，不随统计窗口变化，也不证明历史或逐日完整性。已观测引用即使在窗口外，窗口内的引用量仍可为 0。`coverage.incomplete` 标记已知采集缺口，不能把缺失统计解释成零使用。
 
-每个补报事件只接受 `{event_id,type,card_id,title?,occurred_at}`。`event_id` 为1至160个 ASCII 字母、数字或 `_.:-`；`type` 为 `cache_read` 或 `citation`；`card_id` 为非空且无控制字符的字符串，最长256；标题最长512。`occurred_at` 为 UTC Unix毫秒整数，日计数归入实际发生日。一次最多500项，整批参数及事件先验证，再在同一事务内去重和累加；同一知识根中相同ID和内容重传不增加计数，相同ID不同内容报 `USAGE_EVENT_CONFLICT` 并回滚整批。只有提交成功才返回 ACK；响应丢失可原样重试。
+每个补报事件只接受 `{event_id,type,card_id,title?,occurred_at}`。`event_id` 为1至160个 ASCII 字母、数字或 `_.:-`。`type` 为 `cache_read` 或 `citation`。`card_id` 为非空且无控制字符的字符串，最长256。标题最长512。`occurred_at` 为 UTC Unix毫秒整数，日计数归入实际发生日。一次最多500项，整批参数及事件先验证，再在同一事务内去重和累加。同一知识根中相同ID和内容重传不增加计数，相同ID不同内容报 `USAGE_EVENT_CONFLICT` 并回滚整批。只有提交成功才返回 ACK。响应丢失可原样重试。
 
-宿主将实际缓存命中补为 `cache_read`，将完成回答的实际知识卡引用补为 `citation`；按消息和卡去重后使用稳定事件ID。真实执行的 CLI 读卡已自动记录，不再补一条缓存读取。宿主内部预取、人工预览等后台读操作使用 `--usage-origin background` 排除工具使用计数；实际 Agent 工具调用沿用默认 `tool`。这按操作性质区分，不按使用哪种 harness 排除。
+宿主将实际缓存命中补为 `cache_read`，将完成回答的实际知识卡引用补为 `citation`。按消息和卡去重后使用稳定事件ID。真实执行的 CLI 读卡已自动记录，不再补一条缓存读取。宿主内部预取、人工预览等后台读操作使用 `--usage-origin background` 排除工具使用计数。实际 Agent 工具调用沿用默认 `tool`。这按操作性质区分，不按使用哪种 harness 排除。
 
-统计保存在执行账户的工具状态目录 `state/usage.sqlite`，与知识库的 `artifacts/knowledge.sqlite` 分开；源码启动使用该账户的 `~/.himate/knowledge/state/usage.sqlite`。Windows绑定Samba时，通过既有SSH链路在Linux执行并读写统计，不从Windows打开Samba上的统计库。统计未启用过时 `summary` 不创建目录或索引；存储不可用时显式报 `USAGE_UNAVAILABLE`，不返回伪零。自动计数写入失败仅向stderr给出 `USAGE_RECORD_FAILED`，不影响知识查询结果；可保存时会留下保守的缺口标记。
+统计保存在执行账户的工具状态目录 `state/usage.sqlite`，与知识库的 `artifacts/knowledge.sqlite` 分开。源码启动使用该账户的 `~/.himate/knowledge/state/usage.sqlite`。Windows 绑定 Samba 时，通过既有 SSH 链路在 Linux 执行并读写统计，不从 Windows 打开 Samba 上的统计库。统计未启用过时 `summary` 不创建目录或索引。存储不可用时显式报 `USAGE_UNAVAILABLE`，不返回伪零。自动计数写入失败仅向 stderr 给出 `USAGE_RECORD_FAILED`，不影响知识查询结果。可保存时会留下保守的缺口标记。
 
-`usage sync` 仅向当前本机或SSH执行端保存补充事件；两个命令均不连接汇总平台、不创建上传任务，不保存查询文本、回答正文或源码内容。
+`usage sync` 仅向当前本机或SSH执行端保存补充事件。两个命令均不连接汇总平台、不创建上传任务，不保存查询文本、回答正文或源码内容。
 
 ### 显式团队上报（CLI 0.26.22）
 
-`sync` 可选 `incomplete` 必须是布尔值；`true` 将宿主已知漏采单调保存在同一 CLI 来源，事件为空也可补报。持久成功才返回 `acknowledged_incomplete: true`；`false` 不清除历史缺口。宿主只在收到该确认后停止当前执行目标的空队列缺口重报，重启或目标变化可幂等续办。
+`sync` 可选 `incomplete` 必须是布尔值。`true` 将宿主已知漏采单调保存在同一 CLI 来源，事件为空也可补报。持久成功才返回 `acknowledged_incomplete: true`。`false` 不清除历史缺口。宿主只在收到该确认后停止当前执行目标的空队列缺口重报，重启或目标变化可幂等续办。
 
-如果尚未留存任何成功操作，首次缺口通知会创建零计数、`revision: 0` 且 `incomplete: true` 的来源/当日快照，使中心能展示“未完整采集”；这不增加检索、读取或引用次数。此时 `recorded_since` 为最早已收到的缺口通知时间，后续真实操作或历史事件仍可将它前移。
+如果尚未留存任何成功操作，首次缺口通知会创建零计数、`revision: 0` 且 `incomplete: true` 的来源/当日快照，使中心能展示“未完整采集”。这不增加检索、读取或引用次数。此时 `recorded_since` 为最早已收到的缺口通知时间，后续真实操作或历史事件仍可将它前移。
 
-`usage configure/export/upload/upload-status` 使用同一实际知识根；`usage run/schedule` 为账户级命令，不接受知识根。新能力默认关闭，启用后由系统每日任务上传，summary/sync 的本地职责保持不变。接收服务与看板由同级独立的 [knowledge-collector](../../knowledge-collector/README.md) 提供，不属于 CLI/MCP；旧 `usage collector` 仅返回 `USAGE_COLLECTOR_MOVED` 迁移指引。完整请求、部署和离线/幂等语义见[每日统计与团队看板](USAGE-COLLECTION.md)。
+`usage configure/export/upload/upload-status` 使用同一实际知识根。`usage run/schedule` 为账户级命令，不接受知识根。新能力默认关闭，启用后由系统每日任务上传，summary/sync 的本地职责保持不变。接收服务与看板由独立的 `knowledge-collector` 提供。旧 `usage collector` 仅返回 `USAGE_COLLECTOR_MOVED` 迁移指引。完整请求、部署和离线/幂等语义见[每日统计上报](USAGE-COLLECTION.md)。
 
-导出请求为 `{knowledge_base_id,knowledge_base_name?,environment?}`，返回所有已记录日期的完整累计快照；不会仅返回前几张卡。配置请求支持 `{collector_url,token,knowledge_base_id,knowledge_base_name?,environment?,enabled?,schedule?,time?}`；首次必须给地址、token 和稳定库 ID，之后可只传变更字段。`upload` 和 `upload-status` 接受空请求；上传失败返回非零退出及 `failed` 回执，已确认日期保留，未确认日期下次补传。`run` 遵守每库每日尝试一次，手动 upload 可立即补传。
+导出请求为 `{knowledge_base_id,knowledge_base_name?,environment?}`，返回所有已记录日期的完整累计快照。不会仅返回前几张卡。配置请求支持 `{collector_url,token,knowledge_base_id,knowledge_base_name?,environment?,enabled?,schedule?,time?}`。首次必须给地址、token 和稳定库 ID，之后可只传变更字段。`upload` 和 `upload-status` 接受空请求。上传失败返回非零退出及 `failed` 回执，已确认日期保留，未确认日期下次补传。`run` 遵守每库每日尝试一次，手动 upload 可立即补传。
 
 接收端对每来源/日期的累计值做版本覆盖，不直接累加上传次数。引用覆盖和采集缺口一同上传，上传不包含查询/回答/卡片正文、源码或本地绝对知识根。用户端及接收端状态均与 `artifacts/knowledge.sqlite` 分开。
 
 ## 知识仓 Git 上库
 
-`knowledge repo status` 和 `knowledge repo commit` 操作 `--knowledge-root` 指定的独立 Git 仓根，接受 `--input <JSON文件或-> --json`。该根必须是实际 Git 仓根，不能借用父仓。固定以本地 `origin/master..HEAD` 计数；命令不拉取远端或切换分支。
+`knowledge repo status` 和 `knowledge repo commit` 操作 `--knowledge-root` 指定的独立 Git 仓根，接受 `--input <JSON文件或-> --json`。该根必须是实际 Git 仓根，不能借用父仓。固定以本地 `origin/master..HEAD` 计数。命令不拉取远端或切换分支。
 
 | 动作 | 请求 | 成功结果 |
 | --- | --- | --- |
-| `repo status` | `{}` | `phase: "ready"`；`data` 含 `knowledge_root`、`branch`、`pending_commits`、`latest_commit: {sha,subject,message,change_id}`、`dts` 和 `changes` |
-| `repo commit` | `{approved:true,message?,dts?,upload?}` | `phase: "committed"` 或 `"uploaded"`；`data` 含 `knowledge_root`、`commit_sha`、`mode`、`pending_commits`、`change_id`、`uploaded` 和 `commands`，识别到上传链接时含 `cr_url` |
+| `repo status` | `{}` | `phase: "ready"`。`data` 含 `knowledge_root`、`branch`、`pending_commits`、`latest_commit: {sha,subject,message,change_id}`、`dts` 和 `changes` |
+| `repo commit` | `{approved:true,message?,dts?,upload?}` | `phase: "committed"` 或 `"uploaded"`。`data` 含 `knowledge_root`、`commit_sha`、`mode`、`pending_commits`、`change_id`、`uploaded` 和 `commands`，识别到上传链接时含 `cr_url` |
 
-`status` 只读；`changes` 保留 `git status --short` 原文，`dts` 无本地记录时为 `null`。`commit` 必须显式提供 `approved: true`。`message` 和 `dts` 传入时须为非空白字符串，保留原文；`upload` 为布尔值，默认 `false`。不接受自定义 Git 参数、仓根覆盖或额外字段。
+`status` 只读。`changes` 保留 `git status --short` 原文，`dts` 无本地记录时为 `null`。`commit` 必须显式提供 `approved: true`。`message` 和 `dts` 传入时须为非空白字符串，保留原文。`upload` 为布尔值，默认 `false`。不接受自定义 Git 参数、仓根覆盖或额外字段。
 
-`commit` 先确保实际知识仓的 `.scratch/` 被忽略，必要时补写 `.gitignore`，然后执行 `git add .`。`.scratch` 已有被 Git 跟踪的文件时停止，避免将本地记录上库。没有未合入提交时，必须传入完整 `message` 并原样创建提交；已有未合入提交时，仅执行 `git commit --amend --no-edit`，沿用最新一笔的正文和 Change-Id，传入的新 `message` 不替换原文。Git 对 amend 正文末尾换行的处理遵循该固定命令。
+`commit` 先确保实际知识仓的 `.scratch/` 被忽略，必要时补写 `.gitignore`，然后执行 `git add .`。`.scratch` 已有被 Git 跟踪的文件时停止，避免将本地记录上库。没有未合入提交时，必须传入完整 `message` 并原样创建提交。已有未合入提交时，仅执行 `git commit --amend --no-edit`，沿用最新一笔的正文和 Change-Id，传入的新 `message` 不替换原文。Git 对 amend 正文末尾换行的处理遵循该固定命令。
 
 提交成功后，若提供了 `dts`，将其作为不解释格式的用户值记录到 `.scratch/hs-knowledge-commit/dts.json`。`upload: true` 随后执行固定的 `git mm upload . -y`，CR 链接按既有 helper 的规则识别。模板、摘要、Team 和 DTS 业务交互由调用方负责。
 
-`commands` 中每项记录 `argv`、`stdout`、`stderr`、`returncode`。失败返回既有 JSON 错误结果，保留 `data.completed_phase`、`data.failed_phase`、命令记录和已取得的本地 `commit_sha`；停止后续动作且不自动重试。状态操作共享 30 秒预算，上库操作共享 110 秒预算，各 Git 子命令使用剩余时间；预算耗尽返回 `REPO_COMMAND_TIMEOUT`，该命令的 `returncode` 为 `null`。
+`commands` 中每项记录 `argv`、`stdout`、`stderr`、`returncode`。失败返回既有 JSON 错误结果，保留 `data.completed_phase`、`data.failed_phase`、命令记录和已取得的本地 `commit_sha`。停止后续动作且不自动重试。状态操作共享 30 秒预算，上库操作共享 110 秒预算，各 Git 子命令使用剩余时间。预算耗尽返回 `REPO_COMMAND_TIMEOUT`，该命令的 `returncode` 为 `null`。
 
 ## 巡检文档变化
 
-`patrol plan` 将文档新增、修改、删除和恢复返回为 `needs_ingest`，`data.next_file.task_type` 为 `document_ingest`；代码引用维护返回 `needs_maintenance` 和 `card_maintenance`。调用方沿用实际 `change` 值，不把文档删除改派为代码维护。
+`patrol plan` 将文档新增、修改、删除和恢复返回为 `needs_ingest`，`data.next_file.task_type` 为 `document_ingest`。代码引用维护返回 `needs_maintenance` 和 `card_maintenance`。调用方沿用实际 `change` 值，不把文档删除改派为代码维护。
 
-已登记文档删除后，`ingest scan` 返回 `prepared`，其中 `source.change: deleted`、`source.exists: false`、`source.hash: null`。不存在的原件没有解析稿或阅读覆盖；任务的 `document_deletion` 固定原卡、剩余文档及入链范围。沿用 `ingest check/commit` 检查并发布候选和删除清单，代码维护仍不允许删卡。没有剩余原文档来源的卡必须删除，多源候选只能使用固定的剩余来源；内容取舍由作者及独立 reviewer 核对。
+已登记文档删除后，`ingest scan` 返回 `prepared`，其中 `source.change: deleted`、`source.exists: false`、`source.hash: null`。不存在的原件没有解析稿或阅读覆盖。任务的 `document_deletion` 固定原卡、剩余文档及入链范围。沿用 `ingest check/commit` 检查并发布候选和删除清单，代码维护仍不允许删卡。没有剩余原文档来源的卡必须删除，多源候选只能使用固定的剩余来源。内容取舍由作者及独立 reviewer 核对。
 
-删除清单也是实际变更，纯删除不属于零修改。发布回执的 `deleted` 列出实际删除路径，来源登记保留身份并记为 `processed_exists: false`。已处理且没有残留引用的删除不重复产生待办；文档恢复后重新进入文档入库。已审输入或候选变化时拒绝旧凭据，部分发布按同批恢复，不先登记完成。
+删除清单也是实际变更，纯删除不属于零修改。发布回执的 `deleted` 列出实际删除路径，来源登记保留身份并记为 `processed_exists: false`。已处理且没有残留引用的删除不重复产生待办。文档恢复后重新进入文档入库。已审输入或候选变化时拒绝旧凭据，部分发布按同批恢复，不先登记完成。
 
 ## 环境检查和安装
 
@@ -88,11 +88,19 @@ CLI 在实际执行端自动统计成功的检索和读卡：`search`、`read`�
 
 `doctor --environment-only` 和 `doctor --knowledge-root <目录>` 默认检查基础依赖。`--capability documents` 选择完整文档解析锁。`--capability libreoffice` 再验证后备渲染程序，`LIBREOFFICE_MISSING` 表示缺少命令，`LIBREOFFICE_COMMAND_UNAVAILABLE` 表示无法运行选中的命令。指定知识根时，`doctor` 也会校验规则和知识库配置，缺项时返回 `blocked`，退出码为 3。文档业务命令按需报告 `PARSER_DEPENDENCIES_REQUIRED`、`PARSER_MODELS_REQUIRED` 或 `LIBREOFFICE_MISSING`。缺项补齐后可以重试同一个来源。
 
-指定知识根的检查在 `data.configuration.status: "verified"` 时提供 `data.configuration.code_root`，值为按该知识根实际配置解析的执行端绝对源码目录。它使用与业务命令相同的配置路径基准，不要求源码目录已经检出，也不读取源码或知识卡。配置未验证时不返回该字段。宿主发起本机源码分析时可先用该目录设置会话工作区；SSH 执行端返回的路径属于远端，不能据此设置本机工作区。
+指定知识根的检查在 `data.configuration.status: "verified"` 时提供 `data.configuration.code_root`，值为按该知识根实际配置解析的执行端绝对源码目录。它使用与业务命令相同的配置路径基准，不要求源码目录已经检出，也不读取源码或知识卡。配置未验证时不返回该字段。宿主发起本机源码分析时可先用该目录设置会话工作区。SSH 执行端返回的路径属于远端，不能据此设置本机工作区。
 
-`knowledge setup --jsonl` 发出 `checking`、按需的 `installing` 和 `registering`，以及 `verifying`，最后发送一条结果。`installing` 阶段按缺项安装锁定的 Python 依赖，并在 Ubuntu、Debian 上通过 apt 安装缺失的 LibreOffice Writer。成功时最终状态为 `ready`，退出码为 0，`python` 指向通过复查的解释器。失败结果带 `phase`、`code`、`message` 和 `diagnostics` 并退出非零，可用的本机日志路径由 `log_path` 给出。只需要最终一条结果时使用 `setup --json`。重复执行会跳过已完成的安装阶段，复用 npm 启动器或按需准备手动安装的启动器。
+`knowledge setup --jsonl` 发出 `checking`、按需的 `installing` 和 `registering`，以及 `verifying`，最后发送一条结果。`installing` 阶段按缺项安装锁定的 Python 依赖。显式选择 `--capability libreoffice` 时，在 Ubuntu、Debian 上可通过 apt 安装缺失的 LibreOffice Writer。成功时最终状态为 `ready`，退出码为 0，`python` 指向通过复查的解释器。失败结果带 `phase`、`code`、`message` 和 `diagnostics` 并退出非零，可用的本机日志路径由 `log_path` 给出。只需要最终一条结果时使用 `setup --json`。重复执行会跳过已完成的安装阶段，复用 npm 启动器或按需准备手动安装的启动器。
 
-OpenFlow 用 `POST /api/knowledge/environment/check` 检查，用 `POST /api/knowledge/environment/install` 开启后台基础安装，两者以 JSON `{}` 提交。缺少本地 CLI 时，用户确认后以 `{"approved":true}` 请求 `POST /api/knowledge/environment/install-cli`，由宿主尝试安装 CLI。用 `GET /api/knowledge/environment/install` 查询当前任务。宿主同一时间执行一项安装。安装执行端依赖时转发 `setup --jsonl` 的阶段进度，以退出码和最终 `ready` 报告判定成功。Windows 绑定 Samba 后通过 SSH MCP 检查对端环境，安装由 SSH 账户在 Linux 对端执行。面板业务命令仍兼容旧 `panel` 命令。
+OpenFlow 通过 `POST /api/knowledge/environment/check` 和空 JSON 对象检查工具环境。选择知识根后，宿主按以下顺序处理绑定与修复。
+
+| 步骤 | 请求 | 处理 |
+|---|---|---|
+| 检查所选目录 | `POST /api/knowledge/binding/check`，只传 `{knowledgeRoot}` | 无效目录由用户重选，SSH 异常回连接配置，环境缺项进入准备或修复流程 |
+| 启动安装会话 | `POST /api/knowledge/binding/setup`，只传检查返回的 `{checkId}` | 由 Setup Skill 在实际执行端补齐缺项，返回 `setupId` 和会话信息 |
+| 查询进度 | `GET /api/knowledge/binding/setup/:setupId` | 完成后复查环境、绑定结果与所选目录 |
+
+Windows 通过 Samba 选择 Linux 知识库时，检查和安装都在同一 SSH 账户执行。兼容接口 `POST /api/knowledge/environment/install` 接受 `{}`，`POST /api/knowledge/environment/install-cli` 接受 `{"approved":true}`，`GET /api/knowledge/environment/install` 查询后台安装任务。
 
 ## 面板操作
 
@@ -108,7 +116,7 @@ OpenFlow 用 `POST /api/knowledge/environment/check` 检查，用 `POST /api/kno
 | `library graph` | `{scope:"global",view_revision?}` | `{view_revision,nodes,edges,node_count,edge_count,truncated}` |
 | `library graph` | `{scope:"neighbors",node_id,view_revision?,kinds?,cursor?,limit?}` | `{view_revision,nodes,edges,next_cursor}` |
 | `raw list` | `{path?,cursor?,limit?}` | `{path,items:[{name,path,kind,size,category?,empty?}],next_cursor}` |
-| `raw path` | `{path}` | `{name,path,kind,size,absolute_path}`，供可信文件服务使用 |
+| `raw path` | `{path,path_base?}` | `{name,path,kind,size,absolute_path}`，供可信文件服务使用 |
 | `raw save` | `{path,staged_path,expected_size?,expected_sha256?}` | `{name,path,kind,size,sha256}` |
 | `raw mkdir` | `{path}` | `{path}`，阶段 `created` |
 | `raw rmdir` | `{path}` | `{path}`，阶段 `removed` |
@@ -120,22 +128,22 @@ OpenFlow 的绑定响应使用 `ETag` 标识所选知识库。浏览器后续以
 
 `/api/knowledge/operation` 只接受已列入宿主允许列表的操作及参数。发布卡片的路径深链由宿主先查出卡 ID，再调用 `library read`，并核对返回的卡 ID 和路径。CLI 的 `library read` 接收 `card_id` 和可选的 `view_revision`。
 
-普通 `read` 和发布视图的 `library read` 使用相同的阅读输出规则：顶层 `code_ref` 与 `metadata.code_ref` 不返回程序管理的 `evidence_version`。正文、来源 ID、行号、符号及历史快照定位等字段保持原有语义，无需增加治理或图谱模式参数。原始卡片及内部治理读取保留完整指纹，用于代码变化判断、核验和发布；阅读结果不作为完整卡头回写。过滤在返回时执行，已有发布索引无需为此重建；宿主升级后应清除旧读卡响应缓存或重启。
+普通 `read` 和发布视图的 `library read` 使用相同的阅读输出规则。顶层 `code_ref` 与 `metadata.code_ref` 不返回程序管理的 `evidence_version`。正文、来源 ID、行号、符号及历史快照定位等字段保持原有语义，无需增加治理或图谱模式参数。原始卡片及内部治理读取保留完整指纹，用于代码变化判断、核验和发布。阅读结果不作为完整卡头回写。过滤在返回时执行，已有发布索引无需为此重建。宿主升级后应清除旧读卡响应缓存或重启。
 
-`overview` 的文档和代码数量分别去重统计被正式卡引用的来源。类型项为 `{type,count}`，最近卡片为 `{id,title,type,updated_at}`，按已发布输入的文件修改时间纳秒值倒序、同值按 ID 排序，取至多 10 张。`updated_at` 来自 `panel_card_inputs.mtime_ns`，返回 UTC ISO8601，截断到秒，例如 `2026-12-01T23:59:59Z`；含义是知识卡文件修改时间，不是内容审核或入库发布时间。前端以“文件更新日期”标注，按 `Asia/Shanghai` 显示日期。同索引版本的旧 overview JSON 缺少该字段时，读取会从现有已发布输入元数据补齐，不逐卡打开文件、不写索引、不触发重建、不改变 `view_revision`。类型由目录映射，旧 draft 不进入面板，其他旧卡仍可浏览。卡片列表按 ID 排序，查询可按正文词项、卡片类型和单个标签过滤。标题、摘要和标签只显示列表所需的短值，完整内容可用 `read` 取得。
+`overview` 的文档和代码数量分别去重统计被正式卡引用的来源。类型项为 `{type,count}`，最近卡片为 `{id,title,type,updated_at}`，按已发布输入的文件修改时间纳秒值倒序、同值按 ID 排序，取至多 10 张。`updated_at` 来自 `panel_card_inputs.mtime_ns`，返回 UTC ISO8601，截断到秒，例如 `2026-12-01T23:59:59Z`。该字段表示知识卡文件修改时间。OpenFlow 概览取前 6 张，按 `Asia/Shanghai` 显示文件更新日期。同索引版本的旧 overview JSON 缺少该字段时，读取会从现有已发布输入元数据补齐，不逐卡打开文件、不写索引、不触发重建、不改变 `view_revision`。类型由目录映射，旧 draft 不进入面板，其他旧卡仍可浏览。卡片列表按 ID 排序，查询可按正文词项、卡片类型和单个标签过滤。标题、摘要和标签只显示列表所需的短值，完整内容可用 `read` 取得。
 
-`library search` 与普通 `query/search` 采用相同的归一化词项和标题、标签、正文权重（8、5、1）。查询经 NFKC 和 casefold，忽略大小写及多余分隔空白，同一卡须命中全部词组；同一词项在同一卡的同一字段只计一次，仅切换大小写不影响分数、排序和截断。`library cards.tag`、`library search.tags` 和普通搜索的 `tags` 都将比较双方经 NFKC、首尾去空白和 casefold 后按完整值比较；多个标签为 AND。展示值保持原样，标签内部空白和标点仍参与比较。
+`library search` 与普通 `query/search` 采用相同的归一化词项和标题、标签、正文权重（8、5、1）。查询经 NFKC 和 casefold，忽略大小写及多余分隔空白，同一卡须命中全部词组。同一词项在同一卡的同一字段只计一次，仅切换大小写不影响分数、排序和截断。`library cards.tag`、`library search.tags` 和普通搜索的 `tags` 都将比较双方经 NFKC、首尾去空白和 casefold 后按完整值比较。多个标签为 AND。展示值保持原样，标签内部空白和标点仍参与比较。
 
-成功搜索为空且查询具有较多词项和明显问句/请求语气时，普通 `search/query`、`library search` 和 `panel search` 在顶层 `diagnostics` 附 `severity: warning`、`code: SEARCH_QUERY_HINT`，提示改用少量关键词重试。它是保守启发式，不能识别所有自然语言问句；长标识符、纯路径或普通关键词列表不因字符较长就提示。回执仍为 `status: ok`、`phase: searched`、退出码 0，命中、筛选、排序及统计不变，不自动改写查询或重试。空结果不代表库内不存在相关知识。
+成功搜索为空且查询具有较多词项和明显问句/请求语气时，普通 `search/query`、`library search` 和 `panel search` 在顶层 `diagnostics` 附 `severity: warning`、`code: SEARCH_QUERY_HINT`，提示改用少量关键词重试。它是保守启发式，不能识别所有自然语言问句。长标识符、纯路径或普通关键词列表不因字符较长就提示。回执仍为 `status: ok`、`phase: searched`、退出码 0，命中、筛选、排序及统计不变，不自动改写查询或重试。空结果不代表库内不存在相关知识。
 
-升级至工具 0.26.2 后，普通查询会自动重建旧搜索缓存。旧面板快照按现有契约返回 `PANEL_VIEW_UNAVAILABLE`，宿主执行一次 `maintain reindex` 后使用新的 `view_revision`；后续输入未变的重建仍保持该发布版本。页面读取保持只读。
+升级至工具 0.26.2 后，普通查询会自动重建旧搜索缓存。旧面板快照按现有契约返回 `PANEL_VIEW_UNAVAILABLE`，宿主执行一次 `maintain reindex` 后使用新的 `view_revision`。后续输入未变的重建仍保持该发布版本。页面读取保持只读。
 
 ## 图谱
 
-带 `scope` 的请求共享由发布事务生成的图。节点包括正式卡、被这些卡引用的原件及代码文件，保留没有关系的正式卡。节点字段为 `{id,kind,ref_id,title,path}`。图 ID 按类型固定为 `card/<ref_id>`、`document/<ref_id>` 或 `code/<ref_id>`；读卡或查来源时传原始 `ref_id`。路径与对应卡片或来源登记一致。边为 `{source,target,kind}`，两端使用图 ID。边类型是 `doc_ref`、`code_ref`、`card_link`、`related_to`。同卡同来源的多个定位聚为一条边。指向同一发布视图内另一张卡的有效 Markdown 链接按方向去重，旧卡显式声明的 `related_to` 保留方向和独立类型。具体引用定位通过读卡获得。
+带 `scope` 的请求共享由发布事务生成的图。节点包括正式卡、被这些卡引用的原件及代码文件，保留没有关系的正式卡。节点字段为 `{id,kind,ref_id,title,path}`。图 ID 按类型固定为 `card/<ref_id>`、`document/<ref_id>` 或 `code/<ref_id>`。读卡或查来源时传原始 `ref_id`。路径与对应卡片或来源登记一致。边为 `{source,target,kind}`，两端使用图 ID。边类型是 `doc_ref`、`code_ref`、`card_link`、`related_to`。同卡同来源的多个定位聚为一条边。指向同一发布视图内另一张卡的有效 Markdown 链接按方向去重，旧卡显式声明的 `related_to` 保留方向和独立类型。具体引用定位通过读卡获得。
 
 - `global` 提供全库轻量拓扑。响应包含全库节点与关系总数，画布可按类型筛选。最多返回 4,000 个节点、15,000 条边，并限制单次 JSON 为 4 MiB。超过任一上限时稳定地返回部分数据并标记 `truncated: true`，每条已返回的边两端都在节点列表中。
-- `neighbors` 从任意图节点读取传入和传出关系，包括来源到引用卡的反向浏览。逐点调用可继续沿图展开。中心始终返回，`kinds` 只筛选另一端；每页默认 30 条边，最多 50 条边和 51 个节点。下一页使用原节点、筛选条件、同一 `view_revision` 和原样传回的 `next_cursor`。最后一页游标为 `null`。
+- `neighbors` 从任意图节点读取传入和传出关系，包括来源到引用卡的反向浏览。逐点调用可继续沿图展开。中心始终返回，`kinds` 只筛选另一端。每页默认 30 条边，最多 50 条边和 51 个节点。下一页使用原节点、筛选条件、同一 `view_revision` 和原样传回的 `next_cursor`。最后一页游标为 `null`。
 - 不传 `scope` 时沿用按 `card_id` 读取一跳的旧接口和节点 ID。历史面板版本可继续用于旧接口。首次使用新图谱时，若发布视图缺少图索引，执行 `maintain reindex` 构建新版本。
 
 其他列表每页最多 100 项，默认每页 30 项。实时原件目录使用名称排序，原件增删会在之后的请求中反映。
@@ -158,18 +166,18 @@ P4 校验本批固定材料、计划和候选，P5 核对审阅范围后发布�
 
 `path` 相对 `docs-raw/`，空串表示目录根。目录项 `kind` 为 `directory` 时 `size` 为 `null`，普通文件为 `file`。目录浏览读取物理文件，可显示尚未登记的文件。链接、隐藏项和本机 dbox 映射配置不参与浏览。保存目标必须是已有普通目录下支持入库的文件名，原件投递限于仓内目录。
 
-目录项的 `category` 表示可作为归档分类的普通目录，`empty` 表示该分类物理为空。即使目录里只有隐藏文件，也不能通过 `raw-rmdir` 删除，命令返回 `RAW_DIRECTORY_NOT_EMPTY`。用 `raw-mkdir` 在根或已有分类下创建一个子目录，遇到同名或大小写冲突时返回 `RAW_TARGET_EXISTS`。`docs-raw` 是保留目录名，不区分大小写，各级分类均不可使用；已有此类目录保留浏览和原件读取，也可删除其中的空目录，但不再接受新建分类或文件投递。普通原件名如 `docs-raw.md` 不受影响。特殊目录 `sources/`、资料包及其子目录不参与分类或目录变更。删除空目录不改动已有来源记录。
+目录项的 `category` 表示可作为归档分类的普通目录，`empty` 表示该分类物理为空。即使目录里只有隐藏文件，也不能通过 `raw-rmdir` 删除，命令返回 `RAW_DIRECTORY_NOT_EMPTY`。用 `raw-mkdir` 在根或已有分类下创建一个子目录，遇到同名或大小写冲突时返回 `RAW_TARGET_EXISTS`。`docs-raw` 是保留目录名，不区分大小写，各级分类均不可使用。已有此类目录保留浏览和原件读取，也可删除其中的空目录，但不再接受新建分类或文件投递。普通原件名如 `docs-raw.md` 不受影响。特殊目录 `sources/`、资料包及其子目录不参与分类或目录变更。删除空目录不改动已有来源记录。
 
 OpenFlow 先在服务端完整接收上传，再将可信的绝对暂存文件名传给 `raw-save`。浏览器只提供业务相对路径和字节，由宿主构造 `staged_path`。CLI 流式校验并写到目标目录的临时文件，同目录原子提交完整字节。目标已存在或与同目录的名称只差大小写时，返回 `RAW_TARGET_EXISTS`。文件大小或 hash 对不上返回 `RAW_STAGE_MISMATCH`。暂存文件由宿主清理，返回文件相对路径与 SHA-256 即可确认保存。上传批次全部归档后，用户可点「开始入库」。OpenFlow 使用该批次已保存的回执启动知识入库工作流，由工作流登记来源与发布正式知识。
 
 OpenFlow 批量上传使用 `intake-preflight`。CLI 从暂存文件读取有限的样本，返回当前原件目录的分类、标题和短摘录，以及每个 Markdown 本地图片的匹配结果。分类来源是绑定库中实际存在的普通目录，支持诸如 `protocols/2026` 的多级路径。分类 ID 和显示名均使用该相对路径。`intake-categories` 可单独读取最新分类。图片按文档相对路径匹配上传文件。外部图片链接显示提示，内嵌位图随 Markdown 原文保存。
 
-CLI 0.26.29 为每个 `items[]` 增加 `sampling: {status,message,dependency?}`。`sampled` 表示取得了可用于分类的文字，`no_text` 表示未取得可用正文（例如图片、扫描件或取样范围内无正文），`missing_dependency` 明确缺少的基础解析包，`unreadable` 表示已知的加密或解析错误。`message` 是对应中文说明，`dependency` 仅在缺依赖时给出包名。PDF、DOCX、XLSX、PPTX 使用基础依赖做有限采样，DOCX/PPTX 包括少量表格；该过程不运行 Docling、OCR 或完整转换。普通图片可独立归档并手动分类；GIF 仅可作为配套附件。未支持的独立原件在 `ignored` 中说明格式及另存建议。
+CLI 0.26.29 为每个 `items[]` 增加 `sampling: {status,message,dependency?}`。`sampled` 表示取得了可用于分类的文字，`no_text` 表示未取得可用正文（例如图片、扫描件或取样范围内无正文），`missing_dependency` 明确缺少的基础解析包，`unreadable` 表示已知的加密或解析错误。`message` 是对应中文说明，`dependency` 仅在缺依赖时给出包名。PDF、DOCX、XLSX、PPTX 使用基础依赖做有限采样，DOCX/PPTX 包括少量表格。该过程不运行 Docling、OCR 或完整转换。普通图片可独立归档并手动分类。GIF 仅可作为配套附件。未支持的独立原件在 `ignored` 中说明格式及另存建议。
 
-CLI 0.26.30 支持逐文件可选布尔值 `sample:false`，供人工分类或宿主前置正文检查超时后跳过可选取样。该项返回 `sampling.status: skipped`、空 `excerpt`，不会加载 PDF/Office 正文解析包；Markdown 仍按原规则读取并检查随文图片。路径、大小、摘要和最终保存校验保持。该值不能表示格式有效或附件齐全，宿主仍应处理真实校验结果。MCP 的既有 intake-preflight 工具透传此字段；不支持该能力的 CLI 返回更新提示。
+CLI 0.26.30 支持逐文件可选布尔值 `sample:false`，供人工分类或宿主前置正文检查超时后跳过可选取样。该项返回 `sampling.status: skipped`、空 `excerpt`，不会加载 PDF/Office 正文解析包。Markdown 仍按原规则读取并检查随文图片。路径、大小、摘要和最终保存校验保持。该值不能表示格式有效或附件齐全，宿主仍应处理真实校验结果。MCP 的既有 intake-preflight 工具透传此字段。不支持该能力的 CLI 返回更新提示。
 
-采样错误按文件返回，其他正常文档继续处理；路径、权限、大小和暂存完整性校验仍按原边界拒绝。宿主保留采样说明，仅将 `sampled` 行送入内容分类模型，正文不足时直接引导手动分类，缺依赖时转已有环境检查/修复入口。已知不可读行需解密或更换文件，不参与宿主确认保存。现有 MCP `knowledge_intake_preflight` 透传这些可选输出字段，不增加工具或输入参数。P1 入库继续承担完整文档转换。
+采样错误按文件返回，其他正常文档继续处理。路径、权限、大小和暂存完整性校验仍按原边界拒绝。宿主保留采样说明，仅将 `sampled` 行送入内容分类模型，正文不足时直接引导手动分类，缺依赖时转已有环境检查/修复入口。已知不可读行需解密或更换文件，不参与宿主确认保存。现有 MCP `knowledge_intake_preflight` 透传这些可选输出字段，不增加工具或输入参数。P1 入库继续承担完整文档转换。
 
 用户为整批指定分类时，预检通过后宿主直接归档。分类失效或本地配图缺失时留在待处理状态。默认 AI 建议由宿主调用模型，用户可逐份修改并确认后归档。每份文档及其配图通过一次 `intake-save` 保存，CLI 复核分类目录、字节和附件关系，并按原相对路径提交资料包。并发提交时，CLI 在库的原件写入锁内复核分类目录和目标。相同目标和字节的重试返回原有回执，同名异内容返回冲突。宿主逐份保留成功回执，批内个别归档失败可重试未完成项。P1 只登记资料包的主文档，从清单校验并解析配图。需要修订图片时按新资料版本归档。
 
-`raw-path` 可直接使用上传清单或 `ingest scan` 的完整路径，显式传 `{"path":"docs-raw/agent-notes/example.md","path_base":"knowledge-root"}`。`path_base` 缺省为 `docs-raw`，保留旧相对路径含义，包括历史遗留的 `docs-raw` 子目录；不凭前缀猜测路径基准。结果的 `path` 仍相对 `docs-raw/`，`absolute_path` 返回已校验普通文件的真实路径，供可信服务按文件权限提供下载或预览。浏览器只接收相对引用和内容。找不到路径返回 `RAW_NOT_FOUND`。原件目录读取与投递不触发入库扫描、卡片更新或索引重建。
+`raw-path` 可直接使用上传清单或 `ingest scan` 的完整路径，显式传 `{"path":"docs-raw/agent-notes/example.md","path_base":"knowledge-root"}`。`path_base` 缺省为 `docs-raw`，保留旧相对路径含义，包括历史遗留的 `docs-raw` 子目录。不凭前缀猜测路径基准。结果的 `path` 仍相对 `docs-raw/`，`absolute_path` 返回已校验普通文件的真实路径，供可信服务按文件权限提供下载或预览。浏览器只接收相对引用和内容。找不到路径返回 `RAW_NOT_FOUND`。原件目录读取与投递不触发入库扫描、卡片更新或索引重建。

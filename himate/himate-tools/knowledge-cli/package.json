@@ -2,7 +2,7 @@
   "name": "@himate/knowledge-cli",
   "version": "0.26.33",
   "description": "HiMate Knowledge CLI launcher",
-  "license": "UNLICENSED",
+  "license": "MIT",
   "bin": {
     "knowledge": "distribution/npm/knowledge.js"
   },

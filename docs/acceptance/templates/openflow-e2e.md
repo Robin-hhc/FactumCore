@@ -1,6 +1,6 @@
 # OpenFlow 端到端验收报告：<run-id>
 
-> 复制到 `<测试根>/reports/<run-id>/REPORT.md` 后填写。流程与场景定义见 [OpenFlow 验收指南](../OPENFLOW_E2E.md)；复制后将该链接替换为本次冻结仓中指南的实际位置。未执行保持 NOT_RUN，不能预填 PASS。
+> 复制到 `<测试根>/reports/<run-id>/REPORT.md` 后填写。流程与场景定义见 [OpenFlow 验收指南](../openflow-e2e.md)；复制后将该链接替换为本次冻结仓中指南的实际位置。未执行保持 NOT_RUN，不能预填 PASS。
 
 ## 结论
 
@@ -93,7 +93,7 @@
 
 ## 独立质量与原生执行来源
 
-深入质量回归见[质量指南](../INGEST_QUALITY.md)和[质量报告模板](INGEST_QUALITY_REPORT.md)。复制模板后修正为本轮冻结开发仓的实际链接；关联质量 run/case ID，并引用分维度结论，不能将本报告的 End/稳定性通过代填为质量通过。
+深入质量回归见[质量指南](../ingest-quality.md)和[质量报告模板](ingest-quality.md)。复制模板后修正为本轮冻结开发仓的实际链接；关联质量 run/case ID，并引用分维度结论，不能将本报告的 End/稳定性通过代填为质量通过。
 
 | 对象/版本 | 审阅者及方法 | 事实/条件/当前历史/引用检查 | 结果、缺口及证据 |
 |---|---|---|---|

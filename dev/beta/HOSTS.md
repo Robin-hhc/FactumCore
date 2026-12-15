@@ -13,7 +13,7 @@ npm --version
 git --version
 ```
 
-缺资源时按[开发指南](../../docs/DEVELOPMENT.md)用 `python dev/lab.py register-python --executable <解释器>` 和 `python dev/lab.py register-node --site <与锁匹配的OpenFlow目录> --executable <node>` 登记。自定义测试根在子命令前传 `--root <绝对目录>`。安装验证仍要用新的执行目录、npm prefix、缓存和工具运行环境。
+缺资源时按[开发指南](../../docs/README.md)用 `python dev/lab.py register-python --executable <解释器>` 和 `python dev/lab.py register-node --site <与锁匹配的OpenFlow目录> --executable <node>` 登记。自定义测试根在子命令前传 `--root <绝对目录>`。安装验证仍要用新的执行目录、npm prefix、缓存和工具运行环境。
 
 | 所在端 | 恢复前核对 |
 |---|---|

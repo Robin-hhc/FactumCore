@@ -1,6 +1,6 @@
 # 入库流程质量验收
 
-本套件关注“最后入库的知识是否正确、合理、可消费”，与[全流程稳定性](OPENFLOW_E2E.md)共用版本、环境、角色和证据规范。统一入口见[开发验收套件](ACCEPTANCE.md)，每轮使用[质量报告模板](templates/INGEST_QUALITY_REPORT.md)。
+本套件关注“最后入库的知识是否正确、合理、可消费”，与[全流程稳定性](openflow-e2e.md)共用版本、环境、角色和证据规范。统一入口见[开发验收套件](README.md)，每轮使用[质量报告模板](templates/ingest-quality.md)。
 
 ## 何时运行及如何判定
 
@@ -56,7 +56,7 @@
 
 ### 1. 准备和预审
 
-确认根 `AGENTS.md`、Git 状态和资源登记，按[开发指南](DEVELOPMENT.md)复用已登记环境。测试根尚未初始化时先执行 `python dev/lab.py init`。候选 CLI、Skills、Workflow 来自同一冻结版本。需要 OpenFlow 时使用已有[统一宿主启动器](DEVELOPMENT.md#openflow-固定宿主)，不复制完整依赖，也不重置其他活动宿主。
+确认根 `AGENTS.md`、Git 状态和资源登记，按[开发指南](../README.md)复用已登记环境。测试根尚未初始化时先执行 `python dev/lab.py init`。候选 CLI、Skills、Workflow 来自同一冻结版本。需要 OpenFlow 时使用已有[统一宿主启动器](../README.md#openflow-固定宿主)，不复制完整依赖，也不重置其他活动宿主。
 
 ```text
 python dev/acceptance.py list --suite quality
@@ -137,7 +137,7 @@ python dev/acceptance.py review --run <run-id>
 python dev/acceptance.py report --run <run-id>
 ```
 
-review 生成 `quality-review.json`，未审阅维持 NOT_RUN；它不以机械结果自动判语义质量 PASS。审阅者读取冻结判据、完整源材料与最终输出，按六个机器维度填写状态、审阅者姓名及证据路径；PASS 至少要有实际 after 快照和可读证据，不能只填一句“已完成”。report 将各维度和独立 `stability-review.json` 汇总到新的 `summaries/*.json`，不合成一个总绿分，不把 End 或缺少 findings 当作全项通过。重复 report 保留既有汇总；review 模板不反复生成来覆盖已填写评分。再按[质量报告模板](templates/INGEST_QUALITY_REPORT.md)补齐人工决策、独立语义审阅和未覆盖范围。
+review 生成 `quality-review.json`，未审阅维持 NOT_RUN；它不以机械结果自动判语义质量 PASS。审阅者读取冻结判据、完整源材料与最终输出，按六个机器维度填写状态、审阅者姓名及证据路径；PASS 至少要有实际 after 快照和可读证据，不能只填一句“已完成”。report 将各维度和独立 `stability-review.json` 汇总到新的 `summaries/*.json`，不合成一个总绿分，不把 End 或缺少 findings 当作全项通过。重复 report 保留既有汇总；review 模板不反复生成来覆盖已填写评分。再按[质量报告模板](templates/ingest-quality.md)补齐人工决策、独立语义审阅和未覆盖范围。
 
 机械检查与内容审阅交叉核对：最终通过 P4 到 P5 提交前的版本链、当前 source/hash/source_complete、原件与保护卡不变、完整文档/代码引用、旧入链的语义去向及正式卡/发布视图一致。不要求被退回旧稿等于正式稿，也不能只挑与正式 hash 相同的文件充当最终稿证据。
 
@@ -192,4 +192,4 @@ l2 再进入时用对应 entry，不能跨用 direct 的首轮结果。若从真
 
 确认自然终态及 active/等待/待办，保存必要源材料、前后快照、候选/审阅各版、当前发布回执、真实模型证据和独立评分；有再次进入时保留 base 及全部 round。失败及未解释差异保留复现，不删除共享环境、历史报告、正式知识库或仍在运行的宿主。报告写清保留原因、人工介入、未覆盖范围及 Git 修改范围。
 
-prepare 的 owner 登记默认 pin，`process_cleanup_confirmed=false`；report 只汇总取证和评分，不自动将运行标为已结束或可清理。回收前须另核实际宿主绑定、进程、唯一资料与证据，按[开发规范](DEVELOPMENT.md#回收与证据)单独处理，不能以 release pin 代替这些确认。本次套件沉淀若只跑工具冒烟而未执行真实模型，其状态保留 prepared/frozen 供复用，模型用例仍标 NOT_RUN，不能为回收便利写成业务已完成。
+prepare 的 owner 登记默认 pin，`process_cleanup_confirmed=false`；report 只汇总取证和评分，不自动将运行标为已结束或可清理。回收前须另核实际宿主绑定、进程、唯一资料与证据，按[开发规范](../README.md#回收与证据)单独处理，不能以 release pin 代替这些确认。本次套件沉淀若只跑工具冒烟而未执行真实模型，其状态保留 prepared/frozen 供复用，模型用例仍标 NOT_RUN，不能为回收便利写成业务已完成。

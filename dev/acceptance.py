@@ -22,6 +22,8 @@ import lab
 DIMENSIONS = ("workflow", "facts_scope", "evidence", "organization_migration", "protection_publication", "query_citations")
 STATUSES = {"PASS", "FAIL", "DEFERRED", "BLOCKED", "NOT_RUN", "EXEMPT"}
 STABILITY_IDS = [f"S{i:02}" for i in range(10)] + [f"G{i:02}" for i in range(12)]
+STABILITY_GUIDE = "docs/acceptance/openflow-e2e.md"
+GUIDES = ["docs/acceptance/README.md", STABILITY_GUIDE, "docs/acceptance/ingest-quality.md"]
 
 
 def now():
@@ -136,7 +138,7 @@ def prepare(root, args):
                                        "ambiguity": metadata.get("ambiguity", False)}
         lab.json_write(report / "acceptance.json", manifest)
     if args.suite in {"stability", "all"}:
-        write_new(report / "stability-review.json", {"suite": "stability", "guide": "docs/OPENFLOW_E2E.md",
+        write_new(report / "stability-review.json", {"suite": "stability", "guide": STABILITY_GUIDE,
                   "cases": {key: {"status": "NOT_RUN", "evidence": [], "notes": ""} for key in STABILITY_IDS}})
     if args.base_url:
         runtime = {"schemaVersion": 1, "runRoot": str(run / "work"), "reportRoot": str(report),
@@ -355,7 +357,7 @@ def main(argv=None):
         from quality_fixture import CASE_IDS
         return {"stability": STABILITY_IDS if args.suite != "quality" else [],
                 "quality": list(CASE_IDS) if args.suite != "stability" else [],
-                "guides": ["docs/ACCEPTANCE.md", "docs/OPENFLOW_E2E.md", "docs/INGEST_QUALITY.md"]}
+                "guides": GUIDES}
     root = lab.root_path(args.root)
     return {"prepare": prepare, "freeze": freeze, "snapshot": snapshot, "audit": audit, "review": review, "report": report_run}[args.command](root, args)
 

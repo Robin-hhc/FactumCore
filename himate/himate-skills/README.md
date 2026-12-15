@@ -1,26 +1,28 @@
-# HiMate Skills 和 Workflows
+# HiMate 知识库能力包
 
-本仓维护 Agent 的步骤指引、参考资料、写作模板和工作流编排。`skills/` 提供各 Skill，`workflows/` 提供 OpenFlow 工作流，根目录的 deploy 脚本负责把这些能力包安装到宿主。
+在宿主上安装 Skill 和工作流模板后，选择要使用的知识库。已安装时直接在会话提问，例如“扫描失败后什么时候重试？”需要操作资料时，按任务选择入口。
 
-各 Skill 提供完整的任务方法、判断标准和所需 CLI 指引，可在不同 harness 中独立使用。CLI 执行确定性的业务操作和校验，MCP 将这些能力适配为宿主工具，Workflow 维护节点顺序、角色和交接。模板、检索策略和内容判断仍由相应 Skill 维护。
-
-已有 Knowledge MCP 工具时，Agent 沿用工具绑定的知识根。没有 Knowledge MCP 时，沿已确认的知识根、账户和执行端，通过本机终端或已授权的 SSH 工具、`ssh` 命令调用 CLI；远端命令和路径均在同一执行端核对。只在明确缺少 CLI、启动入口或运行依赖时加载 [`hs-knowledge-setup`](skills/hs-knowledge-setup/README.md)，就绪后继续原任务。Setup 准备该执行端的 CLI 和依赖，不以配置 MCP 为前提，也不自动修改各 harness 的 MCP 配置。
-
-调用 CLI 时，为每条知识库业务命令显式传入同一个绝对 `--knowledge-root`。工作流沿用已核实的知识根和执行端。Windows 通过 Samba 访问 Linux 库时，诊断和业务命令通过 SSH 在 Linux 账户执行，使用 Linux 绝对路径。
-
-已采用 Knowledge MCP 的任务遇到工具缺失、权限拒绝、连接失败或 `blocked` 时，按该诊断处理，不自动改走终端或另一执行端绕过限制。独立使用 Skill 与宿主内受控 Workflow 的工具授权范围分别沿用所在环境的约束。
+| 任务 | 入口 | 完成标志 |
+|---|---|---|
+| 首次连接或遇到环境缺项 | [准备执行环境](skills/hs-knowledge-setup/README.md) | 目标知识根和执行端通过复查 |
+| 问项目问题、核对当前实现 | [查询与回源](skills/hs-knowledge-query/README.md) | 结论附知识卡依据，证据不足时说明缺口 |
+| 将对话、排障结论或源码分析整理成原件 | [整理知识原稿](skills/hs-knowledge-capture/README.md) | 原稿写入确认的位置，可继续入库 |
+| 将选定的原件变成知识卡 | [知识入库工作流](workflows/hs-knowledge-ingest/README.md) | 汇总已发布的卡片与未完成范围 |
+| 检查原件和代码变化、维护已有知识 | [治理巡检工作流](workflows/hs-knowledge-lint/README.md) | 分别报告文档进度、引用修订和剩余待办 |
+| 检查已登记的来源能否访问 | [来源审计](skills/hs-knowledge-maintain/README.md) | 获得来源路径和缺失情况 |
+| 提交独立知识仓的变更 | [知识仓上库](skills/hs-knowledge-commit/README.md) | 按授权报告提交与上传结果 |
 
 ## 安装能力包
 
-进入本仓目录，按系统执行对应入口。脚本通过 Python 标准库读取本仓的 `skills/` 和 `workflows/`，逐项询问安装目录，回车使用默认值。
+在**运行宿主的机器**上进入本目录。准备 Python 3，按系统选择一个入口。脚本使用 Python 标准库，逐项询问安装目录，按回车接受默认值。
 
-### Windows PowerShell
+Windows PowerShell
 
 ```powershell
 .\deploy.ps1
 ```
 
-### Linux
+Linux
 
 ```sh
 sh ./deploy.sh
@@ -32,39 +34,16 @@ sh ./deploy.sh
 | CAC Skills | `~/.cac/skills` | `-CacSkillsRoot` | `--cac-skills-root` |
 | OpenFlow Workflows | `~/.openflow/config/workflow-templates` | `-WorkflowsRoot` | `--workflows-root` |
 
-自动化使用 `-NonInteractive` 或 `--non-interactive`，采用默认目标目录并跳过询问。
+- 无人值守时追加 `-NonInteractive` 或 `--non-interactive`。未指定的目录使用默认值。
+- 指定其他能力包时，给 `-CapabilitiesRoot` 或 `--capabilities-root` 传入同时包含 `skills/` 和 `workflows/` 的目录。指定解释器可用 `-Python`、`--python` 或 Linux 环境变量 `HIMATE_KNOWLEDGE_PYTHON`。
+- 脚本按 `SKILL.md` 和 `workflow.yaml` 识别能力，**完整替换目标目录中的同名包**，保留其他包。完成后重启宿主或重新加载能力，确认能找到上表中的入口。
 
-```powershell
-.\deploy.ps1 -NonInteractive
-```
+其他宿主可按各自约定导入独立 Skill，请保留对应子目录中的参考资料、模板和脚本。工作流还需宿主支持其模板格式，并能加载各节点声明的 Skill。
 
-```sh
-sh ./deploy.sh --non-interactive
-```
+## 确认执行端
 
-默认安装脚本所在仓的能力。需要安装另一份能力包时，用 `-CapabilitiesRoot` 或 `--capabilities-root` 指定包含 `skills/` 和 `workflows/` 的目录。PowerShell 可用 `-Python` 指定运行脚本的解释器，Linux 可用 `--python` 或 `HIMATE_KNOWLEDGE_PYTHON` 指定。
+能力包由宿主加载，知识工具在能访问知识根和源码的执行端运行。Windows 通过 Samba 访问 Linux 知识库时，通过已授权的 SSH 连接在 Linux 账户内检查和运行工具，使用 Linux 绝对路径。不要在映射盘中执行 CLI。
 
-安装时按 `SKILL.md` 和 `workflow.yaml` 识别包，更新时完整替换同名包并保留其他包。完成后启动或重启 OpenFlow，让宿主加载已安装的能力。
-
-## 目录
-
-```text
-himate-skills/
-├── README.md
-├── deploy.ps1
-├── deploy.sh
-├── scripts/deploy.py
-├── evals/deploy/
-├── skills/
-└── workflows/
-```
-
-Agent 在相应节点加载 Skill 后，使用该节点提供的 Knowledge MCP 工具。采用 CLI 的节点按随包指引调用该执行端已安装的 CLI。安装器和安装测试随本仓维护。
-
-## 验证安装器
-
-使用具备 pytest 的开发环境，从本仓根执行以下命令。测试在临时目录验证复制、更新、路径保护及 Windows、Linux 入口，运行报告按实际平台记录。
-
-```sh
-python -m pytest evals/deploy -q
-```
+1. 有 Knowledge MCP 时，沿用宿主确认的绑定。工具缺失、连接失败、权限拒绝或业务阻塞时按诊断处理，不切换终端绕过限制。
+2. 没有 Knowledge MCP 时，可直接使用 CLI。先确认知识根和执行账户，每条业务命令显式传入同一个绝对 `--knowledge-root`。
+3. 明确缺少 CLI、启动入口或运行依赖时，请 Agent 使用 `hs-knowledge-setup` 补齐。复查通过后，继续此前的任务。

@@ -2,6 +2,10 @@
 
 2026-12-14 · 公开实验调研与 FactumCore 试验设计 · 仓库核对基线 `d05fef75`
 
+公开实验的结果仅适用于各自样本。FactumCore 已有的 96 个会话比较了不同查询指引。要回答是否节约工时，还需按文末方案设置同题对照。日常用量的判断边界见[统计与汇总设计沿革](usage-reporting.md#怎样解读收益)。
+
+归档于 `76f4cb87`　[LLM Wiki 能让开发和问题定位快多少](https://github.com/Robin-hhc/FactumCore/blob/76f4cb8730967c159be0fafefa834a36151d0264/docs/research/LLM_WIKI_DEVELOPER_IMPACT.md)
+
 **最值得向团队展示的两个数，是同样时间内做对多少件事，以及每做对一件事要投入多少人时。** 开发看通过独立验收的改动，排障看有证据并经复核的根因。再展开哪些任务获益、哪些被旧知识误导、节省的时间能否覆盖维护成本。
 
 最接近开发的公开实验里，57 个真实仓库问题，搜代码约解出 25 个，追加 DeepWiki 文档约解出 27 个。这个差距可以写成“净多解决 2 个问题”，不能写成“工程师省时 8%”。[SWD-Bench §5.3、图 4](https://arxiv.org/html/2604.06793v1#S5.SS3)
@@ -57,7 +61,7 @@
 
 ## 二、FactumCore 的历史数据能回答什么
 
-[面板契约](../../himate/himate-tools/knowledge-cli/docs/面板CLI契约.md#L24)和[统计实现](../../himate/himate-tools/knowledge-cli/runtime/himate_knowledge/usage.py#L219)按天记录检索、空结果、读卡、引用。它们可以说明使用情况。这里缺少同一任务的对照、验收结果、返工和人工时间。建议沿用[使用统计调研的收益部分](KNOWLEDGE_USAGE_ANALYTICS.md#L149)，在独立实验报告里收集这些信息，不需要给日常统计增加问题正文。
+[面板契约](https://github.com/Robin-hhc/FactumCore/blob/d05fef756f1f0df3faee9ae8353c9fc59888f12d/himate/himate-tools/knowledge-cli/docs/%E9%9D%A2%E6%9D%BFCLI%E5%A5%91%E7%BA%A6.md#L24)和[统计实现](https://github.com/Robin-hhc/FactumCore/blob/d05fef756f1f0df3faee9ae8353c9fc59888f12d/himate/himate-tools/knowledge-cli/runtime/himate_knowledge/usage.py#L219)按天记录检索、空结果、读卡、引用。它们可以说明使用情况。这里缺少同一任务的对照、验收结果、返工和人工时间。建议沿用[使用统计调研的收益部分](https://github.com/Robin-hhc/FactumCore/blob/d05fef756f1f0df3faee9ae8353c9fc59888f12d/docs/research/KNOWLEDGE_USAGE_ANALYTICS.md#L149)，在独立实验报告里收集这些信息，不需要给日常统计增加问题正文。
 
 ### 一次历史复算
 
@@ -109,7 +113,7 @@
 
 **防止把答案提前喂给模型。** 每题锁在报障或提需求时刻，双方共用同一代码提交、当时可用的材料和按相同规则释放的后续日志。屏蔽目标修复、结案讨论、未来 Git 历史、已包含本题答案的卡、历史对话、其他组产物和评分文件。历史时点无法复原的卡，只能另做“今天能否找回已有答案”的复用试验。用今天的工具从当时原件重建的库应标记为重建快照。
 
-**运行与审阅。** 固定模型版本、思考预算、宿主、权限、限时、并行度、冷暖缓存和确认续答。每题各组新会话、隔离工作区、随机交错运行。先记录首轮行为，遇到必要确认按统一脚本续答，再判最终交付。试验期间冻结知识，避免前题写回。盲审时隐藏组名和工具痕迹，把引用映射到统一证据编号。业务和证据合格可来自源码、原件或卡片，查卡、引用卡、先查库均不作共同通过条件。参考[仓库独立验收规范](../ACCEPTANCE.md#L52)与[入库质量判据](../INGEST_QUALITY.md)。
+**运行与审阅。** 固定模型版本、思考预算、宿主、权限、限时、并行度、冷暖缓存和确认续答。每题各组新会话、隔离工作区、随机交错运行。先记录首轮行为，遇到必要确认按统一脚本续答，再判最终交付。试验期间冻结知识，避免前题写回。盲审时隐藏组名和工具痕迹，把引用映射到统一证据编号。业务和证据合格可来自源码、原件或卡片，查卡、引用卡、先查库均不作共同通过条件。参考[仓库独立验收规范](https://github.com/Robin-hhc/FactumCore/blob/d05fef756f1f0df3faee9ae8353c9fc59888f12d/docs/ACCEPTANCE.md#L52)与[入库质量判据](../acceptance/ingest-quality.md)。
 
 ### 第三步，给开发和排障各设一个可检查的终点
 

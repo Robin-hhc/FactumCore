@@ -9,12 +9,13 @@
 开场前把 OpenFlow 切到演示用会话，确认投屏只共享演示窗口。
 
 - 双屏时先按 **P** 打开讲者窗口，放到自己的屏幕。选中观众窗口按 **F** 全屏。讲者窗口可以独立计时，两边都能翻页。
-- **空格 / →** 前进一步，**←** 返回。**↑ / ↓** 切换整个场景。**M** 打开目录，选 **04–06** 看检索和回源，选 **07** 看系统架构，选 **08–10** 看入库、图谱和治理，选 **11–12** 看知识仓，选 **13** 看工具对比。**A** 切换静态和动画。
+- **空格 / →** 前进一步，**←** 返回。**↑ / ↓** 切换整个场景。**M** 打开目录，选 **04–06** 看检索和回源，选 **07** 看系统架构，选 **08–10** 看入库、图谱和治理，选 **11–12** 看知识仓，选 **13** 看 LLM Wiki 设计借鉴和天线案例小结。**A** 切换静态和动画。
 - **Home** 回到封面。**End** 直达现场演示。触屏可左右滑动或轻点左右区域。
 - 第 6 幅按 **S** 打开原文，用 **2** 和 **6** 对照相同原句。第 9 幅点底部的 **05** 看漏掉的定位试验。按 **Esc** 返回。
 - 第 11 幅从左到右看四列，读到 Pilot 就只剩两张卡。第 12、13 幅点击左侧段落、中间卡片或右侧代码即可回源。**C** 打开当前卡，左右键切卡。**K** 打开示例源码，左右键切文件。
 - 时间紧时只演示第 13 幅。按 **C** 打开经验卡，点 **05 定位试验**。按 **Esc** 回到卡片，点 **demo_rf.c** 看收发选路。再按两次 **Esc** 返回。第 12、13 幅右侧展示默认源码。第 14 幅列出临时修改项和示例程序的选路结果。
-- 第 15 幅讲完总图，按 **→** 进入工作流。第 17 幅先看左下方的定位记录，沿两条线找到规格卡和经验卡。再按 **→** 拉远到全景，下一步回到局部看代码变更。第 21 幅结束后再按 **→**，画面会拉回架构图并放大知识仓。按 **A** 可切换到静态模式。以下画面编号与讲者窗口一致。
+- 第 15 幅讲完总图，按 **→** 进入工作流。第 17 幅先看左下方的定位记录，沿两条线找到规格卡和经验卡。再按 **→** 拉远到全景，下一步回到局部看代码变更。第 20 幅在同一张图内自动展开原件和代码两条路径。讲完治理，按一次 **→** 回到第 21 幅系统架构图，画面会停在这里。再按一次 **→**，进入第 22 幅知识仓视图。按 **A** 可切换到静态模式。以下画面编号与讲者窗口一致。
+- 第 26 幅的三个图标分别打开 `demo_rf.c` 选路函数、定位记录摘录 05 和问题定位经验卡。按 **Esc** 返回。讲完最后一句，按 **→** 进入第 27 幅，切到 OpenFlow。
 
 ## 案例边界
 
@@ -69,10 +70,10 @@
 | 05:55–06:25 | 15 | 系统架构 |
 | 06:25–06:57 | 16 | 入库与上库 |
 | 06:57–08:00 | 17–18 | 从知识卡到项目图谱 |
-| 08:00–09:06 | 19–21 | 治理与引用追踪 |
-| 09:06–09:43 | 22–23 | 项目代码仓视图 |
+| 08:00–09:01 | 19–20 | 治理与引用追踪 |
+| 09:01–09:43 | 21–23 | 项目代码仓视图 |
 | 09:43–10:09 | 24 | 原件目录 |
-| 10:09–11:00 | 25–26 | 知识工具对比 |
+| 10:09–11:00 | 25–26 | LLM Wiki 设计借鉴与案例小结 |
 | 11:00–15:00 | 27 | OpenFlow 现场演示 |
 
 ## 00:00　研发知识库
@@ -173,15 +174,15 @@ OpenFlow 是 Agent 的工作入口。Skill 告诉 Agent 每一步怎么做，Wor
 
 假设 demo_rf.c 的选路函数变了，沿高亮连线反查。直接引用它的是经验卡。规格卡只引用头文件。如果改的是头文件里两张卡都引用的部分，就需要复核两张卡。
 
-**20　有了修复版本，老规避怎么处理？**　19 秒
+**20　文档和代码变了，知识卡怎么跟着更新？**　38 秒
 
-问题定位记录新增修复结论，巡检就重新走入库，核对规避范围和退出条件。代码变更沿已有引用复核。如果只是索引过期，刷新索引即可。每处理完一项，再检查下一项。
+巡检启动后，按配置同步工作区。原件有变化就重新入库。新资料能建卡，撤回定位记录又会怎样？规格卡还有配置约束支持，保留并更新。经验卡失去唯一原件，审阅通过后删除。再看代码。选路函数只是下移二十行，程序核对后只改引用。如果关掉切换后改由板级配置选路，Agent 要重新判断能否固定走 A。无论修订还是沿用结论，都要独立审阅。写回后继续检查下一项。
 
-**21　位置变了，还是开关含义变了？**　24 秒
+## 09:01　项目代码仓视图
 
-如果开关只从第十二行移到第二十六行，核实内容没变后更新引用。要是改成从运行参数取值，必须重新判断关掉编译开关是否还有效。证据不足就保留待办，旧卡仍可能被查到。接下来回到架构图，展开知识仓。
+**21　回到系统架构图**　5 秒
 
-## 09:06　项目代码仓视图
+工作流讲完了。看右侧的知识仓，原文和知识卡存在哪里？
 
 **22　知识库跟着代码仓视图走**　16 秒
 
@@ -193,19 +194,19 @@ OpenFlow 是 Agent 的工作入口。Skill 告诉 Agent 每一步怎么做，Wor
 
 ## 09:43　原件目录
 
-**24　哪些目录有专用含义，哪里可以自定义？**　26 秒
+**24　哪些原件目录可以自定义？**　26 秒
 
-用到外部资料、会话分析稿和 SDD 交付件时，保留上面三个约定目录名。codespec 里只扫描两份增量文档。普通原件可以自己规划目录。看黄色这一行，我们按项目、天线和排障建了三级目录。
+上面三个目录有约定用途。sources 存放 3MS、Wiki 原件，也能映射外部 dbox 目录。会话分析稿和源码自分析稿经确认后都放到 agent-notes。codespec 只扫描每个特性的两份增量文档。下面是 WiFi 仓已有的协议资料、芯片文档和问题定位。团队可以增设分类，也可以继续建子目录。
 
-## 10:09　知识工具对比
+## 10:09　LLM Wiki 设计借鉴与案例小结
 
-**25　先看知识从哪里来**　21 秒
+**25　HiMate 借鉴了哪些 LLM Wiki 设计？**　29 秒
 
-Dify 的检索节点从文档里选片段交给模型。DeepWiki 从代码仓生成架构和流程说明。用 Obsidian 配合 Agent 时，更新的是相互链接的笔记，可以从图谱和反向链接找到引用它的页面。
+DeepWiki 从源码生成架构说明，OKL 还能沿入口追调用链和数据流。我们借鉴这种分析思路，做了源码自分析和会话总结。很受欢迎的 Obsidian 用双向链接把笔记连成图谱，启发我们把原件、知识卡和源码连起来。昇腾开源知识库 CANNBot 则给了我们组织知识仓的思路，让知识仓跟着项目代码仓走。
 
-**26　再看研发过程中怎么用**　30 秒
+**26　固定 A 路的规避，今天还要保留吗？**　22 秒
 
-试用 CANNBot 时，先选昇腾 A2，再核对两张同名接口卡的搬运方向。OKL 在做设计决策前先查已有规则，没找到就换词，仍然缺资料会登记。HiMate 让研发人员按项目和版本找到适用的规格与经验，回到原文和实现核实。下面切到 OpenFlow。
+回到刚才的选路函数。关掉切换就固定走 A。当时只限单流，收包还是会中断。等修复版通过专项回归，就要撤销规避并复测。芯片研发中，我们既要知道代码是怎么写的，也要知道当初为什么这样写，以及今天还能不能这样写。
 
 ## 11:00　OpenFlow 现场演示
 
@@ -253,34 +254,33 @@ HTML 内嵌本例的 CLI 结果和两张命中卡。首次建索引和复跑的�
 - [Faiss](https://github.com/facebookresearch/faiss) 介绍大规模向量相似性搜索。批量并行和增量入库是工程能力，实际延迟、吞吐和召回取决于数据、模型和索引。
 - [Karpathy 的 LLM Wiki 原文](https://gist.github.com/karpathy/442a6bf555914893e9891c11519de94f) 介绍模型如何持续维护相互链接的页面。独立审阅、明确的卡型、标签约束和代码回源是本次所讲 HiMate 的实现。
 
-### 工具对比的依据（画面 25–26）
+### LLM Wiki 设计借鉴与案例依据（画面 25–26）
 
-[仓内 LLM Wiki 实现调研](../research/wiki-survey.md)记录了本地试用范围、版本和操作。按团队当下的任务选取各工具的代表性用法。同一产品可以涵盖多个场景。图中的提问用于说明工作方式，未对各工具执行统一的 1107C 问答测试。
+第 25 幅上方展示参考对象与各自特点，箭头下方是 HiMate 团队据此做出的设计。下表按本次分享选取代表能力。[仓内试用记录](../research/wiki-survey.md)列出了版本与操作范围，各产品未做统一的 1107C 问答或效率对测。
 
-| 画面 | 工具与资料 | 可以用来回答的追问 |
+| 画面 | 参考对象 | 观察与设计取舍 |
 |---|---|---|
-| 25 | [Dify 检索节点](https://docs.dify.ai/en/cloud/use-dify/nodes/knowledge-retrieval) | 知识库节点可把候选段落交给后续模型，也可配置重排。这里只展示文档检索路径。 |
-| 25 | [DeepWiki 官方说明](https://docs.devin.ai/work-with-devin/deepwiki) | 以代码仓为输入，提供说明、架构图和回到源码的入口。 |
-| 25 | [Obsidian 图谱](https://obsidian.md/help/plugins/graph)与[反向链接](https://obsidian.md/help/plugins/backlinks) | Agent 负责更新笔记及链接。Obsidian 让人浏览局部关系与反向引用。 |
-| 26 | [CANNBot 接口卡](https://gitcode.com/cann/cannbot-knowledge/blob/92dc260756e91e72e6dcd60f3996a4d54f43c8f5/knowledge/ops/ascendc/apis/simd_api/basic_api/memory_vector_compute/data_move/data_copy_pad_gm_to_ub.md#L1-L52)与[使用说明](https://gitcode.com/cann/cannbot-knowledge/blob/master/docs/installation_and_usage.md) | 仓内实查先选昇腾 A2，再读 DataCopyPad 的搬运方向和约束。筛选过平台，仍需核对具体条件。 |
-| 26 | [OKL 调研第 2.5 节](../research/wiki-survey.md) | 这里采用 0.2.2 静态分析报告的设计前查库流程。OKL 与 Inkeep OpenKnowledge 是两个不同的项目。没有在这次演示中运行 OKL。 |
-| 26 | [HiMate 同题试用记录第三节](../research/wiki-survey.md) | 试用验证了候选和正式查询分开，以及同一张卡保留多份原件定位。本例中的章节号、天线数、宏和引用变化另作情景演示。 |
+| 25 | [DeepWiki](https://docs.devin.ai/work-with-devin/deepwiki) 和 [OKL](../research/okl-comparison.md) | DeepWiki 根据代码仓生成架构图和带源码链接的说明。OKL 从全仓架构深入到单个入口的调用关系与数据流，依据 0.2.1 的机制对照。HiMate 借鉴 AI 梳理实现的思路，让研发人员从函数或对话出发，生成可核对的[源码分析稿和会话总结](../../himate/himate-skills/skills/hs-knowledge-capture/SKILL.md)，确认后再保存和入库。 |
+| 25 | Obsidian 的[图谱](https://obsidian.md/help/plugins/graph)与[反向链接](https://obsidian.md/help/plugins/backlinks) | 结合 Agent 使用时，人与 Agent 共享一套 Markdown 文件。沿笔记链接能查看局部关系，也能反查哪些页面引用了当前笔记。在 HiMate 中，点卡片可查原文和源码，反向可以找出哪些卡引用了这份依据。 |
+| 25 | 昇腾开源知识库 [CANNBot](https://gitcode.com/cann/cannbot-knowledge) | [仓内源码调研](https://github.com/Robin-hhc/FactumCore/blob/fbc5fa154dab232f89c54d1ef01de9787d1a21f6/himate/himate-knowledge-wifi-mp/docs-llm-wiki/原始资料分类与知识卡类型分析.md#L86-L98)记录了原始资料、知识卡和来源登记的组织方式，Git 源码引用关联到仓库及提交。HiMate 借鉴这种结构，将知识仓与项目的代码仓视图配套，配置方式见第 22–24 幅。 |
+| 26 | [HiMate 的证据追溯](../../himate/himate-knowledge-wifi-mp/docs-llm-wiki/HiMate知识库架构设计.md) | 第 13 幅的选路函数解释实现，摘录 05 说明只限单流仍会中断，经验卡引用摘录 08 说明撤销规避的条件。这里沿用教学样例，实际版本要核对代码和专项回归记录。 |
 
-### 入库和治理的讲者备查（画面 15–21）
+### 入库和治理的讲者备查（画面 15–20）
 
 - **为什么要比对旧卡？** [入库工作流](../../himate/himate-skills/workflows/hs-knowledge-ingest/README.md)先准备原件和关联卡，再按主题决定补充、改写或新增。新原件影响哪些旧结论，需要作者判断。一份长文可以分批处理。
 - **谁保证引用与结论相符？** [入库工作流定义](../../himate/himate-skills/workflows/hs-knowledge-ingest/workflow.yaml)把程序检查和独立审阅分开。程序核对结构、引用及计划覆盖，独立审阅者对照证据判断事实、遗漏和适用范围。问题可退回计划或写卡，重新审核后才能发布。草稿未发布时，原有正式卡仍可被查到。
 - **发布后团队就能用吗？** [CLI 检查和独立审阅](../../himate/himate-skills/skills/hs-knowledge-review/SKILL.md)通过后，[发布步骤](../../himate/himate-skills/skills/hs-knowledge-apply/SKILL.md)更新正式卡、来源登记和本地索引。图中最后的 Git 上库是团队共享环节，按授权提交并推送。其他工作区还需要同步更新。
 - **巡检是否一直在跑？** [巡检工作流](../../himate/himate-skills/workflows/hs-knowledge-lint/README.md)需要触发，按配置同步后再检查待办。文档变化走入库。代码核查范围限于已登记并被卡片引用的部分。只改行号且程序核验通过时才直接修定位。涉及语义判断时，即使结论不改，也要说明理由并接受独立审阅。
-- **什么时候算处理完？** [治理工作流定义](../../himate/himate-skills/workflows/hs-knowledge-lint/workflow.yaml)在每项成功后继续观察待办，最后汇总已处理、阻塞和剩余范围。无法核对时保留待办，旧正式卡可能仍在检索结果中。回答当前实现时，按项目、分支和构建配置再次核实。
-- **这次现场材料验证了什么？** 放映画面按实现和调研记录编排。漏写切换异常的触发条件、行号移动和动态切换改为读取运行参数均为示例。没有用这些虚构材料实际执行 Agent 入库、巡检或硬件验证。
+- **撤回原件会删掉所有关联卡吗？** [来源撤回规则](../../himate/himate-skills/skills/hs-knowledge-change-plan/references/request.md#来源撤回)要求逐卡核对。以第 17 幅为例，若撤回定位记录，规格卡仍有配置约束，保留有依据的结论，移除仅由定位记录支持的内容。经验卡只引用这一份文档，需列入删除计划，修复指向它的链接。新建、更新和删除均需独立审阅。代码变更分支只能维护选定的已有卡和引用。
+- **什么时候算处理完？** [治理工作流定义](../../himate/himate-skills/workflows/hs-knowledge-lint/workflow.yaml)按待办逐项处理。第 20 幅的两条路径表示不同类型的任务。处理完一项便再次检查，最后汇总本轮结果。
+- **这次现场材料验证了什么？** 放映画面按实现和调研记录编排。撤回定位记录、选路函数下移和由板级配置决定默认天线都是假设的后续变更。没有用这些虚构材料实际执行 Agent 入库、巡检或硬件验证。
 
 ### 仓内实现与设计参考
 
 - 图谱和入库依据[面板契约](../../himate/himate-tools/knowledge-cli/docs/面板CLI契约.md)、[架构设计](../../himate/himate-knowledge-wifi-mp/docs-llm-wiki/HiMate知识库架构设计.md)和[详细设计](../../himate/himate-knowledge-wifi-mp/docs-llm-wiki/HiMate知识库详细设计.md)。第 17、19 幅按模拟样例的 CLI 图谱绘制，同一张卡对同一份文件的多个定位合并为一条边。
 - 视觉编排参考 [Linear 界面改版](https://linear.app/now/behind-the-latest-design-refresh)、[Vercel Ship 大会设计复盘](https://vercel.com/blog/designing-and-building-the-vercel-ship-conference-platform)和 [RAG Playground](https://ragplay.vercel.app/)。封面是为本次演示生成的概念图，未描绘真实芯片封装。
 
-### 项目工作区和目录的讲者备查（画面 22–24）
+### 项目工作区和目录的讲者备查（画面 21–24）
 
 **项目怎么和知识库配套？** [默认布局](../../himate/himate-knowledge-wifi-mp/AGENTS.md)允许一套项目工作区包含多个 Git 仓。示意图让 Host、Device 代码和配套知识仓出现在同一视图里，卡片沿引用指向对应模块的源码。用户在 [config.yml](../../himate/himate-knowledge-wifi-mp/config.yml) 里指定代码仓和模块。子目录名和示例代码位置用于演示，知识分类不必照搬源码目录。
 
@@ -288,8 +288,10 @@ HTML 内嵌本例的 CLI 结果和两张命中卡。首次建索引和复跑的�
 
 | 位置 | 团队可以怎么定 | 保留的约定 |
 |---|---|---|
-| [原件目录](../../himate/himate-knowledge-wifi-mp/docs-raw/index.md) | 可沿用模板分类，也可新增 `1107C/天线/排障/` 这样的多级目录 | 普通上传分类避开 `sources/` 和重复的 `docs-raw` 目录名。保存原件后再入库 |
-| [专用目录](../../himate/himate-knowledge-wifi-mp/docs-raw/AGENTS.md) | 按需使用，`codespec/<特性>/` 里的特性名由团队决定 | `sources/` 管来源，`agent-notes/` 放确认后的分析稿。SDD 只扫 `sdd/delta-design.md` 和 `sdd/delta-spec.md` |
+| [原件目录](../../himate/himate-knowledge-wifi-mp/docs-raw/index.md) | 现有 `protocols/` 协议资料、`chips/` 芯片文档、`troubleshooting/` 问题定位等分类。团队可增设分类和多级子目录 | 普通上传分类避开 `sources/` 和重复的 `docs-raw` 目录名。保存原件后再入库 |
+| [专用目录](../../himate/himate-knowledge-wifi-mp/docs-raw/AGENTS.md) | 按需使用，`codespec/<特性>/` 里的特性名由团队决定 | `sources/` 存放 3MS、Wiki 原件和 dbox 映射配置。`agent-notes/` 保存已确认的会话分析稿和源码自分析稿。SDD 只扫 `sdd/delta-design.md` 和 `sdd/delta-spec.md` |
 | [正式知识卡](../../himate/himate-knowledge-wifi-mp/knowledge/index.md) | 由工作流按用途归入实体、流程、协议、规则、命令、排查手册、术语七类 | 规格卡归入 rules/，经验卡归入 runbooks/。更新沿用原路径 |
+
+[外部资料入口](../../himate/himate-knowledge-wifi-mp/docs-raw/sources/dbox/README.md)通过 `sources/dbox.local.yml` 映射到执行端的实际目录。扫描器不跟随目录软链接。两种[分析稿](../../himate/himate-knowledge-wifi-mp/docs-raw/agent-notes/README.md)均在用户确认后保存，再交给入库流程处理。
 
 [变更计划](../../himate/himate-skills/skills/hs-knowledge-change-plan/references/request.md)按知识卡类型选目录，[写卡步骤](../../himate/himate-skills/skills/hs-knowledge-view-materialize/SKILL.md)按计划落位。自建文件夹不会增加工作流认识的卡片类型。参见[面板分类逻辑](../../himate/himate-tools/knowledge-cli/runtime/governance/contracts/panel.py)与[原件目录校验](../../himate/himate-tools/knowledge-cli/runtime/governance/contracts/raw_materials.py)。

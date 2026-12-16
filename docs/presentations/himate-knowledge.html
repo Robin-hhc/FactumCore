@@ -477,41 +477,77 @@ function fullGraph(){
 function runArrow(x,y,to,c=D,d=0,w=2.2){
  return fx(arrow(x,y,to,dimCol(c,72),w),d,'soft')+dotFlow(`M${x} ${y}H${to}`,c,d+.04,1.65,4.7,true)
 }
-function toolName(y,name,short,c,d=0){
- return fx(left(95,y-6,name, name.length>12?34:43,W,660)+left(96,y+51,short,28,c,590),d);
+// 三种借鉴分别对应源码分析、知识关系和随项目组织的知识仓。
+function codeTree(x,y,c){
+ const nodes=[[-149,0],[-44,-54],[-44,54],[64,-83],[64,-24],[64,54],[157,-51],[157,11],[157,83]];
+ let s=halo(0,0,182,c,.1);
+ [[0,1],[0,2],[1,3],[1,4],[2,5],[4,6],[4,7],[5,8]].forEach(([j,k],i)=>{
+  const path=link(...nodes[j],...nodes[k],.55);
+  s+=route(path,c,.21+.06*i,i===0||i===3||i===6?1:0,2.5)
+ });
+ nodes.forEach(([u,v],i)=>{
+  s+=i===0?core(u,v,36,c,'code'):i<6?rect(u-21,v-13,42,26,6,paper,c,1.9)+line('M'+(u-11)+' '+v+'h22',c,2.3):cir(u,v,7,c);
+ });
+ return at(x,y,s)
 }
-function smallWeb(x,y,c){
- const pts=[[0,0,12],[-71,-36,6],[37,-54,7],[85,13,6],[-30,53,7],[-102,26,5],[41,45,5],[-12,-49,4],[103,-40,4]];
- let s=halo(0,0,106,c,.23);
- [[0,1],[0,2],[0,3],[0,4],[1,5],[4,5],[4,6],[0,6],[3,6],[2,7],[7,1],[3,8],[0,7],[2,8]].forEach(([a,b],i)=>{
- const [u,v]=pts[a],[m,n]=pts[b];s+=route(`M${u} ${v}L${m} ${n}`,c,i*.09,i==0||i===2||i===6?1:0,i<=3?3.1:1.75)});
- return at(x,y,s+pts.map(([u,v,r],i)=>point(u,v,r,i?c:W)).join('')+ring(0,0,21,c,1.5))
+function linkedNotes(x,y,c){
+ const pts=[[0,0,12],[-96,-47,8],[54,-72,7],[115,13,7],[-50,74,8],[-157,24,5],[64,72,6],[-28,-78,4],[152,-56,4],[-9,101,4],[154,69,4],[-155,-23,5]];
+ let s=halo(0,0,175,c,.18);
+ [[0,1],[0,2],[0,3],[0,4],[1,5],[4,5],[4,6],[0,6],[3,6],[2,7],[7,1],[3,8],[0,7],[2,8],[9,6],[9,4],[6,10],[10,3],[11,1],[11,5]].forEach(([a,b],i)=>{
+  const [u,v]=pts[a],[m,n]=pts[b],path='M'+u+' '+v+'L'+m+' '+n;
+  s+=route(path,c,.45+i*.084,i===0||i===2||i===3||i===7?1:0,i<4?3.2:1.6)
+ });
+ s+=pts.slice(1).map(([u,v,r])=>point(u,v,r,c)).join('')+ring(0,0,33,c,1.5)+cir(0,0,28,paper)+icon('card',0,0,.56,c,4);
+ return at(x,y,s)
 }
-
-function rivals(k){
- const title=k?'设计和排障时，怎样核对工程依据？':'一份资料，怎样变成可查的知识？';
- let a=hd(title,k?'工程知识库':'知识工具');
- const y=[326,518,710];
- const sets=k?[
- ['CANNBot','按硬件查接口','chip','选昇腾 A2','code','DataCopyPad','核对搬运方向',Y],
- ['OKL','设计前查库','search','查设计规则','refresh','未命中换词重查','仍缺资料就登记',V],
- ['HiMate','追溯实现','tag','限定项目和版本','card','查规格和经验','对照原文与源码',T]
- ]:[
- ['Dify','文档检索','doc','文档片段','search','检索与重排','把片段交给模型',Y],
- ['DeepWiki','从代码生成 Wiki','git','代码仓','book','架构和流程文档','沿引用看实现',T],
- ['Obsidian + Agent','关联笔记','note','Agent 更新笔记','chain','双向链接','从图谱找引用',B]
+function wikiLayers(x,y,c){
+ let s=halo(-53,0,160,c,.12);
+ const tile='M-103 0L0 -39L103 0L0 39Z';
+ ['来源登记','知识卡','原始资料'].forEach((name,i)=>{
+  const v=64-i*64,d=.57+i*.16;
+  let layer=line(tile,c,2.2,'',paper)+line(tile,c,1.7,'',dimCol(c,9+i*4));
+  if(i===2)layer+=line('M-51 -3l45 -17 30 11M-30 5l43 -16M-11 12l42 -16',c,2.3);
+  else layer+=line('M-55 4l55 21 55 -21',dimCol(c,67),1.65);
+  s+=fx(at(-64,v,layer)+line('M48 '+v+'h24',c,1.7)+point(48,v,3.7,c)+left(89,v+8,name,23,D,540),d,'soft')
+ });
+ return at(x,y,s)
+}
+function wikiOrigins(){
+ let a=hd('HiMate 借鉴了哪些 LLM Wiki 设计？');
+ const cols=[
+  [321,T,'DeepWiki  /  OKL','AI 读源码，梳理架构与调用链',codeTree,'源码自分析与会话总结'],
+  [800,V,'Obsidian','双向链接与知识图谱',linkedNotes,'原件、知识卡与源码互联'],
+  [1279,Y,'CANNBot','昇腾开源知识库',wikiLayers,'知识仓跟着代码仓走']
  ];
- a+=line('M96 422H1504M96 614H1504',L,1.5);
- sets.forEach(([name,topic,id,t,id2,v,result,c],i)=>{
-  const cy=y[i],d=i*.2;
-  a+=toolName(cy,name,topic,c,d)+fx(icon(id,480,cy,.78,c)+left(528,cy+10,t,28,W,560),d+.08);
-  a+=runArrow(742,cy,814,c,d+.15)+fx(icon(id2,875,cy,.77,c)+left(920,cy+10,v,28,W,560),d+.23);
-  a+=runArrow(1137,cy,1210,c,d+.29);
-  a+=fx(left(1256,cy+10,result,30,c,610),d+.36);
+ cols.forEach(([x,c,name,what,art,feature],i)=>{
+  const d=i*.19;
+  a+=fx(txt(x,287,name,40,W,'middle',645)+txt(x,340,what,27,D),d);
+  a+=fx(art(x,486,c),d+.22,'soft');
+  const p='M'+x+' 616v69';
+  a+=fx(line(p,dimCol(c,78),2.25)+line('M'+(x-10)+' 674l10 12 10-12',c,2.5)+dotFlow(p,c,d+.84,1.7,4.3,true),d+.72,'soft');
+  a+=fx(label(x,767,feature,c,32),d+1.02);
  });
  return a
 }
-
+function engineeringTakeaway(){
+ const points=[
+  [314,'code',T,'选路函数','关闭切换，固定 A 路',s=>codeItem('select_ant',s)],
+  [800,'doc',Y,'定位记录','只限单流，收包仍会中断',s=>sourceItem(4,s)],
+  [1286,'card',B,'问题定位经验卡','专项回归通过后撤销规避',s=>kbItem(1,s)]
+ ];
+ let a='';
+ points.forEach(([x,id,c,caption,fact,hit],i)=>{
+  const d=.18+i*.47,y=274;
+  if(i<2)a+=runArrow(x+84,y,points[i+1][0]-84,c,d+.15);
+  a+=fx(halo(x,y,150,c,.15)+hit(core(x,y,65,c,id)+label(x,401,caption,c,30)+txt(x,460,fact,29,W,'middle',570)+rect(x-197,198,394,284,0,'transparent')),d,'soft');
+ });
+ a+=fx(line('M103 535H1497',L,1.5),1.53,'soft');
+ const words=(y,chunks,d)=>fx('<text x="800" y="'+y+'" fill="'+W+'" font-size="48" text-anchor="middle" font-weight="610">'+chunks.map(([t,c])=>'<tspan fill="'+c+'">'+esc(t)+'</tspan>').join('')+'</text>',d);
+ a+=words(652,[['芯片研发中，我们既要知道',W],['代码是怎么写的',T],['，',W]],1.7);
+ a+=words(748,[['也要知道',W],['当初为什么这样写',Y],['，以及',W],['今天还能不能这样写',B],['。',W]],2.02);
+ return a
+}
+function rivals(k){return k?engineeringTakeaway():wikiOrigins()}
 function architecture(){
  let a=g(hd('一份研发资料，怎样交给 Agent 使用？','系统架构'),'class="mapTitle"');
  const nodes=[[255,'OpenFlow',D,'ask','Agent 会话'],[646,'MCP',T,'plug','接入工具'],[1000,'CLI',T,'terminal','读写与校验'],[1370,'知识仓',B,'stack','原文、卡片与引用']];
@@ -536,36 +572,35 @@ function reviewCards(){
  a+=fx(line('M1107 616V689',T,2)+icon('search',1107,741,.59,T)+left(1157,751,'正式卡已可检索',29,T,600),.82);
  return a
 }
-function governance(k){return k===0?pilotGraph(true):k===1?patrol():checkCode()}
+function governance(k){return k?patrol():pilotGraph(true)}
 function patrol(){
- let a=hd('文档或代码变了，哪些知识要重审？','治理  /  巡检');
- const rows=[
- [315,'doc','原件新增或修订','重新入库','重读原文，更新相关卡',Y],
- [492,'code','引用的代码变化','复核相关卡','检查原结论是否适用',T],
- [669,'stack','仅索引过期','刷新索引','保留卡片内容',B]
- ];
- a+=fx(halo(238,491,186,V,.14)+core(238,492,65,V,'refresh')+label(238,365,'启动巡检',W,35)+label(238,611,'比对上次记录',V,26));
- rows.forEach(([y,id,name,act,why,c],i)=>{
- let p=link(317,492,523,y,.6);
- a+=fx(route(p,c,.15*i,1,2.7)+icon(id,577,y,.91,c)+left(650,y+11,name,32,W,600)+runArrow(931,y,1070,c,.2+i*.12)+left(1110,y-3,act,32,c,630)+left(1111,y+50,why,26,D,480),.12+i*.13,'soft');
+ let a=hd('文档和代码变了，知识卡怎么跟着更新？','治理巡检');
+ const branch=(x,y,u,v,c,d)=>fx(route(link(x,y,u,v,.58),c,d+.04,1,2.55),d,'soft');
+ const task=(x,y,id,c,title,sub,d)=>fx(icon(id,x,y-43,.76,c)+label(x,y+21,title,W,32)+txt(x,y+65,sub,25,c),d);
+ const stepText=(x,y,title,detail,col,d)=>fx(label(x,y-4,title,col,30)+txt(x,y+40,detail,25,D),d,'soft');
+ a+=fx(halo(163,482,138,V,.15)+core(163,482,54,V,'refresh')+label(163,385,'启动巡检',W,32)+label(163,597,'同步并比对',V,25));
+ a+=branch(226,482,328,310,Y,.12)+task(412,310,'doc',Y,'原件变更','重新入库',.26);
+ a+=runArrow(500,315,580,Y,.44);
+ const marks=['M-12 0H12M0-12V12','M-12 12l3-9 17-17 6 6-17 17ZM4-10l6 6','M-11 0H11'];
+ ['新建卡','更新卡','删除旧卡'].forEach((t,i)=>{
+  const x=646+136*i,d=.54+i*.12;
+  a+=fx(at(x,293,rect(-31,-22,62,44,5,dimCol(Y,7),dimCol(Y,83),2.1)+line(marks[i],Y,3))+label(x,365,t,Y,27),d)
  });
-
- const loop='M1433 321h17q25 0 25 25v410q0 23-23 23H262q-24 0-24-24V650';
- a+=fx(line(loop,V,1.6,'opacity=".66"')+line('M1434 499h41M1434 675h41M229 663l9-13 9 13',V,1.8,'opacity=".85"')+dotFlow(loop,V,.8,4.5,4.6)+rect(626,748,431,62,0,paper)+label(842,790,'处理完一项，继续检查下一项',V,25),.57,'soft')
-
+ a+=runArrow(1003,315,1074,Y,.9)+fx(icon('eye',1163,294,.83,Y)+label(1163,365,'独立审阅',W,30),1);
+ a+=branch(1250,315,1372,482,Y,1.07);
+ // 代码分支在原图内依次展开，位置校验通过时不进入语义审阅。
+ a+=branch(226,482,328,572,T,1.28)+task(412,572,'code',T,'代码变更','沿引用找卡',1.44);
+ a+=branch(505,576,633,490,T,1.61)+stepText(782,481,'仅位置变化','选路函数下移 20 行',W,1.74);
+ a+=runArrow(932,490,1020,T,1.83)+stepText(1163,481,'程序核对片段','只更新引用位置',T,1.97);
+ a+=branch(1298,490,1372,482,T,2);
+ a+=branch(505,576,633,658,T,2.05)+stepText(782,649,'选路逻辑变化','固定 A 路 → 按配置选路',W,2.19);
+ a+=runArrow(932,658,1020,T,2.3)+stepText(1163,649,'Agent 复核结论','按需修订，独立审阅',T,2.4);
+ a+=branch(1298,658,1372,482,T,2.47);
+ a+=fx(core(1435,482,54,B,'stack')+label(1435,385,'写回知识库',W,32),1.16);
+ const loop='M1435 560V755Q1435 780 1410 780H188Q163 780 163 755V638';
+ a+=fx(line(loop,V,1.8,'opacity=".6"')+line('M154 652l9-14 9 14',V,2)+dotFlow(loop,V,2.85,4.4,4.4)+rect(647,755,306,54,0,paper)+label(800,789,'继续巡检下一项',V,26),2.58,'soft');
  return a
 }
-function checkCode(){
- let a=hd('同一个宏，挪了位置还是改了含义？','治理  /  复核');
- a+=fx(mono(104,327,'demo_rf.h',32,T,'start',560)+icon('code',142,469,1.11,T)+left(208,477,'动态切换开关',32,W,590)+mono(101,560,'AUTO_SWITCH',32,T,'start',600)+line('M100 371H441',L,1.5)+icon('chain',122,641,.66,B)+left(172,651,'问题定位经验卡',27,B,580));
- const rows=[[315,'只有行号变化','第 12 行移到第 26 行','更新引用位置','已核实内容一致',B,'chain'],[500,'取值方式变化','改为读取运行参数','修订后重新发布','对照新实现，独立复核',T,'check'],[685,'缺少依据','无法确认当前分支','保留待办','仍可能查到旧版',Y,'clock']];
- rows.forEach(([y,n,s,act,why,c,id],i)=>{
- const p=link(455,500,643,y,.65);
- a+=fx(route(p,c,.16*i,1,2.55)+point(647,y,5,c)+left(683,y-3,n,32,W,600)+left(683,y+51,s,26,D)+runArrow(943,y,1062,c,.25+i*.17)+icon(id,1133,y,.74,c,i===1?5:3.5)+left(1193,y-3,act,32,c,630)+left(1193,y+51,why,26,D),i*.17+.1,'soft');
- })
- return a
-}
-
 
 function splitBranch(x,y,u,v,c,d=0,active=false){
  const p=link(x,y,u,v,.59);
@@ -575,7 +610,8 @@ function fileLabel(x,y,id,t,c,s=31,scale=.83,latin=true){
  return icon(id,x,y,scale,c,3.4)+(latin?mono(x+50,y+s*.34,t,s,c,'start',600):left(x+50,y+s*.34,t,s,c,610))
 }
 function repo(k){
- if(k)return openRoot();
+ if(k===0)return architecture();
+ if(k===2)return openRoot();
  let a=hd('知识库跟着代码仓视图走','1107C  /  Pilot  /  ASIC');
  const cy=481;
  a+=fx(core(203,cy,62,W,'git')+label(203,355,'项目工作区',W,32)+mono(203,607,'repo/',32,D,'middle',600));
@@ -607,25 +643,32 @@ function treeElbow(x,y,x2,c=L,w=2.2){
  return line(`M${x} ${y-18}q0 18 18 18H${x2}`,c,w)
 }
 function raw(){
- let a=hd('原件目录里，哪些名称要保留？','docs-raw/');
- a+=fileLabel(131,268,'folder','docs-raw/',Y,35,.9);
- a+=draw('M131 307V670',M,0,2.15);
- [['sources/','外部资料','3MS · Wiki · dbox'],['agent-notes/','会话分析稿','确认后入库'],['codespec/','SDD 交付件','特性目录下的两份增量文档']].forEach(([t,s,n],i)=>{
-  const y=351+i*95;
-  a+=fx(treeElbow(131,y,197,M)+fileLabel(238,y,'folder',t,D,31,.75)+left(655,y+10,s,29,W,550)+left(1037,y+10,n,26,D,480),i*.09+.03,'soft');
+ let a=hd('哪些原件目录可以自定义？','docs-raw/');
+ a+=fileLabel(131,252,'folder','docs-raw/',Y,35,.9);
+ a+=draw('M131 290V766',M,0,2.1);
+ const fixed=[
+ ['sources/','外部资料入口','3MS、Wiki 原件与 dbox 目录映射'],
+ ['agent-notes/','Agent 分析稿','会话分析稿与源码自分析稿'],
+ ['codespec/','SDD 交付件','每个特性下的两份增量文档']
+ ];
+ fixed.forEach(([t,s,n],i)=>{
+  const y=330+i*91;
+  a+=fx(treeElbow(131,y,197,M)+fileLabel(238,y,'folder',t,D,30,.74)+left(666,y+10,s,29,W,560)+left(978,y+9,n,26,D,480),i*.1+.06,'soft');
  });
- a+=fx(line('M217 608H1500',L,1.3)+treeElbow(131,688,192,Y)+fileLabel(235,688,'folder','1107C/',Y,31,.78),.32,'soft');
- [[440,524,'天线/','folder'],[696,776,'排障/','folder'],[930,1017,clips[4][0],'doc']].forEach(([x,u,t,id],i)=>{
-  const p='M'+x+' 688H'+(u-43),d=.48+i*.14;
-  a+=fx(line(p,Y,2,'opacity=".7"')+dotFlow(p,Y,d,1.48,4.1,true)+fileLabel(u,688,id,t,Y,id==='doc'?27:30,.75,false),d,'soft')
+ a+=fx(line('M215 568H1500',L,1.5),.36,'soft');
+ [['protocols/','协议资料'],['chips/','芯片文档'],['troubleshooting/','问题定位']].forEach(([name,kind],i)=>{
+  const y=628+78*i;
+  a+=fx(treeElbow(131,y,197,Y)+fileLabel(238,y,'folder',name,Y,30,.74)+left(666,y+10,kind,28,W,560),.45+i*.13,'soft');
  });
- return a+fx(bracket(221,744,927,Y)+label(578,809,'自定义分类和多级子目录',Y,27),.87,'soft')
+ const join='M900 624h14q16 0 16 16v50q0 16 16 16h14M900 788h14q16 0 16-16v-50q0-16 16-16';
+ a+=fx(line(join,Y,2.1)+left(996,693,'团队自定义分类',31,Y,620)+left(996,747,'可增设多级子目录',27,D,500),.86,'soft');
+ return a
 }
 
 function end(){return fx(txt(800,485,'OpenFlow 现场演示',88,W,'middle',650),0,'soft')}
 
 
-const talk=[["研发知识库",[[10,"拿一个研发问题看 HiMate","今天只追一个问题。把一块板临时改成单天线，Agent 怎么知道该改哪几行？"]]],["1107C 的天线",[[15,"1107C 有几根天线？","我问过这样一个问题。1107C 芯片有几根天线？如果临时只用一根，要改哪些项？接到这个问题，你会先查哪里？"],[16,"为什么会出现三个不同答案？","我的几次问答里出现过四根、两根和一根。接下来用四份模拟资料重现这种混淆。先看单句向量检索怎么工作。"]]],["切片、检索与错答",[[17,"看清这六句话来自哪里","保留左边的文件名和章节。第二句是 MPW FPGA 的验证约束，第六句是软件规避。两句连标点都一样。第三句才是 Pilot ASIC 的默认配置。"],[20,"建库只看右侧这六个片段","把文档切片，给每段文字算一组数，叫向量。模型用 E 表示。向量和原文编号一起存，方便检索大量文档。这里用两维数字演示，第二句和第六句的输入完全相同。"],[21,"同一个问题也转为向量","同一个模型把问题也变成向量。比较方向有多接近，取分数最高的四句。注意右边都是刚才的原句。第二句和第六句并列，记录失败试验的第五句在这个算例里落选了。"],[20,"引用对了句子，仍可能答错","如果 Agent 看到两次一根就回答默认一根、不用改，错在哪里？一条是验证平台的限制，一条是临时规避。即使召回了第三条，仍要查清提问者手里是哪块板。"]]],["读代码仍有歧义",[[18,"明确目标是 1107C Pilot ASIC","现在确认目标是 Pilot ASIC，排除了 MPW FPGA。Agent 可以搜代码。左边 SLAVE_RF_NUM 的 1 代表一路射频，右边 WLAN_DOUBLE_NSS 的 1 却表示双流。光看这些值，仍不知道临时要改哪几项。"],[22,"选对了 NSS_NUM，为什么还漏改一项？","假设 Agent 找到了 NSS_NUM，把双流改为单流就收工了。单流只管同时传几条流，收发仍可切到 B。刚才落选的第 05 段恰好记录了这次失败。没有读到它，就容易漏掉动态切换开关。"]]],["四份文档与两张命中卡",[[24,"Agent 通读每份资料，保留平台和用途","换成 HiMate 的 LLM Wiki，先让 Agent 连同标题、章节和试验过程一起读。这里把三份配置约束各整理成一张规格卡，把《1107c天线关键问题定位》整理成一张经验卡。卡里保留原文和代码位置。"],[36,"从四张卡找到两张适用的卡","再问同一个问题。用天线做关键词，从工作区确认 1107C、Pilot 和 ASIC 后逐项限定。两轮检索的结果都从四张到三张，再到两张。剩下两张都适用。经验卡匹配分更高，但用户先问默认几根，Agent 先读规格卡。"]]],["读卡与核对源码",[[48,"读规格卡，核对默认值和单流编码","从规格卡回到原文 03，参考板有两根天线和两路射频。04 的一路只用于扫描。06 说明软件通过 NSS_NUM 选择流数。右边是 Agent 打开当前工程头文件核对的几行。第九行默认双流，第七行把单流编码定义为 0。因此要用 WLAN_SINGLE_NSS，不能直接填 1。"],[54,"读经验卡，确认开关怎样影响收发","原文 05 记载了只限单流仍然中断。06 给出临时规避，07 和 08 交代保留项和撤销条件。Agent 顺着经验卡打开右边两处代码。头文件里动态切换默认开启。收发都调用 select_ant。看返回语句，开启时跟随选路请求，关掉时固定返回 A。到这里才能解释为什么只改空间流数没解决问题。"]]],["1107C 的答复",[[34,"参考板装两根天线，临时固定 A 路改两项","把刚才的证据合成答复。1107C Pilot ASIC 参考板有两根天线。复现切换故障时，把 NSS_NUM 设为 WLAN_SINGLE_NSS，再将 AUTO_SWITCH 置零。用同一个 B 路请求跑示例程序，只限单流仍走 B，关掉切换才固定走 A。保留射频、天线和扫描配置。修复版本通过切换专项回归后，撤销临时规避。"]]],["系统架构",[[30,"谁负责执行，谁保存知识？","OpenFlow 是 Agent 的工作入口。Skill 告诉 Agent 每一步怎么做，Workflow 安排步骤和分工。MCP 接入工具，CLI 执行读写和校验，知识仓保存原文、卡片和引用。先放大左侧，看入库和治理两个工作流。"]]],["入库与上库",[[32,"一份资料怎么进入团队知识库？","工作流先读原件，核对相关卡，再按计划写草稿。CLI 查格式、引用和计划覆盖。独立审阅的 Agent 对照原文，核实事实和适用条件，漏掉条件就退回。通过后，发布正式卡并刷新本地索引，此时已可查。最后按授权提交、推送到团队仓库。"]]],["从知识卡到项目图谱",[[37,"一份新记录如何连起两张卡？","用刚才的定位记录看看发布后的引用。左下角的新文档补充了规格卡中关于软件选择流数的说明，同时产生一张经验卡。两张卡都引用了头文件，经验卡还指到收发函数。一个段落能支持多张卡，一张卡也能引用多份原文。"],[26,"把六个节点放回整个项目","看住画面中央的两张卡。拉远以后，文档、知识卡和源码仍用三种颜色区分。中央来自这次的示例检索，外围是其他主题的示意。一个函数改了，沿哪些线找需要复核的结论？"]]],["治理与引用追踪",[[23,"代码变了，从图谱找出需要复核的卡","假设 demo_rf.c 的选路函数变了，沿高亮连线反查。直接引用它的是经验卡。规格卡只引用头文件。如果改的是头文件里两张卡都引用的部分，就需要复核两张卡。"],[19,"有了修复版本，老规避怎么处理？","问题定位记录新增修复结论，巡检就重新走入库，核对规避范围和退出条件。代码变更沿已有引用复核。如果只是索引过期，刷新索引即可。每处理完一项，再检查下一项。"],[24,"位置变了，还是开关含义变了？","如果开关只从第十二行移到第二十六行，核实内容没变后更新引用。要是改成从运行参数取值，必须重新判断关掉编译开关是否还有效。证据不足就保留待办，旧卡仍可能被查到。接下来回到架构图，展开知识仓。"]]],["项目代码仓视图",[[16,"知识库跟着代码仓视图走","工作区上面是 Host 和 Device 源码，下面是配套的 WiFi 知识仓。沿着 Pilot 的天线问题定位经验卡，回到示例头文件 demo_rf.h，再确认这份构建实际用了哪套配置。"],[21,"原件、知识卡和来源登记放在哪里？","原件放 docs-raw。正式卡放 knowledge，工作流根据用途选择七类标准目录。例如规格卡放 rules，经验卡放 runbooks。governance 保存来源登记。用户在 config.yml 里配置代码仓和模块。"]]],["原件目录",[[26,"哪些目录有专用含义，哪里可以自定义？","用到外部资料、会话分析稿和 SDD 交付件时，保留上面三个约定目录名。codespec 里只扫描两份增量文档。普通原件可以自己规划目录。看黄色这一行，我们按项目、天线和排障建了三级目录。"]]],["知识工具对比",[[21,"先看知识从哪里来","Dify 的检索节点从文档里选片段交给模型。DeepWiki 从代码仓生成架构和流程说明。用 Obsidian 配合 Agent 时，更新的是相互链接的笔记，可以从图谱和反向链接找到引用它的页面。"],[30,"再看研发过程中怎么用","试用 CANNBot 时，先选昇腾 A2，再核对两张同名接口卡的搬运方向。OKL 在做设计决策前先查已有规则，没找到就换词，仍然缺资料会登记。HiMate 让研发人员按项目和版本找到适用的规格与经验，回到原文和实现核实。下面切到 OpenFlow。"]]],["OpenFlow 现场演示",[[240,"切换到 OpenFlow","预留 4 分钟。"]]]];
+const talk=[["研发知识库",[[10,"拿一个研发问题看 HiMate","今天只追一个问题。把一块板临时改成单天线，Agent 怎么知道该改哪几行？"]]],["1107C 的天线",[[15,"1107C 有几根天线？","我问过这样一个问题。1107C 芯片有几根天线？如果临时只用一根，要改哪些项？接到这个问题，你会先查哪里？"],[16,"为什么会出现三个不同答案？","我的几次问答里出现过四根、两根和一根。接下来用四份模拟资料重现这种混淆。先看单句向量检索怎么工作。"]]],["切片、检索与错答",[[17,"看清这六句话来自哪里","保留左边的文件名和章节。第二句是 MPW FPGA 的验证约束，第六句是软件规避。两句连标点都一样。第三句才是 Pilot ASIC 的默认配置。"],[20,"建库只看右侧这六个片段","把文档切片，给每段文字算一组数，叫向量。模型用 E 表示。向量和原文编号一起存，方便检索大量文档。这里用两维数字演示，第二句和第六句的输入完全相同。"],[21,"同一个问题也转为向量","同一个模型把问题也变成向量。比较方向有多接近，取分数最高的四句。注意右边都是刚才的原句。第二句和第六句并列，记录失败试验的第五句在这个算例里落选了。"],[20,"引用对了句子，仍可能答错","如果 Agent 看到两次一根就回答默认一根、不用改，错在哪里？一条是验证平台的限制，一条是临时规避。即使召回了第三条，仍要查清提问者手里是哪块板。"]]],["读代码仍有歧义",[[18,"明确目标是 1107C Pilot ASIC","现在确认目标是 Pilot ASIC，排除了 MPW FPGA。Agent 可以搜代码。左边 SLAVE_RF_NUM 的 1 代表一路射频，右边 WLAN_DOUBLE_NSS 的 1 却表示双流。光看这些值，仍不知道临时要改哪几项。"],[22,"选对了 NSS_NUM，为什么还漏改一项？","假设 Agent 找到了 NSS_NUM，把双流改为单流就收工了。单流只管同时传几条流，收发仍可切到 B。刚才落选的第 05 段恰好记录了这次失败。没有读到它，就容易漏掉动态切换开关。"]]],["四份文档与两张命中卡",[[24,"Agent 通读每份资料，保留平台和用途","换成 HiMate 的 LLM Wiki，先让 Agent 连同标题、章节和试验过程一起读。这里把三份配置约束各整理成一张规格卡，把《1107c天线关键问题定位》整理成一张经验卡。卡里保留原文和代码位置。"],[36,"从四张卡找到两张适用的卡","再问同一个问题。用天线做关键词，从工作区确认 1107C、Pilot 和 ASIC 后逐项限定。两轮检索的结果都从四张到三张，再到两张。剩下两张都适用。经验卡匹配分更高，但用户先问默认几根，Agent 先读规格卡。"]]],["读卡与核对源码",[[48,"读规格卡，核对默认值和单流编码","从规格卡回到原文 03，参考板有两根天线和两路射频。04 的一路只用于扫描。06 说明软件通过 NSS_NUM 选择流数。右边是 Agent 打开当前工程头文件核对的几行。第九行默认双流，第七行把单流编码定义为 0。因此要用 WLAN_SINGLE_NSS，不能直接填 1。"],[54,"读经验卡，确认开关怎样影响收发","原文 05 记载了只限单流仍然中断。06 给出临时规避，07 和 08 交代保留项和撤销条件。Agent 顺着经验卡打开右边两处代码。头文件里动态切换默认开启。收发都调用 select_ant。看返回语句，开启时跟随选路请求，关掉时固定返回 A。到这里才能解释为什么只改空间流数没解决问题。"]]],["1107C 的答复",[[34,"参考板装两根天线，临时固定 A 路改两项","把刚才的证据合成答复。1107C Pilot ASIC 参考板有两根天线。复现切换故障时，把 NSS_NUM 设为 WLAN_SINGLE_NSS，再将 AUTO_SWITCH 置零。用同一个 B 路请求跑示例程序，只限单流仍走 B，关掉切换才固定走 A。保留射频、天线和扫描配置。修复版本通过切换专项回归后，撤销临时规避。"]]],["系统架构",[[30,"谁负责执行，谁保存知识？","OpenFlow 是 Agent 的工作入口。Skill 告诉 Agent 每一步怎么做，Workflow 安排步骤和分工。MCP 接入工具，CLI 执行读写和校验，知识仓保存原文、卡片和引用。先放大左侧，看入库和治理两个工作流。"]]],["入库与上库",[[32,"一份资料怎么进入团队知识库？","工作流先读原件，核对相关卡，再按计划写草稿。CLI 查格式、引用和计划覆盖。独立审阅的 Agent 对照原文，核实事实和适用条件，漏掉条件就退回。通过后，发布正式卡并刷新本地索引，此时已可查。最后按授权提交、推送到团队仓库。"]]],["从知识卡到项目图谱",[[37,"一份新记录如何连起两张卡？","用刚才的定位记录看看发布后的引用。左下角的新文档补充了规格卡中关于软件选择流数的说明，同时产生一张经验卡。两张卡都引用了头文件，经验卡还指到收发函数。一个段落能支持多张卡，一张卡也能引用多份原文。"],[26,"把六个节点放回整个项目","看住画面中央的两张卡。拉远以后，文档、知识卡和源码仍用三种颜色区分。中央来自这次的示例检索，外围是其他主题的示意。一个函数改了，沿哪些线找需要复核的结论？"]]],["治理与引用追踪",[[23,"代码变了，从图谱找出需要复核的卡","假设 demo_rf.c 的选路函数变了，沿高亮连线反查。直接引用它的是经验卡。规格卡只引用头文件。如果改的是头文件里两张卡都引用的部分，就需要复核两张卡。"],[38,"文档和代码变了，知识卡怎么跟着更新？","巡检启动后，按配置同步工作区。原件有变化就重新入库。新资料能建卡，撤回定位记录又会怎样？规格卡还有配置约束支持，保留并更新。经验卡失去唯一原件，审阅通过后删除。再看代码。选路函数只是下移二十行，程序核对后只改引用。如果关掉切换后改由板级配置选路，Agent 要重新判断能否固定走 A。无论修订还是沿用结论，都要独立审阅。写回后继续检查下一项。"]]],["项目代码仓视图",[[5,"回到系统架构图","工作流讲完了。看右侧的知识仓，原文和知识卡存在哪里？"],[16,"知识库跟着代码仓视图走","工作区上面是 Host 和 Device 源码，下面是配套的 WiFi 知识仓。沿着 Pilot 的天线问题定位经验卡，回到示例头文件 demo_rf.h，再确认这份构建实际用了哪套配置。"],[21,"原件、知识卡和来源登记放在哪里？","原件放 docs-raw。正式卡放 knowledge，工作流根据用途选择七类标准目录。例如规格卡放 rules，经验卡放 runbooks。governance 保存来源登记。用户在 config.yml 里配置代码仓和模块。"]]],["原件目录",[[26,"哪些原件目录可以自定义？","上面三个目录有约定用途。sources 存放 3MS、Wiki 原件，也能映射外部 dbox 目录。会话分析稿和源码自分析稿经确认后都放到 agent-notes。codespec 只扫描每个特性的两份增量文档。下面是 WiFi 仓已有的协议资料、芯片文档和问题定位。团队可以增设分类，也可以继续建子目录。"]]],["LLM Wiki 设计借鉴",[[29,"HiMate 借鉴了哪些 LLM Wiki 设计？","DeepWiki 从源码生成架构说明，OKL 还能沿入口追调用链和数据流。我们借鉴这种分析思路，做了源码自分析和会话总结。很受欢迎的 Obsidian 用双向链接把笔记连成图谱，启发我们把原件、知识卡和源码连起来。昇腾开源知识库 CANNBot 则给了我们组织知识仓的思路，让知识仓跟着项目代码仓走。"],[22,"固定 A 路的规避，今天还要保留吗？","回到刚才的选路函数。关掉切换就固定走 A。当时只限单流，收包还是会中断。等修复版通过专项回归，就要撤销规避并复测。芯片研发中，我们既要知道代码是怎么写的，也要知道当初为什么这样写，以及今天还能不能这样写。"]]],["OpenFlow 现场演示",[[240,"切换到 OpenFlow","预留 4 分钟。"]]]];
 
 
 const codeView=$('#listing');
@@ -651,9 +694,11 @@ codeView.onclick=e=>{
 };
 
 // 架构、工作流、知识仓共用同一张总图，回退时沿相反的路径移动。
-function focusModule(el,from,to){
- const moduleOf=n=>n===7?'map':n>=8&&n<=10?'flow':n>=11&&n<=12?'repo':null;
- const a=moduleOf(from),b=moduleOf(to);
+// 治理结束后，知识仓章节的第一步停在总图，由演讲者决定何时进入下一步。
+const isOverview=(n,k)=>n===7||(n===11&&k===0);
+function focusModule(el,from,to,oldStep){
+ const moduleOf=(n,k)=>isOverview(n,k)?'map':n>=8&&n<=10?'flow':n>=11&&n<=12?'repo':null;
+ const a=moduleOf(from,oldStep),b=moduleOf(to,step);
  if(still||!a||!b||a===b||!el.firstElementChild.animate)return;
  const frames={
   map:{transform:'none',opacity:1},
@@ -735,7 +780,7 @@ function showSource(){
  if(!sourceBox.hidden){closeSource();return}
  if(scene===0||scene===14||$('#menu').classList.contains('open'))return;
  sourceBox.hidden=false;
- pickSource([0,0,0,0,1,1,1,2,4,4,2,2,4,5,2,4,4,4,4,7,5,2,2,4][idx]??5)
+ pickSource([0,0,0,0,1,1,1,2,4,4,2,2,4,5,2,4,4,4,4,5,2,2,2,4,5,4][idx]??5)
 }
 sourceOpen.onclick=showSource;
 sourceBox.onclick=e=>{
@@ -747,7 +792,7 @@ sourceBox.onclick=e=>{
 
 
 const viewer=$('#cardsRead');let whichCard=0;
-function showCard(n=(scene===5?step:[8,12,13,16,17,18,19,20].includes(idx)?1:0)){
+function showCard(n=(scene===5?step:[8,12,13,16,17,18,19,25].includes(idx)?1:0)){
  if(scene===0||scene===14||!sourceBox.hidden||!codeView.hidden||$('#menu').classList.contains('open'))return;
  whichCard=(n+rankedCards.length)%rankedCards.length;
  const card=rankedCards[whichCard];
@@ -791,11 +836,11 @@ el.querySelectorAll('[data-kb],[data-code],[data-source]').forEach(node=>{
  for(const [key,value] of Object.entries({x:b.x-3,y:b.y-pad,width:b.width+6,height:b.height+pad*2,fill:'transparent'}))hit.setAttribute(key,value);
  node.prepend(hit);
 });
-focusModule(el,prevScene,scene);
+focusModule(el,prevScene,scene,oldStep);
 focusGraph(el,prevScene,scene,oldStep);
-const chapter=['','研发问题','向量 RAG','RAG 与代码仓','HiMate · LLM Wiki','逐卡核对','案例答复','系统架构','入库工作流','知识图谱','知识治理','项目工作区','原件目录','工具对比',''][scene]
+const chapter=isOverview(scene,step)?'系统架构':['','研发问题','向量 RAG','RAG 与代码仓','HiMate · LLM Wiki','逐卡核对','案例答复','系统架构','入库工作流','知识图谱','知识治理','项目工作区','原件目录',step?'1107C · Pilot ASIC':'LLM Wiki 设计借鉴',''][scene]
 let m=talk[scene][1].length;
-let cue=scene===6?'示例代码实测':scene===9&&step?'全景示意':scene===4&&step||scene===5||scene===9||scene===10&&!step?'模拟卡 · CLI 实测':scene===2&&(step===1||step===2)?'教学算例':scene===13?'':'情景示意';
+let cue=scene===6?'示例代码实测':scene===9&&step?'全景示意':scene===4&&step||scene===5||scene===9||scene===10&&!step?'模拟卡 · CLI 实测':scene===2&&(step===1||step===2)?'教学算例':scene===13?(step?'天线切换案例':''):'情景示意';
 $('#chrome').innerHTML=scene===0||scene===14?'':mark(108,64,.62)+left(139,73,'HiMate',25,W,640)+left(249,72,'/',24,M)+left(281,72,chapter,22,D,500)+txt(1402,72,cue,20,M,'end',480)+mono(1503,72,two(scene),23,D,'end')+line('M1440 53V74',L,1.3)+(m>1?arr(m,j=>rect(93+j*39,838,32,3,1,j===step?Y:j<step?D:L)):'');
 $('#progress').style.opacity=scene===0||scene===talk.length-1?0:.68;
 $('#progress').querySelectorAll('i').forEach((el,j)=>el.className=j<=idx?'done':'');
@@ -845,7 +890,7 @@ if(!codeView.hidden){
  else if(k==='enter'&&e.target.tagName==='BUTTON')return;
  e.preventDefault();return
 }
-if(k==='k'&&sourceBox.hidden){e.preventDefault();if(viewer.hidden)viewCode([12,13,18].includes(idx)?'select_ant':'header');else viewCode('card',rankedCards[whichCard].refs[0]);return}
+if(k==='k'&&sourceBox.hidden){e.preventDefault();if(viewer.hidden)viewCode([12,13,18,19,25].includes(idx)?'select_ant':'header');else viewCode('card',rankedCards[whichCard].refs[0]);return}
 if(!sourceBox.hidden){
  if(k==='escape'||k==='s')closeSource();
  else if(['arrowright','arrowdown','pagedown',' '].includes(k))pickSource(selected+1);

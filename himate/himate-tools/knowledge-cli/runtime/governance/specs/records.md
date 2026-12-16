@@ -48,7 +48,12 @@ L6 成功后，`reference_review` 保存 `source_sha256`、`exists`、`reviewed_
 
 ### 中断与恢复
 
-同一知识根的写流程串行执行。当前批次保存在 `.build/`。先用 `ingest status` 查看任务或最近回执，核对来源、实际文件与登记。不要用下一次扫描探测未决批次，即使返回 `unchanged` 也可能清空暂存。
+同一知识根的入库和治理串行执行。项目、窗口、进程或连接名不同，访问同一实际目录时仍共用一份写入资格。已发布视图可继续读取。检查未决批次使用 `workflow status` 和 `ingest status`，不要通过重新扫描探测。
+
+- 托管时由宿主分配唯一运行 ID，执行端沿用 `HIMATE_KNOWLEDGE_RUN_ID` 或 `--run-id`。独立调用可先 `knowledge workflow claim --run-id <唯一ID> --knowledge-root <绝对路径> --json`，包括交接后的扫描、检查、发布在内，所有后续命令使用相同 ID。未提供 ID 的独立命令仍可串行处理单一匿名批次。不要通过修改运行 ID 接管别人的批次。
+- `workflow status` 返回 `state`、`owned`、`executing` 和 `can_discard`。`active` 表示已占用，`pending` 表示存在未完成任务。`KNOWLEDGE_INGEST_BUSY` 时等待原任务。`KNOWLEDGE_WORKFLOW_STALE` 表示运行已结束，旧请求不可再写。只有同一具名运行在需要重新备料时可以对同一代码来源再次执行 `maintain prepare`。
+- 确认原写者停止后，`recovery_required` 由原运行执行 `workflow recover`。`recovery: published` 表示已提交，仅清理残留暂存，不重复发布。`recovery: restored` 表示恢复到发布前的卡片和来源登记，保留同批计划和草稿，检查后再继续。出现未预期的文件变化或记录损坏时保留现场，人工核查，不能直接删锁或暂存目录。
+- 全部批次完结后 `workflow release`，明确放弃未发布批次时经用户确认再 `workflow discard`。两者均结束该运行，已发布批次和原件保持不变。工作流结束后使用新的 ID。不得清理知识根中的 `.scratch/knowledge-workflow/` 来抢占写入。
 
 - P5 已完成但返回 `receipt_warning` 时，`artifacts/ingest/latest.json` 可能仍是上一批。`cleanup_error` 表示暂存清理失败。按本次实际发布结果继续，不能仅因这两类告警重复发布。
 - 数据库事务不能回滚已经落位的所有文件。可恢复的执行错误沿用同批已审材料重试。已确认未写入且候选需改时，改稿后重新检查和审阅。发布状态不明时停止写入并核实现场。

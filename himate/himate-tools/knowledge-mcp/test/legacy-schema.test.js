@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fixture, connect, testRoot, python, cli } from '../test-support/stdio.js';
-import { extraDefinitions, commands, operationTimeout } from '../src/operations.js';
+import { extraDefinitions, commands, operationTimeout, workflowControls } from '../src/operations.js';
 
 // Migrates DTO/forwarding vectors from OpenFlow knowledge-server.test.js:
 // ordinary repository approval and literal messages; typed source routing;
@@ -28,6 +28,11 @@ process.exit(result.status === null ? 1 : result.status);
     assert.deepEqual(Object.values(info.operations).sort(), tools.map(tool => tool.name).sort());
     assert.deepEqual(Object.keys(info.timeouts.operations_ms).sort(), Object.keys(info.operations).sort());
     for (const [op, name] of extraDefinitions) {
+      if (workflowControls.includes(op)) {
+        assert.equal(info.operations[op], undefined, 'No lifecycle access on legacy connections without a trusted run identity');
+        assert.equal(byName[name], undefined);
+        continue;
+      }
       assert.equal(info.operations[op], name); assert.equal(info.timeouts.operations_ms[op], operationTimeout(op));
       assert.deepEqual(commands(op), op === 'usage-upload-status' ? ['usage', 'upload-status']
         : op.startsWith('intake-') ? ['raw', { 'intake-categories': 'categories', 'intake-preflight': 'preflight', 'intake-save': 'save-package' }[op]] : op.split('-'));

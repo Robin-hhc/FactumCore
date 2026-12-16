@@ -69,10 +69,70 @@ svg text{letter-spacing:-.25px}svg .mono{letter-spacing:.1px}
 .cut{animation:dimdown .47s .14s ease both}
 @keyframes ray{0%{opacity:.25}50%{opacity:1}100%{opacity:.55}}
 .signal{animation:ray 2.6s ease-in-out infinite}
-</style></head><body class="active"><main id="deck" aria-label="HiMate 研发知识库演示"><div class="wash"></div><div class="photo"></div><div id="screen"></div><svg id="chrome" viewBox="0 0 1600 900"></svg><div id="progress"></div><div id="nav"></div><aside id="menu"><button id="close" aria-label="返回演示">×</button><strong>演示目录</strong><div class="grid"></div><div class="key"><b>← →</b>逐步播放　　 <b>↑ ↓</b>切换场景　　 <b>F</b>全屏　　 <b>P</b>讲者窗口　　 <b>M</b>目录　　 <b>A</b>动画开关　　 <b>End</b>现场演示</div></aside><div id="toast"></div></main><script>
+
+#sourceOpen{position:absolute;top:41px;right:355px;color:#b0d5ff;font-size:21px;padding:7px 15px;line-height:30px;z-index:4}
+#sourceOpen:hover{color:white;text-decoration:underline}
+[data-source]{cursor:pointer}
+[data-source]:hover rect{fill:#efc18a22}
+[data-kb]{cursor:pointer}
+[data-kb]:hover text{fill:#91dfc7}
+[data-code]{cursor:pointer}
+[data-code]:hover text,[data-source]:hover text{fill:#fff3bd}
+#cardsRead article .codeRefs{margin-top:14px}
+#cardsRead article .codeRefs button{font-family:Consolas,monospace;color:#91dfc7;border-color:#72a697;font-size:23px}
+#listing{position:absolute;inset:0;background:#111214;z-index:17;padding:55px 95px;animation:soft .24s both}
+#listing header{display:flex;align-items:center;justify-content:space-between;font-size:33px;font-weight:600}
+#listing header button{font-size:24px;color:#b9bfc5}
+#listing nav{margin:29px 0 21px;display:flex;gap:55px}
+#listing nav button{font:29px Consolas,monospace;color:#b9bfc5;padding:9px 0}
+#listing nav [aria-pressed=true]{border-bottom:2px solid #91dfc7;color:#91dfc7}
+#listing section{font:29px/44px Consolas,"Microsoft YaHei",monospace;white-space:pre}
+#listing section div{padding-left:12px;color:#a9afb7}
+#listing section span{display:inline-block;width:80px;color:#858f99}
+#listing section .activeLine{background:#18312f;color:#adf1d9}
+#listing footer{position:absolute;bottom:51px;color:#a4adb6;font-size:22px}
+#cardsRead{position:absolute;inset:0;background:#111214;z-index:14;padding:64px 95px;animation:soft .24s both}
+#cardsRead header{display:flex;align-items:center;justify-content:space-between;font-size:33px;font-weight:600}
+#cardsRead header button{color:#b9bfc5;font-size:24px}
+#cardsRead section{display:grid;grid-template-columns:442px 1fr;gap:58px;margin-top:65px;min-height:545px}
+#cardsRead nav button{display:flex;justify-content:space-between;font-size:27px;height:90px;width:100%;border-bottom:1px solid #33363b;text-align:left;align-items:center;padding:0 20px}
+#cardsRead nav b{font-size:23px;font-weight:500;color:#b0d5ff}
+#cardsRead nav button:hover{color:#b0d5ff}
+#cardsRead nav button[aria-pressed=true]{background:#192837;color:#b0d5ff}
+#cardsRead article small{font-size:24px;color:#b0d5ff}
+#cardsRead h2{font-size:47px;margin:21px 0 14px}
+#cardsRead p{text-wrap:balance;font-size:29px;color:#e0e4e8;line-height:1.65;margin:0 0 17px;min-height:148px}
+#cardsRead strong{display:block;font-size:25px;font-weight:500;color:#bcc1ca;border-top:1px solid #424649;padding:14px 0 10px}
+#cardsRead article button{font-size:24px;padding:5px 0;color:#efc18a;margin-right:28px;border-bottom:1px solid #b19369}
+#cardsRead article button:hover{color:#fff}
+#cardsRead footer{font-size:21px;color:#a4adb6;margin-top:35px}
+#evidence{position:absolute;inset:0;background:#111214;z-index:15;padding:64px 95px;color:#f6f4ef;animation:soft .25s both}
+#evidence header{display:flex;align-items:center;justify-content:space-between;font-size:33px;font-weight:600}
+#evidence header button{color:#b9bfc5;font-size:24px}
+#evidence section{display:grid;grid-template-columns:438px 1fr;gap:84px;margin-top:47px}
+#evidence nav button{display:block;font-size:26px;height:76px;width:100%;border-bottom:1px solid #33363b;text-align:left;padding-left:19px}
+#evidence small{color:#8a9098;font:21px Consolas;margin-right:25px}
+#evidence button:hover{color:#efc18a}
+#evidence button[aria-pressed=true]{background:#29241e;color:#efc18a}
+#evidence article{align-self:center}
+#evidence .part{color:#efc18a;font-size:28px;line-height:1.42;padding-bottom:24px;border-bottom:1px solid #424649}
+#evidence h2{font-size:44px;margin:43px 0 20px}
+#evidence .sub{font-size:30px;color:#b9bfc5}
+#evidence .quote{font-size:37px;margin:45px 0 24px;border-left:5px solid #efc18a;padding-left:22px;color:#efc18a}
+#evidence p{text-wrap:pretty;overflow-wrap:anywhere;font-size:27px;line-height:1.58;color:#d2d7df}
+#evidence footer{font-size:21px;color:#a4adb6;margin-top:36px}
+.flyMap{position:absolute;inset:0;pointer-events:none;transform-origin:0 0;background:#101113}
+.flyMap *{animation:none!important}
+.flyMap svg{width:100%;height:100%}
+</style></head><body class="active"><main id="deck" aria-label="HiMate 研发知识库演示"><div class="wash"></div><div class="photo"></div><div id="screen"></div><svg id="chrome" viewBox="0 0 1600 900"></svg><div id="progress"></div><div id="nav"></div><button id="sourceOpen" hidden>原文摘录　S</button><aside id="listing" aria-label="示例代码" hidden><header>1107C Pilot ASIC　/　示例代码<button>返回　Esc　×</button></header><nav></nav><section></section><footer>← → 切换文件　　 代码为教学样例，行号对应本次参与检索的文件。</footer></aside><aside id="cardsRead" hidden aria-label="检索命中的模拟知识卡"><header>HiMate 检索　/　命中的模拟卡<button>返回演示　Esc　×</button></header><section><nav></nav><article aria-live="polite"></article></section><footer>← → 切换知识卡　　 点击引用查看原文和代码　　 按讲解顺序排列，匹配分来自 CLI。</footer></aside><aside id="evidence" hidden aria-label="示例原文"><header>示例资料 · 原文摘录<button>返回演示　Esc　×</button></header><section><nav></nav><article aria-live="polite"></article></section><footer>← → 切换摘录　　 01–06 为切片示例，07–08 为保留项与回归步骤。故障、参数和代码均为教学示例。</footer></aside><aside id="menu"><button id="close" aria-label="返回演示">×</button><strong>演示目录</strong><div class="grid"></div><div class="key"><b>← →</b>逐步播放　　 <b>↑ ↓</b>切换场景　　 <b>F</b>全屏　　 <b>P</b>讲者窗口　　 <b>M</b>目录　　 <b>A</b>动画开关　　 <b>S</b>原文　<b>C</b>卡片　<b>K</b>源码　　 <b>End</b>现场演示</div></aside><div id="toast"></div></main><script>
 'use strict';
 
-const measured=[{"tags":[],"rows":[["天线规格",14],["单天线临时配置",14],["1108 天线规格",14],["1107A 天线规格",14],["1107C FPGA 天线仿真",14],["项目乙天线规格",14],["收发验证",6],["主板布局",1]]},{"tags":["1107C"],"rows":[["天线规格",14],["单天线临时配置",14],["1107C FPGA 天线仿真",14],["项目乙天线规格",14],["收发验证",6],["主板布局",1]]},{"tags":["1107C","ASIC"],"rows":[["天线规格",14],["单天线临时配置",14],["项目乙天线规格",14],["收发验证",6],["主板布局",1]]},{"tags":["1107C","ASIC","项目甲"],"rows":[["天线规格",14],["单天线临时配置",14],["收发验证",6],["主板布局",1]]},{"tags":["1107C","ASIC","项目甲","天线"],"rows":[["天线规格",14],["单天线临时配置",14],["收发验证",6]]}];
+const runs=[{"case":"base","selected":"B","tx":"B","rx":"B","NSS_NUM":"1","streams":"2","modem":"2","desc":"2","scan":"1","RF_NUM":"2","SLAVE_RF_NUM":"1","ANT_NUM":"2","AUTO_SWITCH":"1"},{"case":"one_nss","selected":"B","tx":"B","rx":"B","NSS_NUM":"0","streams":"1","modem":"2","desc":"2","scan":"1","RF_NUM":"2","SLAVE_RF_NUM":"1","ANT_NUM":"2","AUTO_SWITCH":"1"},{"case":"fixed_A","selected":"B","tx":"A","rx":"A","NSS_NUM":"0","streams":"1","modem":"2","desc":"2","scan":"1","RF_NUM":"2","SLAVE_RF_NUM":"1","ANT_NUM":"2","AUTO_SWITCH":"0"}];
+const sourceFiles={"demo_rf.h":["/* 教学示例，非产品代码 */","#pragma once","#define RF_NUM          2","#define SLAVE_RF_NUM    1","#define SCAN_RF_NUM     1","#define ANT_NUM         2","#define WLAN_SINGLE_NSS 0","#define WLAN_DOUBLE_NSS 1","#define NSS_NUM         WLAN_DOUBLE_NSS","#define MODEM_ANT_NUM   2","#define DESC_ANT_NUM    2","#define AUTO_SWITCH     1"],"demo_rf.c":["/* 教学示例，非产品代码 */","#include \"demo_rf.h\"","enum { ANT_A, ANT_B };","static int select_ant(int selected)","{","    return AUTO_SWITCH ? selected : ANT_A;","}","int tx_ant(int selected) { return select_ant(selected); }","int rx_ant(int selected) { return select_ant(selected); }","int data_streams(void) { return NSS_NUM + 1; }","int modem_paths(void) { return MODEM_ANT_NUM; }","int desc_paths(void) { return DESC_ANT_NUM; }","int scan_paths(void) { return SCAN_RF_NUM; }"]};
+const network={"nodes":[["card","1107C Pilot ASIC 配置约束"],["card","1107C 天线问题定位经验"],["card","1108 FPGA 配置约束"],["card","1107C MPW FPGA 配置约束"],["code","demo_rf.c"],["code","demo_rf.h"],["document","1108fpga配置约束.md"],["document","1107c mpw fpga配置约束.md"],["document","1107c天线关键问题定位.md"],["document","1107c pilot asic 配置约束.md"]],"edges":[[0,5],[0,8],[0,9],[1,4],[1,5],[1,8],[2,6],[3,7]]};
+const rankedCards=[{"name":"1107C Pilot ASIC 配置约束","text":"参考板有 A、B 两根天线和两路射频，默认双流，允许动态切换。扫描只用一路射频。软件通过 NSS_NUM 选择空间流模式。只需单流时，设为 WLAN_SINGLE_NSS，保留板级天线和射频配置。","links":[2,3,5],"tags":["1107C","Pilot","ASIC","天线"],"score":6,"refs":[{"file":"demo_rf.h","start":3,"end":12}]},{"name":"1107C 天线问题定位经验","text":"仅限单流仍能切到 B 路，收包中断仍可复现。受影响版本需在单流基础上将 AUTO_SWITCH 设为 0，收发固定 A 路。保留基带和描述符的双路能力。修复后恢复双流和动态切换，专项回归通过再撤销规避并复测。","links":[4,5,6,7],"tags":["1107C","Pilot","ASIC","天线"],"score":14,"refs":[{"file":"demo_rf.h","start":7,"end":12},{"file":"demo_rf.c","start":3,"end":10}]}];
+const measured=[{"tags":[],"rows":[["1107C 天线问题定位经验",14],["1107C Pilot ASIC 配置约束",6],["1108 FPGA 配置约束",6],["1107C MPW FPGA 配置约束",6]]},{"tags":["1107C"],"rows":[["1107C 天线问题定位经验",14],["1107C Pilot ASIC 配置约束",6],["1107C MPW FPGA 配置约束",6]]},{"tags":["1107C","Pilot"],"rows":[["1107C 天线问题定位经验",14],["1107C Pilot ASIC 配置约束",6]]},{"tags":["1107C","Pilot","ASIC"],"rows":[["1107C 天线问题定位经验",14],["1107C Pilot ASIC 配置约束",6]]}];
+const clips=[["1108fpga配置约束","§2.1–2.2","1108 · FPGA","RF 通道与天线配置","收发天线配置为 4 根。","RF_NUM 为 4，双频并发时从路 SLAVE_RF_NUM 为 2。基带按四路处理，MODEM_ANT_NUM 为 4。"],["1107c mpw fpga配置约束","§3.1–3.2","1107C · MPW · FPGA","验证平台资源限制","收发天线配置为 1 根。","验证平台只接入一路射频。RF_NUM、MODEM_ANT_NUM 和 DESC_ANT_NUM 均为 1，空间流能力限制为单流。"],["1107c pilot asic 配置约束","§2.1–2.2","1107C · Pilot · ASIC","射频资源与默认配置","收发天线配置为 2 根。","参考板装有 A、B 两根天线，默认允许动态切换。RF_NUM 为 2，SLAVE_RF_NUM 为 1，ANT_NUM、MODEM_ANT_NUM 和 DESC_ANT_NUM 均为 2。NSS_NUM 默认双流。"],["1107c pilot asic 配置约束","§2.3","1107C · Pilot · ASIC","扫描功耗约束","扫描时只用一路射频。","为降低扫描功耗，SCAN_RF_NUM 配置为 1。该约束仅在扫描时生效。"],["1107c天线关键问题定位","§1–2","1107C · Pilot · ASIC","故障现象与定位过程","仅限单流，故障仍可复现。","受影响版本在天线切换后偶发收包中断。仅将 NSS_NUM 限为单流，收发仍可切到 B 路，故障仍可复现。再关闭动态切换并固定 A 路，复测未再出现中断。"],["1107c天线关键问题定位","§3","1107C · Pilot · ASIC","受影响版本的临时规避","收发天线配置为 1 根。","软件通过 NSS_NUM 选择空间流模式，设置 WLAN_SINGLE_NSS 即为单流。仅对复现切换故障的版本，再将 AUTO_SWITCH 设为 0，收发固定在 A 路。"],["1107c天线关键问题定位","§4","1107C · Pilot · ASIC","修改范围与保留项","保留原有射频资源和板级天线配置。","RF_NUM 和 ANT_NUM 均保留 2，SLAVE_RF_NUM 和 SCAN_RF_NUM 保留 1。MODEM_ANT_NUM 和 DESC_ANT_NUM 仍按双路能力配置为 2。"],["1107c天线关键问题定位","§5","1107C · Pilot · ASIC","回归验证与撤销条件","复测扫描、关联、收发和吞吐。","修复版本在测试环境恢复双流和动态切换。通过切换专项回归后，撤销临时规避并复测。"]];
 
 const $=q=>document.querySelector(q),W='#f6f4ef',B='#b0d5ff',I='#87afd4',T='#91dfc7',Y='#efc18a',R='#ff9481',V='#d3c7f0',D='#b9bfc5',M='#8a9098',L='#424649',N='#17191c',paper='#101113';
 const esc=x=>String(x).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;')
@@ -157,373 +217,390 @@ a+=fx(left(94,342,'1107C',132,Y,640)+left(519,340,'芯片',54,Y,500)+left(100,48
 a+=fx(left(102,636,'临时只用一根，要改哪些项？',46,D,430),.65)
 a+=at(1180,424,arr(10,i=>{let r=76+i*23;return line(`M${-.78*r} ${-.626*r}A${r} ${r} 0 0 0 ${-.78*r} ${.626*r}M${.78*r} ${-.626*r}A${r} ${r} 0 0 1 ${.78*r} ${.626*r}`,dimCol(Y,85-7*i),3.4,`class="signal" style="animation-delay:${i*.16}s"`)} )+cir(0,0,15,W)+line('M0 0V216M-54 216H54',W,7));
 return a}
-a+=hd('同一个问题，三个答案','现场经历复现');
-return a+['4','2','1'].map((n,i)=>{let x=324+477*i;return at(x,457,fx(arr(+n,j=>aerial((j-(n-1)/2)*82,-104,true,Y,.52))+txt(-13,167,n,147,W,'middle',480)+left(59,157,'根',34,D,460),.21*i))}).join('')+fx(line('M142 705H1458',L,1.5)+label(800,776,'该改哪个宏？',D,30),.83)
+a+=hd('四根、两根、一根，都有出处？','四份模拟资料');
+return a+['4','2','1'].map((n,i)=>{let x=324+477*i;return at(x,457,fx(arr(+n,j=>aerial((j-(n-1)/2)*82,-104,true,Y,.52))+txt(-13,167,n,147,W,'middle',480)+left(59,157,'根',34,D,460),.21*i))}).join('')+fx(line('M142 705H1458',L,1.5)+label(800,776,'每个数字，究竟在数什么？',D,30),.83)
 }
-const namesRF=['1108','1107A','1107C FPGA','1107C ASIC'],counts=[4,2,1,2];
-function specLeaf(x,y,i,numbers=true){
-return at(x,y,rect(0,0,268,101,7,'#1c1d20','#424344',1.2)+left(18,34,namesRF[i],25,W,600)+line('M0 51H268',L,1.25,'stroke-dasharray="4 5"')+left(18,85,numbers?(i===3?'双天线  A + B':'支持 '+counts[i]+' 根天线'):'天线配置',23,Y,450))}
 function vec(x,y,id,c=Y,k=1){
 const r=rnd(id*1237+86);
 return at(x,y,arr(23,i=>{let h=9+r()*54;return rect((i-11)*8,-h/2,4.7,h,1.6,c,'none',0,`opacity="${.35+r()*.65}"`)}),k)}
+
+const shortSec=['四路验证','单路验证','默认配置','扫描功耗','定位试验','软件规避'];
+const problemTitle=(x,y,size=28,c=W)=>left(x,y,clips[5][0],size,c,590);
+const ids=['01','02','03','04','05','06'];
+function quoteAt(i,x,y,c=Y,size=29){
+ return mono(x,y,ids[i],23,M,'start')+left(x+60,y,clips[i][4],size,c,560)
+}
 function pipeline(k){
-let a=hd(k===0?'规格书如何切成片段？':k===1?'片段变成向量，存入索引':'批量处理，快速建立大规模索引','经典分块检索');
-if(k<2){
-let x=98
-a+=label(232,275,'原文',D,26)+label(646,275,'切片',D,26)
-if(k)a+=label(1009,275,'向量化',D,26)+label(1361,275,'向量索引',D,26)
-for(let i=0;i<4;i++){
-let y=310+i*126,offset=i*.085;
-a+=specLeaf(x,y,i)+fx(arrow(400,y+59,477,M,1.8),offset)+at(642,y+60,enter(rect(-134,-35,268,70,5,'#29241e','#735d43',1.3)+label(0,8,(i===3?'双天线  A + B':'支持 '+counts[i]+' 根天线'),Y,24),-394,22,offset))
-if(k){
-a+=fx(arrow(800,y+59,862,M,1.8),offset)+at(998,y+60,enter(vec(0,0,17+i),-316,0,.12+offset));
-a+=route(link(1116,y+60,1251,y+60),Y,.23+i*.11,2,2.2)
-a+=fx(arr(4,j=>vec(1286+55*j,y+60,17+i+j*91,j?D:Y,.245)),.48+i*.08,'soft')
-}
-}
-if(!k){
-a+=fx(line('M899 324V793',L,1.5)+left(1000,460,'型号在标题里',43,W,630)+left(1000,560,'数量在正文里',43,Y,630)+line('M1001 603H1447',L,1.5)+left(1000,680,'标题可能随切片丢失',29,D),.61)
-}else a+=line('M1246 313H1225V794H1246M1474 313H1495V794H1474',D,2);
-}else{
-let q='';
-for(let i=0;i<5;i++){
-let y=320+i*97;
-q+=fx(at(151,y,arr(4,j=>rect(j*13,j*5-29,49,59,4,'#191b1e',i===4?Y:D,1.6))+icon('doc',64,15,.58,i===4?Y:D)),i*.09);
-q+=draw(`M272 ${y+12}H417`,M,.15+i*.09,1.5)+fx(vec(558,y+13,i+16,i===4?Y:D,1.1),i*.1+.26)+route(`M703 ${y+12}H917`,i===4?Y:D,i*.16,1);
-}
-a+=q+fx(arr(18,j=>arr(25,i=>rect(936+i*20,298+j*25,14,18,2,j>14?Y:B,'none',0,`opacity="${.26+((i*29+j*7)%43)/65}"`))),.25,'soft')
-a+=label(220,814,'批量切片',W,28)+label(558,814,'并行向量化',W,28)+label(1185,814,'增量写入',Y,28)
-}
-return a;}
-function similarity(k){
-let a=hd(k===0?'问题也变成向量':k===1?'语义很近，型号对吗？':'检索到了，能直接用吗？',k<2?'向量空间示意':'纯向量召回示意')
-if(k===2){
-a+=left(108,302,'召回片段',23,D,530)+left(579,302,'恢复来源',23,D,530)+left(1198,302,'适用性',23,D,530);
-for(let i=0;i<3;i++){
-let y=398+114*i;a+=line(`M101 ${y-55}H1491`,L,1.3)+fx(left(110,y+5,(i===3?'双天线  A + B':'支持 '+counts[i]+' 根天线'),36,W,570)+arrow(408,y-6,512,M,1.8),0)+fx(left(579,y+4,namesRF[i],39,Y,590)+icon('cross',1147,y-8,.49,R,5)+left(1198,y+3,i===2?'平台不符':'型号不符',31,R,530),.22+.17*i)}
-a+=fx(line('M103 688H1493',L,1.4)+left(109,766,'目标',27,D)+left(270,769,'1107C  ·  ASIC  ·  项目甲',34,B,600)+left(1134,768,'代码宏未定位',31,D,490),.84);
-return a}
-let xx=811,yy=511,r=rnd(27);
-a+=left(94,425,'1107C',52,W,610)+left(94,492,'天线数量？',40,W,600)+fx(vec(205,606,130,B,1.24),.18)+route('M348 604Q420 604 518 543T807 511',B,0,2)
-let cloud=arr(126,i=>{let f=r()*Math.PI*2,rho=160+r()*159;return cir(Math.cos(f)*rho*1.04,Math.sin(f)*rho*.82,2+r()*4,M,'none',0,`opacity="${.25+r()*.56}"`)})
-a+=at(xx,yy,cloud+arr(3,i=>ring(0,0,139+i*65,'#696866',1,'stroke-dasharray="3 9" opacity=".59"'))+dim(cir(0,0,139,B),.065)+cir(0,0,9,B)+ring(0,0,16,B,1.6));
-let pts=[[-29,-83],[109,-12],[73,66]];
-pts.forEach(([x,y],i)=>{
-let ax=x+xx,ay=y+yy;a+=fx(line(`M${xx} ${yy}L${ax} ${ay}`,Y,2.2)+point(ax,ay,8,Y),.27+i*.12,'soft')
-let to=350+i*166, d=link(ax+12,ay,1172,to-10);
-a+=route(d,Y,.57+i*.13,2,2.5)+fx(left(1212,to+4,counts[i]+' 根',48,W,590)+left(1214,to+52,k?namesRF[i]:'来源 '+(i+1),25,k?Y:M,460),.45+.18*i)
-})
-a+=fx(label(807,838-12,'语义近邻',B,25),.29)
-return a;}
+ if(k===1)return embedPaper();if(k===2)return matchPaper();if(k===3)return wrongScope();
+ let a=hd('四份文件里的六段天线配置说明','模拟原文');
+ if(k===0){
+ a+=left(100,262,'文件',24,D)+left(649,262,'章节与用途',24,D)+left(1067,262,'切出的正文',24,Y);
+ for(let i=0;i<6;i++){
+ const y=332+i*87,[file,sect]=clips[i],delay=.08*i;
+ if([0,1,2,4].includes(i)){
+ let q=i>=2;
+ a+=line(`M99 ${y-44}H1497`,L,1.3)+fx(icon('doc',126,y+(q?43:0),.71,Y)+(i===4?problemTitle(165,y+53,29):left(165,y+(q?53:10),file,29,W,590)),delay,'soft');
+ if(q)a+=fx(line(`M611 ${y}h-12v87h12`,M,2),delay)
+ }
+ a+=fx(left(647,y+10,sect,23,M,530)+left(802,y+10,shortSec[i],28,W,530)+arrow(975,y,1025,M,1.7),delay,'soft')+at(1066,y+10,enter(quoteAt(i,0,0,Y,26),-145,0,delay+.15));
+ }
+ return a}
 
+}
+const questionText='1107C 芯片有几根天线？临时只用一根，要改哪些项？';
+const sampleVec=[[3,1],[3,2],[1,1],[1,3],[0,1],[3,2]], qVec=[4,3];
+const cosine=(a,b)=>a.reduce((s,v,i)=>s+v*b[i],0)/Math.hypot(...a)/Math.hypot(...b);
+const scores=sampleVec.map((v,i)=>[i,cosine(qVec,v)]).sort((a,b)=>b[1]-a[1]);
+const sourceItem=(n,content)=>g(content,'data-source="'+n+'" role="button" aria-label="查看摘录 '+two(n+1)+'"');
+const kbItem=(n,content)=>g(content,'data-kb="'+n+'" role="button" aria-label="查看'+esc(rankedCards[n].name)+'"');
+const codeItem=(k,s)=>g(s,'data-code="'+k+'" role="button" aria-label="查看示例源码"');
+const strVec=v=>'['+v.join(', ')+']';
+function embedPaper(){
+ let a=hd('建库时，把原文片段转成向量存入数据库','二维向量示意');
+ a+=left(97,281,'原文片段',27,D)+label(779,281,'同一个嵌入模型',B,27)+left(1138,281,'原文 ID',26,D)+left(1295,281,'向量值',26,T);
+ a+=line('M96 300H527M1109 300H1500',L,1.5);
+ let model=core(779,478,65,B,'compile')+mono(779,615,'v = E(x)',40,B,'middle',610)+label(779,671,'x 是原文片段',D,25);
+ a+=fx(model,.1);
+ sampleVec.forEach((v,i)=>{
+  const y=352+i*77,c=i===1||i===5?Y:W,t=i*.105;
+  a+=fx(sourceItem(i,quoteAt(i,99,y+10,c,28)),t,'soft');
+  a+=route(link(544,y,707,478+(i-2.5)*8),i===1||i===5?Y:M,t+.15,2,1.9);
+  a+=route(link(851,478+(i-2.5)*8,1103,y),i===1||i===5?Y:T,t+.45,2,1.95);
+  a+=fx(mono(1176,y+10,ids[i],27,c)+mono(1350,y+10,strVec(v),34,c,'middle',610),.45+t,'soft');
+ });
+ return a+fx(line('M1439 429h25v308h-25',Y,2.5)+left(100,808,'02 和 06 的正文相同，向量也相同',27,Y,580),1.08,'soft')
+}
+function matchPaper(){
+ let a=hd('提问时，用同一个模型找相近的原文','二维向量示意');
+ a+=fx(left(98,273,questionText,38,W,600),0);
+ a+=fx(line('M99 314H1500',L,1.4)+left(100,387,'问题向量',27,D)+mono(102,469,'q = E(问题)',35,B,'start',590)+mono(99,555,'[4, 3]',53,B,'start',600),.18);
+ a+=fx(core(600,499,62,T,'search')+label(600,386,'向量库',T,28)+mono(600,622,'cos(q, v)',32,T,'middle',550),.33);
+ a+=runArrow(355,498,503,B,.24)+left(868,386,'返回的原文片段',26,D)+txt(1500,386,'相似度',26,D,'end');
+ scores.slice(0,4).forEach(([i,s],j)=>{
+  const y=448+j*87,t=.42+j*.11,c=j<2?Y:W;
+  a+=route(link(676,488+j*8,835,y),c,t,2,2.4)+fx(sourceItem(i,rect(850,y-37,648,76,0,'transparent')+quoteAt(i,864,y+11,c,29)+mono(1497,y+11,s.toFixed(3),30,c,'end',600)),t+.12,'soft');
+ });
+ return a+fx(left(98,797,'返回前四段，排在首位的两句完全相同。',29,Y,550),1.1,'soft')
+}
+function wrongScope(){
+ let a=hd('两份资料都写一根，答案就一定对吗？','模拟错答');
+ a+=fx(icon('ask',130,296,.83,R)+left(195,311,'“1107C 默认就是一根，不用改。”',44,R,610),.08);
+ a+=line('M99 380H1500',L,1.4);
+ [[1,'MPW FPGA','验证平台只有一路射频',V],[5,'Pilot ASIC','故障版本临时固定 A 路',T],[2,'Pilot ASIC','参考板的默认配置',B]].forEach(([i,platform,why,c],j)=>{
+ const y=459+j*112;
+ a+=fx(sourceItem(i,quoteAt(i,107,y+12,j<2?Y:W,32)+arrow(581,y,667,M,1.9)+left(709,y+10,platform,30,c,600)+left(1005,y+10,why,31,W,550)),.32*j+.37,'soft')
+ });
+ return a+fx(left(102,801,'错在把验证条件和临时规避当成了默认规格。',30,Y,580),1.38)
+}
+function ambiguity(k){
+ if(k)return hypothesis();
+ let a=hd('已经选对 Pilot ASIC，哪个宏管天线？','1107C');
+ const cols=[
+  [105,'射频通道',['RF_NUM','SLAVE_RF_NUM','SCAN_RF_NUM'],['2','1','1'],B],
+  [647,'天线数量',['ANT_NUM','MODEM_ANT_NUM','DESC_ANT_NUM'],['2','2','2'],T],
+  [1150,'空间流与编码',['NSS_NUM','WLAN_SINGLE_NSS','WLAN_DOUBLE_NSS'],['双流','0','1'],V]
+ ];
+ a+=codeItem('header',icon('code',119,277,.66,T)+mono(168,288,'demo_rf.h',30,T,'start',620))+left(392,287,'当前工程的配置',27,D);
+ cols.forEach(([x,topic,keys,nums,c],j)=>{
+ let width=j<2?408:349;
+ a+=fx(left(x,402,topic,32,c,590)+line('M'+x+' 429h'+width,L,1.6),j*.12);
+ keys.forEach((s,i)=>{const y=501+i*81;
+ a+=fx(codeItem(s,mono(x,y,s,j===2?30:32,W,'start',580)+txt(x+width,y,nums[i],31,c,'end',640)),.23+i*.12+j*.15,'soft')});
+ });
+ return a+fx(left(104,787,'能读到默认值，哪几项要一起改？',34,Y,580),.8)
+}
+function hypothesis(){
+ let a=hd('改成单流后，为什么还会切到 B 路？','模拟漏答');
+ a+=fx(icon('ask',131,290,.81,R)+left(195,305,'“把 NSS_NUM 调成单流就够了。”',40,R,620));
+ a+=line('M98 358H1502',L,1.45);
+ a+=fx(codeItem('NSS_NUM',icon('check',133,440,.62,T,5)+mono(189,450,'NSS_NUM',34,W,'start',620)+left(520,450,'单流',34,T,620))+line('M190 500H640',L,1.25),.2);
+ a+=fx(codeItem('AUTO_SWITCH',icon('cross',133,561,.56,R,5)+mono(189,571,'AUTO_SWITCH',34,W,'start',620)+left(520,571,'仍开启',34,R,620)),.56);
+ a+=fx(aerial(944,424,true,Y,.82)+aerial(1356,424,true,Y,.82)+label(944,589,'A',Y,32)+label(1356,589,'B',Y,32)+runArrow(1027,443,1274,Y,.53)+line('M1274 501H1028l14 -10m-14 10l14 10',Y,2.4)+dotFlow('M1274 501H1028',Y,.75,1.6,5,true)+label(1151,636,'单流时仍可在两根天线间切换',W,28),.42);
+ a+=fx(line('M97 704H1501',L,1.7)+sourceItem(4,icon('doc',127,768,.66,Y)+left(183,779,'漏掉的试验记录',29,Y,600)+mono(430,779,'05',27,Y)+left(511,781,'“仅限单流，故障仍可复现。”',35,W,610)),1.05);
+ return a
+}
 
-
+// 本例四份原件各有一张主卡。规格卡也引用故障记录里的模式说明。
+const cardLabels=['1108 FPGA 配置约束','1107C MPW FPGA 配置约束','1107C Pilot ASIC 配置约束','1107C 天线问题定位经验'];
+const docIds=[0,1,2,4];
 function distil(k){
-let a=hd(k===0?'LLM Wiki 把规格整理成知识卡':'一条结论，保留适用条件',k?'HiMate Knowledge':'按项目分别维护');
-if(!k){
-let d='';
-for(let i=0;i<4;i++){
-let y=321+i*139;
-a+=icon('doc',142,y,.76,i===3?Y:D)+left(200,y+10,namesRF[i],31,i===3?Y:W,550)
-d+=route(link(429,y,742,531),i===3?Y:D,i*.15,1,2.4)+route(link(780,531,1055,y),i===3?B:D,i*.15+.63,1,2.5)
-d+=fx(icon('card',1104,y,.77,i===3?B:D)+left(1167,y+11,['1108','1107A','1107C · FPGA','1107C · ASIC'][i],32,i===3?B:D,610),.41+i*.14)
-if(i===3)d+=fx(left(1168,y+54,'项目甲',24,B),.97);
+ if(k)return lookup();
+ let a=hd('Agent 读完四份原文，整理成四张卡','HiMate  /  LLM Wiki');
+ a+=left(98,271,'原始文档',26,D)+label(738,271,'按平台和用途提炼',D,26)+left(981,271,'知识卡',26,D);
+ const out=['1108 FPGA','1107C MPW FPGA','1107C Pilot ASIC','1107C 天线问题定位'];
+ docIds.forEach((n,i)=>{
+  const y=352+i*121,c=i===3?T:B,t=i*.14;
+  a+=fx(sourceItem(n,icon('doc',128,y,.74,Y)+left(186,y+10,clips[n][0],28,W,580)),t);
+  a+=route(link(574,y,679,531+(i-1.5)*12),Y,t+.08,2,2.25)+route(link(797,531+(i-1.5)*12,947,y),c,.31+t,2,2.25);
+  const unit=icon('card',991,y,.82,c)+left(1049,y+10,out[i],28,W,560)+txt(1500,y+10,i===3?'经验卡':'规格卡',28,c,'end',650);
+  a+=fx(i>1?kbItem(i-2,unit):unit,t+.38);
+ });
+ a+=fx(core(738,531,57,V,'star')+label(738,426,'Agent',V,30),.16);
+ return a+fx(line('M98 782H1501',L,1.15)+label(800,824,'每张卡保留适用条件和原文出处，有对应实现时再链接源码。',D,26),.87)
 }
-a+=d+core(765,532,61,B,'star')+label(765,665,'模型蒸馏',W,30)+label(765,715,'复核发布',D,24);
-}else{
-a+=left(103,342,'1107C',98,W,630)+fx(left(111,429,'项目甲    /    ASIC',35,D,510),.08)
-a+=fx(line('M111 486H576',L,1.3)+left(111,659,'2',150,Y,530)+left(238,650,'根',53,Y,490)+left(116,740,'板上装配',27,D),.29)
-a+=fx(route('M529 383C756 383 706 330 926 330',Y,.01)+route('M528 398C761 398 742 538 926 538',T,.34)+route('M530 415C718 415 708 720 926 720',B,.65),.1,'soft');
-a+=fx(icon('doc',985,330,.91,Y)+left(1050,325,'项目甲规格书',34,W,600)+left(1051,374,'天线配置表',26,Y,460),.2);
-a+=fx(icon('code',985,536,.85,T)+left(1050,526,'demo_rf.h',36,W,620,'class="mono"')+left(1052,575,'收发配置宏',26,T,460),.39)
-a+=fx(icon('card',985,720,.93,B)+left(1052,730,'单天线临时配置',33,B,610),.58)
+function lookup(){
+ let a=hd('同一个问题，哪些卡适用于这块板？','HiMate 检索');
+ a+=fx(left(96,273,questionText,35,W,570));
+ const fields=['天线','1107C','Pilot','ASIC'];
+ const ys=[432,524,616,708], xs=[817,1023,1227,1430];
+ a+=left(100,365,'候选知识卡',25,D)+line('M98 387H1503',L,1.6);
+ cardLabels.forEach((s,i)=>{
+  const y=ys[i],c=i<2?D:i===2?B:T;
+  const row=icon('card',126,y,.64,c)+left(179,y+10,s,30,c,585);
+  a+=fx(i<2?row:kbItem(i-2,row+icon('book',632,y,.49,c)),.08*i);
+ });
+ measured.forEach(({rows},j)=>{
+  const x=xs[j],t=.25+j*.245;
+  a+=fx(label(x,365,j?'＋ '+fields[j]:fields[j],D,26)+mono(x,810,rows.length,46,j>1?T:B,'middle',610),t,'soft');
+  const ok=rows.map(([s])=>s);
+  cardLabels.forEach((s,i)=>{
+   const y=ys[i],hit=ok.includes(s),c=hit?i===3?T:B:M;
+   if(j){let prev=measured[j-1].rows.some(r=>r[0]===s);
+    if(prev)a+=fx(line('M'+(xs[j-1]+34)+' '+y+'H'+(x-34),hit?dimCol(c,50):L,2.2,hit?'':'stroke-dasharray="6 8"'),t-.04)}
+   a+=fx(hit?icon('check',x,y,.58,c,5):line('M'+(x-10)+' '+y+'h20',M,2.7),t+i*.04,'soft');
+  });
+ });
+ return a+fx(line('M98 755H1500',L,1.45)+left(101,806,'命中数',26,D)+left(263,807,'规格看默认值，经验查故障条件',29,W,600),1)
 }
-return a;}
-function filtering(k){
-let a=hd(k===2?'候选卡按匹配得分排列':'先搜「天线」，再限定适用范围', '关键词与标签');
-if(k===2){
-const result=measured[4].rows;let x=511;
-a+=left(107,300,'候选知识卡',24,D)+left(1266,300,'匹配分',24,D);
-let fields=[['标题',8,B],['标签',5,Y],['正文',1,T]];
-result.forEach(([title,score],j)=>{
-let y=391+j*130;
-a+=line(`M104 ${y-57}H1496`,L,1.2)+left(108,y+15,title,35,W,600);
-let dx=0;fields.forEach(([nm,val,col],i)=>{
-if(j===2&&i===0)return;
-let wid=val*48;a+=fx(rect(x+dx,y-20,wid-4,40,3,col),.08*(i+j),'bar');dx+=wid
-})
-a+=fx(mono(1331,y+20,score,57,W,'end',600),.37+j*.1)
-});
-a+=line('M104 728H1496',L,1.2)+fields.map(([nm,val,col],i)=>{let x=510+i*239;return rect(x,774,19,19,3,col)+left(x+37,792,nm+'  +'+val,25,D)}).join('')
-return a}
-const xs=[219,516,812,1109,1405];
-const removed=measured.map((v,i)=>i?measured[i-1].rows.filter(row=>!v.rows.some(curr=>curr[0]===row[0])).map(r=>r[0]):[]);
-const labels=['关键词','1107C','ASIC','项目甲','天线'];
-const times=k?[0,0,0,.1,.36]:[0,.21,.47,.76,1];
-for(let j=0;j<5;j++){
-let x=xs[j],y=318,isOn=k||j<3,cl=j===0?W:j===4?T:B;
-if(j<4)a+=arrow(x+97,y+4,xs[j+1]-98,L,1.9)
-a+=fx(label(x,y+16,labels[j],isOn?cl:M,32)+mono(x,430,isOn?measured[j].rows.length:'·',62,isOn?W:L,'middle',500),times[j])
-let bars='';
-for(let i=0;i<8;i++){
-let h=24,yy=477+i*32;let act=isOn&&i<measured[j].rows.length;
-bars+=rect(x-76,yy,152,h,3,act?dimCol(cl,79):'#292a2b');
+function evidenceCard(k){
+ const c=k?T:B;
+ let a=hd(k?'经验卡提示还要检查动态切换':'规格卡解释双流怎样切到单流','读卡 '+(k?2:1)+' / 2');
+ a+=left(99,267,'原文摘录',26,Y)+label(688,267,'1107C · Pilot ASIC',c,26)+left(959,267,'沿引用核对源码',26,T);
+ const rows=k?[[4,'定位试验','仅限单流仍会中断'],[5,'临时规避','关闭切换，固定 A 路'],[7,'撤销条件','修复后通过切换回归']]:[[2,'默认规格','两根天线，两路射频'],[3,'扫描约束','扫描只用一路射频'],[5,'软件配置','NSS 模式控制流数']];
+ rows.forEach(([i,n,s],j)=>{
+  const y=352+j*137;
+  a+=fx(sourceItem(i,mono(100,y,'0'+(i+1),25,Y,'start',580)+left(163,y,n,28,Y,590)+left(163,y+49,s,28,W,560)),.12*j);
+  a+=route(link(451,y+9,615,466+j*18),Y,.16+j*.11,2,2.4);
+ });
+ a+=fx(kbItem(k,core(688,484,63,c,'card')+label(688,615,k?'天线问题定位经验':'Pilot ASIC 配置约束',c,30)+label(688,676,'阅读知识卡　C',D,24)),.21);
+ const H='demo_rf.h', C='demo_rf.c';
+ const snippet=(f,i)=>sourceFiles[f][i-1].trim().replace(/\s+/g,' ');
+ const blocks=k?[[H,12,'AUTO_SWITCH',[snippet(H,12)],'默认开启动态切换'],[C,6,'select_ant',snippet(C,6).split(/ (?=\?)/),'关闭后，收发都返回 ANT_A']]:
+ [[H,3,'board',[snippet(H,3),snippet(H,6)],'两路射频，两根天线'],[H,7,'nssMode',[snippet(H,7),snippet(H,9)],'当前为双流，单流编码为 0']];
+ blocks.forEach(([f,n,key,lines,why],j)=>{
+  const y=338+j*198;
+  const atRows=k?String(n):n+ (j?'、9':'、6');
+  const text=lines.map((s,i)=>mono(955+(s.startsWith('?')?66:0),y+53+39*i,s,28,W,'start',580)).join('');
+  a+=route(link(761,476+j*17,924,y+47),c,.41+j*.16,2,2.55);
+  a+=fx(codeItem(key,icon('code',974,y-9,.53,T)+mono(1019,y,f,26,T,'start',570)+left(1198,y,'第 '+atRows+' 行',23,D)+text+left(956,y+138,why,26,T,550)),.49+j*.18);
+ });
+ return a+fx(line('M97 735H1503',L,1.6)+left(103,800,k?'复现切换故障时，再关闭 AUTO_SWITCH，固定 A 路。':'要限制为单流，把 NSS_NUM 设为 WLAN_SINGLE_NSS。',32,c,590),.94);
 }
-a+=fx(bars,times[j],'soft');
-if(j>0&&isOn){
-let names=removed[j].map(row=>row.includes('1108')?'1108':row.includes('1107A')?'1107A':row.includes('FPGA')?'FPGA':row.startsWith('项目乙')?'项目乙':'主板布局')
-a+=fx(label(x,795,'− '+names.join('、'),D,23),.15+times[j],'soft')
-}else if(!j)a+=label(x,795,'原始命中',D,23)
+function decision(){
+ let a=hd('1107C Pilot ASIC 装两根天线，临时用一根要改两项');
+ const one=runs[1],fixed=runs[2];
+ a+=fx(kbItem(0,label(351,297,'默认双流',W,34)+aerial(213,398,true,B,.85)+aerial(493,398,true,B,.85)+label(213,554,'A',B,32)+label(493,554,'B',B,32)+label(351,629,'收发可在两根天线间切换',B,28)+line('M293 427H412l-11 -9m11 9 -11 9M412 475H293l11 -9m-11 9 11 9',B,2.7)));
+ a+=line('M648 254V665',L,1.65)+fx(kbItem(1,left(738,296,'复现切换故障时',34,T,620)),.15);
+ [['NSS_NUM','WLAN_SINGLE_NSS','将空间流限制为单流'],['AUTO_SWITCH','0','关闭动态切换，收发固定在 A 路']].forEach(([macro,val,why],j)=>{
+  const y=395+j*162;
+  a+=fx(codeItem(macro,mono(743,y,macro,34,W,'start',580)+mono(1002,y,'=',34,D)+mono(1050,y,val,34,T,'start',610)+left(744,y+58,why,29,D)),.25+j*.24)
+ });
+ a+=fx(line('M99 694H1501',L,1.5)+codeItem('select_ant',icon('code',132,771,.72,T)+left(186,782,'示例程序同样输入 B',29,W,610)+left(557,782,'仅限单流',28,D)+arrow(699,771,777,D,2.3)+left(812,782,'收发走 '+one.tx,30,Y,620)+left(1066,782,'再关切换',28,D)+arrow(1207,771,1283,D,2.3)+left(1316,782,'收发走 '+fixed.tx,30,T,620)),.75);
+ return a
 }
-return a;}
-function answer(k){
-if(k===2)return compare();
-let a=hd(k?'只启用 A 路，改动怎么核对？':'板上两根，临时只用一根','1107C  /  ASIC  /  项目甲');
-if(!k){
-let box=(x,mode)=>{
-let col=mode?T:W;
-return at(x,493,aerial(-127,-138,true,col,.94)+aerial(127,-138,!mode,col,.94)+line('M-127 -24V27Q-127 40 -114 40H-62',col,3)+line('M127 -24V27Q127 40 114 40H62',mode?L:col,3,mode?'stroke-dasharray="6 9"':'')+core(0,40,62,col,'chip')+label(-192,-34,'A',col,22)+label(193,-34,'B',mode?M:col,22)+label(0,234,mode?'启用 A':'启用 A + B',col,35))
-}
-a+=fx(box(398,false),0)+fx(arrow(662,520,931,Y,3.2)+label(795,470,'临时配置',Y,26),.18)+fx(box(1202,true),.46)
-}else {
-const data=[['DEMO_TX_ANT_MASK','A + B','A','发送'],['DEMO_RX_ANT_MASK','A + B','A','接收'],['DEMO_AUTO_SWITCH','开启','关闭','自动切换']];
-a+=mono(112,294,'demo_rf.h',29,T,'start')+label(954,294,'默认值',D,26)+label(1349,294,'临时值',T,26)
-data.forEach(([n,b,d,t],j)=>{let y=390+j*113;
-a+=line(`M111 ${y-54}H1490`,L,1.25)+left(111,y+10,t,29,D)+mono(330,y+13,n,33,W,'start',620)+label(954,y+14,b,D,34)+fx(arrow(1072,y,1228,M,2.1)+label(1349,y+15,d,T,40),.16*j+.2)})
-a+=fx(line('M111 677H1490',L,1.25)+icon('check',141,772,.69,Y,5)+left(200,782,'核对生效配置',29,Y,550)+arrow(470,771,579,M,2)+left(670,782,'验证收发',29,W,550)+arrow(930,771,1045,M,2)+left(1141,782,'恢复并复测',29,W,550),.65)
-}
-return a}
 
-
-function compare(){
-let a=hd('同一个问题，两条检索路径','1107C  /  单天线');
-const xs=[468,794,1100],ys=[394,665];
-a+=line('M95 533H1500',L,1.3)
-ys.forEach((y,i)=>{
-let c=i?B:Y;const r=i?[['card','按规格写卡'],['tag','按标签筛选'],['code','回查源码']]:[['doc','原文切片'],['search','向量近邻'],['star','模型综合']];
-a+=left(95,y+12,i?'HiMate':'纯向量 RAG',38,c,630)
-xs.forEach((x,j)=>{
-let [id,t]=r[j],delay=.2*j+.38*i;
-a+=fx(core(x,y-10,47,c,id)+label(x,y+89,t,D,28),delay)
-let path=`M${x+66} ${y-10}H${j===2?1268:xs[j+1]-68}`;
-a+=fx(arrow(x+66,y-10,j===2?1268:xs[j+1]-68,M,1.7),delay+.1)+dotFlow(path,c,delay+.13,1.8,4,true)
-})
-a+=fx(txt(1397,y-9,i?'2 根':'4 / 2 / 1',45,W,'middle',640)+label(1397,y+58,i?'3 项配置':'来源混杂',i?T:Y,27),i?.97:.76)
-})
-return a}
-
-
+// 中心保留两张 Pilot 卡的实际文件引用，外围用稳定布局展示项目里的其他主题。
+const pilotNodes=[
+ [clips[2][0]+'.md',282,350,'doc',Y,clips[2][0],'配置约束',2],
+ [clips[4][0]+'.md',282,650,'doc',Y,clips[4][0],'新入库的文档',4],
+ [cardLabels[2],800,350,'card',B,'Pilot ASIC 配置约束','更新规格卡 · 补充 NSS 模式',0],
+ [cardLabels[3],800,650,'card',B,'天线问题定位经验','新建经验卡 · 记录切换故障',1],
+ ['demo_rf.h',1318,350,'code',T,'demo_rf.h','宏定义','header'],
+ ['demo_rf.c',1318,650,'code',T,'demo_rf.c','收发选路','select_ant']
+];
+const pilotLinks=network.edges.map(edge=>edge.map(i=>pilotNodes.findIndex(n=>n[0]===network.nodes[i][1]))).filter(pair=>pair.every(i=>i>=0));
+const mapLegend=(x,y)=>at(x,y,[[Y,'文档'],[B,'知识卡'],[T,'源码']].map(([c,t],i)=>point(i*143,0,6,c)+left(i*143+20,8,t,23,c)).join(''));
+const compact=coord=>[800+(coord[1]-800)*.16,500+(coord[2]-500)*.16];
+function pilotGraph(audit=false){
+ let net='',labels='',markers='';
+ pilotLinks.forEach(([i,j],u)=>{
+  const [,x,y]=pilotNodes[i],[,xx,yy,,color]=pilotNodes[j],spot=audit?j===5:j===1;
+  const path=link(xx,yy,x,y,.43);
+  net+=line(path,color,spot?3.2:2.35,'opacity="'+(spot?.92:audit?.25:.58)+'"');
+  if(spot)net+=dotFlow(path,color,.11+u*.1,2.1,5.2)
+ });
+ pilotNodes.forEach(([name,x,y,id,col,caption,role,target],i)=>{
+  const hot=audit?i===3||i===5:i===1||i===2||i===3;
+  const c=col;
+  let top=audit?['配置约束','定位记录','规格卡','复核固定 A 路的条件','宏定义','选路函数变更'][i]:role;
+  const node=core(x,y,59,c,id);
+  markers+=audit&&!hot?rect(x-56,y-56,112,112,17,paper)+dim(node,.61):node;
+  const word=label(x,y-85,top,hot?c:D,26)+label(x,y+107,caption,hot?W:D,30);
+  const box=rect(x-172,y-120,344,244,0,'transparent');
+  labels+=(i<2?sourceItem:i<4?kbItem:codeItem)(target,word+box)
+ });
+ const head=audit?'选路函数变了，哪张卡要复核？':'一份定位记录，关联两张知识卡';
+ return hd(head)+mapLegend(1127,173)+g(net+markers,'class="pilotNet"')+g(labels,'class="pilotText"')
+}
+function graph(k){
+ return k?hd('从两张卡看到整个项目的知识图谱')+mapLegend(1127,173)+fullGraph():pilotGraph()
+}
+function fullGraph(){
+ const rn=rnd(25);
+ const centers=[[372,383,'协议'],[1127,360,'收发流程'],[289,674,'排查手册'],[1191,670,'调试命令'],[631,706,''],[788,293,''],[1417,468,''],[153,473,''],[945,699,''],[546,529,''],[1047,520,'']];
+ const coords=pilotNodes.map(compact),nodes=[],heads=[];
+ let links='',points='',labels='',local='';
+ const mapTag=(x,y,s,size=25,col=W)=>txt(x,y,s,size,col,'middle',620,'paint-order="stroke" stroke="'+paper+'" stroke-width="10" stroke-linejoin="round"');
+ const occupied=([x,y])=>x<59||y<226||x>1541||y>803||Math.hypot((x-800)*.72,y-493)<109||
+  nodes.some(([a,b])=>Math.hypot(a-x,b-y)<16)||centers.some(([a,b,t])=>Math.hypot(a-x,b-y)<24||t&&Math.abs(y-b+45)<23&&Math.abs(x-a)<65);
+ centers.forEach(([x,y,tag],j)=>{
+  const q=nodes.length;
+  heads.push([x,y]);nodes.push([x,y,B,11]);
+  let count=20+Math.floor(rn()*11);
+  for(let i=0;i<count;i++){
+   const phi=i*2.399+rn()*.36,r=27+Math.sqrt(i)*22,xx=x+Math.cos(phi)*r*1.21,yy=y+Math.sin(phi)*r*.84;
+   if(occupied([xx,yy]))continue;
+   const c=[B,Y,T,B,B,Y,T][Math.floor(rn()*7)],r0=3.6+rn()*3.4;
+   const parent=i>8&&rn()<.63?nodes.slice(q).filter(([a,b,u])=>u===B&&Math.hypot(a-xx,b-yy)<84).at(-1):null;
+   const [px,py]=parent||[x,y];
+   nodes.push([xx,yy,c,r0]);links+=line('M'+px+' '+py+'L'+xx+' '+yy,c,1.55,'opacity=".48"')
+  }
+  if(tag)labels+=mapTag(x,y-37,tag)
+ });
+ const ties=[[0,7],[0,9],[0,5],[0,2],[1,5],[1,6],[1,10],[2,9],[2,4],[3,10],[3,6],[3,8],[4,8],[4,9],[6,10],[7,2],[8,10]];
+ ties.forEach(([i,j],n)=>{
+  const path=link(...heads[i],...heads[j],.24);
+  links+=route(path,B,.5+n*.036,n%3===0?1:0,1.8)
+ });
+ [[0,9],[1,4],[2,5],[3,8],[4,1],[5,10]].forEach(([i,j],n)=>{
+  links+=route(link(...coords[i],...heads[j],.32),pilotNodes[i][4],.7+n*.12,1,1.95)
+ });
+ nodes.forEach(([x,y,c,r])=>{
+  points+=cir(x,y,r,c);if(r>10)points+=ring(x,y,r+6,c,1.65,'opacity=".66"')
+ });
+ pilotLinks.forEach(([i,j])=>local+=line(link(...coords[j],...coords[i],.43),pilotNodes[j][4],2.5,'opacity=".91"'));
+ coords.forEach(([x,y],i)=>{const c=pilotNodes[i][4];local+=ring(x,y,13.5,c,1.3)+cir(x,y,9.5,c)});
+ labels+=mapTag(800,430,'1107C 天线',30);
+ return '<defs><clipPath id="graphArea"><rect x="0" y="214" width="1600" height="606"/></clipPath></defs>'+g(g(g(links+points,'class="neighbours"')+local,'class="galaxy"')+g(labels,'class="starLabels"'),'clip-path="url(#graphArea)"')
+}
 
 function runArrow(x,y,to,c=D,d=0,w=2.2){
  return fx(arrow(x,y,to,dimCol(c,72),w),d,'soft')+dotFlow(`M${x} ${y}H${to}`,c,d+.04,1.65,4.7,true)
 }
-function toolName(y,name,short,c,d=0){
- return fx(left(95,y-6,name, name.length>12?34:43,W,660)+left(96,y+51,short,28,c,590),d);
-}
-function smallWeb(x,y,c){
- const pts=[[0,0,12],[-71,-36,6],[37,-54,7],[85,13,6],[-30,53,7],[-102,26,5],[41,45,5],[-12,-49,4],[103,-40,4]];
- let s=halo(0,0,106,c,.23);
- [[0,1],[0,2],[0,3],[0,4],[1,5],[4,5],[4,6],[0,6],[3,6],[2,7],[7,1],[3,8],[0,7],[2,8]].forEach(([a,b],i)=>{
- const [u,v]=pts[a],[m,n]=pts[b];s+=route(`M${u} ${v}L${m} ${n}`,c,i*.09,i==0||i===2||i===6?1:0,i<=3?3.1:1.75)});
- return at(x,y,s+pts.map(([u,v,r],i)=>point(u,v,r,i?c:W)).join('')+ring(0,0,21,c,1.5))
-}
-function rivals(k){
- if(k===3)return embeddedFocus();
- let a=hd(['从文档找原文，从代码读架构','资料越积越多，Wiki 怎么维护？','工程知识怎样参与设计决策？'][k],['知识来源','文档型 Wiki','研发流程'][k]);
- if(!k){
- a+=line('M95 516H1503',L,1.3);
- a+=toolName(360,'Dify','文档检索',Y)+toolName(640,'DeepWiki','从代码生成 Wiki',T,.31);
- let q=icon('doc',455,340,1.23,Y)+label(455,451,'规格文档',D,27)
- +runArrow(527,341,667,Y,.08)+arr(5,i=>{const y=286+i*26,active=i===1||i===3;return rect(704,y,118,16,3,active?dimCol(Y,85):'#353635')+line(`M715 ${y+8}h${[68,92,77,71,86][i]}`,active?N:M,2.3)})
- +icon('search',844,363,.73,Y)+label(774,451,'检索与重排',D,27)+runArrow(914,341,1056,Y,.24);
- a+=fx(q,.06,'soft')+fx(icon('ask',1140,338,.97,Y)+left(1210,349,'哪段写了天线数？',33,W,620)+left(1210,413,'把相关片段交给模型',25,Y),.25);
- let v=icon('git',455,622,1.22,T)+label(455,734,'代码仓',D,27)+runArrow(527,621,667,T,.42)
- +icon('book',725,622,1.16,T)+line('M803 643v-25H863v25m-30 -25v-19',T,2.4)+arr(3,j=>rect([792,852,822][j],[643,643,581][j],22,18,3,dimCol(T,18),T,2))+label(774,734,'架构图与文档',D,27)+runArrow(914,621,1056,T,.55);
- a+=fx(v,.34,'soft')+fx(icon('code',1140,617,1,T)+left(1210,630,'哪个函数读配置？',33,W,620)+left(1210,694,'从说明跳回对应源码',25,T),.6)
- }else if(k===1){
- a+=line('M95 425H1502M95 611H1502',L,1.3);
- a+=toolName(325,'Obsidian + Agent','双链图谱',V)
- +toolName(510,'Crow LLM Wiki','双模型分工',Y,.18)
- +toolName(696,'OpenKnowledge','草稿与定稿',T,.37);
- const r=(y,opts,c,d)=>opts.map(([id,t],i)=>{
- const x=[555,914,1321][i];
- let q='';
- if(i!==2)q+=runArrow(x+(i===1?149:115),y,i===0?760:1171,c,d+i*.12,2);
- q+=(id==='web'?smallWeb(x,y,c):icon(id,x-90,y,.79,c)+left(x-38,y+11,t,30,i===2?c:W,570));
- return fx(q,d+.105*i,'soft')}).join('');
- a+=r(329,[['note','更新笔记'],['chain','双向链接'],['web','']],V,.02);
- a+=r(516,[['folder','目录同步'],['compile','模型 A 归类'],['page','模型 B 写页']],Y,.18);
- a+=r(701,[['doc','研究草稿'],['person','确认结论'],['book','正式文章']],T,.37);
- a+=fx(line('M1322 745v16q0 14-14 14H570q-15 0-15-14v-14m-7 9 7-10 7 10',T,1.9,'stroke-dasharray="5 6"')+rect(831,753,211,45,4,paper)+label(936,784,'保留替代关系',T,23),.74,'soft')
- }else a+=engineeringTools();
- return a
-}
-
-
-function engineeringTools(){
- let a=line('M94 514H1503',L,1.3)+toolName(360,'CANNBot','按硬件查接口',Y)+toolName(636,'OKL','设计前查库',V,.25);
- a+=fx(core(461,354,51,Y,'chip')+label(461,461,'昇腾 A2',D,27)+runArrow(542,354,693,Y,.04)+mono(839,367,'DataCopyPad',35,W,'middle',610)+label(839,461,'同名接口',D,26),.05);
- [[302,'全局内存','片上缓存'],[413,'片上缓存','全局内存']].forEach(([y,s,t],j)=>{
- const path=link(982,354,1118,y,.59);
- a+=fx(route(path,Y,.14+j*.1,1,2.8)+label(1198,y+10,s,W,27)+arrow(1277,y,1346,Y,2.3)+label(1430,y+10,t,Y,27),.14+j*.1,'soft')})
-
- a+=fx(core(461,636,50,V,'search')+label(461,743,'设计问题',D,27)+runArrow(542,636,686,V,.32)+label(820,623,'按需查库',W,30)+label(801,685,'用法 · 规则 · 实现 · 运维',D,23),.31);
- [[577,'命中','核对约束','选择方案'],[718,'未命中','换词再查','记录缺口']].forEach(([y,r,m,n],i)=>{
- const p=link(946,636,1087,y,.6),c=i===0?T:V;
- a+=fx(route(p,c,.52+i*.09,1,2.8)+label(1013,y+(i===0?-10:32),r,c,22)+label(1172,y+9,m,W,27)+arrow(1254,y,1325,c,2.2)+label(1424,y+9,n,c,27),.48+i*.16,'soft')
- })
-
- return a
-}
-function embeddedFocus(){
- let a=hd('嵌入式开发，怎么找到这块板的改法？','HiMate Knowledge');
- const cs=[Y,B,T];
- [302,798,1296].forEach((x,i)=>{a+=fx(label(x,298,['适用哪块板？','依据在哪里？','改哪个宏？'][i],cs[i],32),.12*i)});
- a+=fx([['项目乙','1107C ASIC'],['项目甲','1107C ASIC'],['项目甲','1107C FPGA']].map(([p,t],i)=>{
- const y=406+i*78,c=i===1?Y:M;
- return (i===1?rect(95,y-38,413,69,6,dimCol(Y,11))+icon('check',133,y-3,.55,Y,5):icon('cross',133,y-3,.48,M,4))+left(174,y+7,p,26,c,560)+mono(297,y+7,t,28,c,'start',610)
- }).join(''),.06);
- a+=runArrow(523,480,626,Y,.15);
- a+=fx(icon('card',679,482,.8,B)+left(726,491,'单天线配置卡',32,B,650)+line('M801 413v32M801 515v29',B,2,'stroke-dasharray="4 6"')+label(801,389,'规格书表 3  ·  两根',Y,26)+label(801,581,'调试记录  ·  只开 A 路',Y,26),.22);
- a+=runArrow(975,480,1090,T,.31);
- a+=fx(mono(1300,391,'demo_rf.h',32,T,'middle',560)+['DEMO_TX_ANT_MASK','DEMO_RX_ANT_MASK','DEMO_AUTO_SWITCH'].map((s,i)=>mono(1300,454+53*i,s,30,i===2?T:W,'middle',520)).join(''),.43);
- const path='M1300 598v100q0 28-28 28H672q-22 0-22-23V533';
- a+=fx(line(path,T,2.6)+line('M641 546l9 -14 9 14',T,2.6)+dotFlow(path,T,.73,2.9,5.2)+label(960,699,'宏变了，反查配置卡',T,27),.66,'soft');
- return a
-}
-
-function mapLegend(x,y){
-return at(x,y,[[B,'知识卡'],[Y,'文档'],[T,'源码']].map(([c,t],i)=>point(i*143,0,6,c)+left(i*143+20,8,t,23,c)).join(''))}
-
-function graph(k){
-let a=hd(['结论从哪里来？','代码变更，哪些卡要复核？','一份项目知识图谱'][k])+mapLegend(1127,172);
-if(k===2)return a+fullGraph();
-let data=[[319,309,'项目甲规格书',Y,'doc'],[319,667,'单天线调试记录',Y,'doc'],[792,479,'单天线临时配置',B,'card'],[1286,479,'demo_rf.h',T,'code'],[791,277,'天线规格',B,'card'],[791,716,'收发验证',B,'card']];
-if(!k)a+=route(link(722,459,373,309),Y,.1,1,3)+route(link(725,501,370,667),Y,.2,1,3)+route('M861 479H1216',T,.35,1,3.4)+line('M791 375V407M791 622V664',B,2.4,'stroke-dasharray="5 7"');
-else a+=dim(route(link(722,459,373,309),Y,0,0,2)+route(link(725,501,370,667),Y,0,0,2),.29)+route(link(1235,448,849,277),Y,.22,1,3)+route(link(1235,504,849,716),Y,.4,1,3)+route('M1218 479H861',Y,.13,1,3.5)+label(1042,451,'待复核',Y,27)+label(1286,343,'已改动',R,27)
-data.forEach(([x,y,t,c,id],j)=>{let r=j===2?76:j===3?68:j<2?52:46;
-a+=dim(fx(core(x,y,r,j===3&&k?R:c,id)+label(x,y+r+48,t,c,j===2?33:27),j*.06,'soft'),k&&j<2?.28:1)})
-return a;}
-
-function fullGraph(mini=false){
-const rn=rnd(25),centers=[[774,505],[399,383],[1100,375],[312,678],[1191,665],[641,704],[798,290],[1435,420],[155,458],[951,698],[542,539]],nodes=[],heads=[];let a='',b='',c='';
-centers.forEach(([x,y],j)=>{
-const count=j?17+Math.floor(rn()*9):24;
-let q=nodes.length;heads.push(q);nodes.push([x,y,B,j===0?19:11,q]);if(j){
-let target=0,min=Infinity;for(let u of heads.slice(0,-1)){let [x1,y1]=nodes[u],len=Math.hypot(x1-x,y1-y);if(len<min){min=len;target=u}}
-let [xo,yo]=nodes[target];let path=link(xo,yo,x,y,.22);a+=route(path,B,.15*j,1,1.9);
-}
-for(let i=0;i<count;i++){
-let phi=i*2.399+rn()*.21, r=29+Math.sqrt(i)*22,xx=x+Math.cos(phi)*r*(j?1.18:1.36), yy=y+Math.sin(phi)*r*(j?.79:1),col=[B,Y,T,B,B][Math.floor(rn()*5)];
-if(yy<230||yy>816||xx<57||xx>1542||nodes.some(([a,b])=>Math.hypot(a-xx,b-yy)<16))continue;
-let to=i<8?q:Math.floor(q+rn()*(nodes.length-q)), [x1,y1]=nodes[to];if(nodes[to][2]!==B||Math.hypot(xx-x1,yy-y1)>140){x1=x;y1=y}
-nodes.push([xx,yy,col,3.5+rn()*3.6,q]);a+=line(`M${x1} ${y1}L${xx} ${yy}`,col,1.5,'opacity=".48"')
-}
-});
-nodes.forEach(([x,y,col,r],i)=>{b+=cir(x,y,r,col);if(r>10)b+=ring(x,y,r+6,col,1.6,'opacity=".66"')})
-const spots=[[0,'天线规格'],[1,'协议'],[2,'流程'],[3,'排查手册'],[4,'命令']];
-spots.forEach(([j,t])=>{const [x,y]=centers[j];c+=txt(x,y-37,t,25,W,'middle',650,`paint-order="stroke" stroke="${paper}" stroke-width="9"`)});
-if(mini)return g(a+b,`style="animation:lodge 1.05s cubic-bezier(.32,.02,.2,1) both;transform-origin:776px 505px"`);return g(a+b+c,`style="animation:optical .96s cubic-bezier(.12,.68,.19,1) both;transform-origin:775px 505px"`)+txt(1504,827,'关系示意',21,M,'end');
-}
-
-
-
-function architecture(k){
-let a=hd(k?'一次查询，经过哪里？':'各个组件，怎样分工？',k?'查询':'')
-const nodes=[[250,'OpenFlow',B,'ask'],[625,'MCP',T,'plug'],[984,'CLI',T,'terminal'],[1378,'知识仓',B,'stack']];
-a+=line('M507 325V301H1100V325',T,2,'opacity=".65"')+label(802,274,'执行端',T,28)
-const b=nodes.map(([x,n,c,id],i)=>{let y=464,ret='';
-if(i<3){const end=nodes[i+1][0]-77,path=`M${x+77} ${y}H${end}`;ret+=arrow(x+77,y,end,k?T:M,2.4);if(k)ret+=dotFlow(path,T,i*.32,1.45,6,true)}
-ret+=core(x,y,68,c,id)+txt(x,601,n,36,c,'middle',650)+label(x,670,[k?'提问':'Agent 会话','接入工具','检索与回源',k?'天线规格':'原件和知识卡'][i],D,26)
-return fx(ret,k?0:.08*i+(!still&&prevScene===8?.61:0))}).join('');
-a+=b;
-if(!k){
-a+=line('M250 387V344H131V321M250 344H371V321',M,2.1,'stroke-dasharray="5 7"')+label(131,258,'Skill',V,29)+label(131,301,'操作指引',D,24)+label(371,258,'Workflow',V,29)+label(371,301,'分工顺序',D,24);
-if(prevScene===8&&!still)a+=fullGraph(true)
-}
-else {
-a+=fx(line('M1378 698V774H250V697',B,2.3,'opacity=".6"')+line('M242 709L250 697L258 709',B,2.4)+dotFlow('M1378 698V774H250V697',B,1.15,2.15,5.6)+rect(633,746,312,56,7,paper)+label(789,784,'结论和引用',B,28),.52,'soft')
-}
-return a;}
-
-function intake(k){
- if(k===0)return draftCards();
- if(k<=2)return reviewCards(k===2);
- return k===3?patrol():checkCode()
-}
-function draftCards(){
- let a=hd('一份调试记录，怎样变成知识卡？','入库  /  起草');
- a+=fx(icon('doc',138,317,1.04,Y)+left(207,328,'单天线调试记录',33,W,640)+mono(100,397,'docs-raw/',26,Y,'start')+line('M101 433H498',L,1.6));
- const facts=['项目甲 · 1107C ASIC','板载两根，临时只开 A 路','关闭自动切换'];
- facts.forEach((s,i)=>{
- const y=507+i*78;
- a+=fx(rect(99,y-36,[296,363,191][i],53,3,dimCol(i===0?Y:B,11))+left(110,y+1,s,29,i===0?Y:W,540),.065*i)
+// 三种借鉴分别对应源码分析、知识关系和随项目组织的知识仓。
+function codeTree(x,y,c){
+ const nodes=[[-149,0],[-44,-54],[-44,54],[64,-83],[64,-24],[64,54],[157,-51],[157,11],[157,83]];
+ let s=halo(0,0,182,c,.1);
+ [[0,1],[0,2],[1,3],[1,4],[2,5],[4,6],[4,7],[5,8]].forEach(([j,k],i)=>{
+  const path=link(...nodes[j],...nodes[k],.55);
+  s+=route(path,c,.21+.06*i,i===0||i===3||i===6?1:0,2.5)
  });
- a+=fx(icon('code',123,730,.65,T)+mono(167,739,'demo_rf.h',28,T,'start'),.16)
- a+=runArrow(523,499,663,Y,.14);
- a+=fx(icon('card',788,341,1,B)+label(788,409,'对照已有卡',D,27)+line('M788 428V456',M,2.1)+core(788,500,46,B,'star')+label(788,607,'Agent 提取条件',B,28)+label(788,658,'关联原文和代码',D,25),.25);
- [[360,'补充旧卡依据','天线规格','项目甲 · ASIC · 两根'],[643,'新建草稿','单天线临时配置','仅启用 A 路 · 关闭自动切换']].forEach(([y,op,n,fact],i)=>{
- let p=link(856,500,1053,y,.6);
- a+=fx(route(p,B,.36+i*.15,1,2.7)+line(`M1043 ${y-7}l11 7 -11 7`,B,2)+icon('card',1119,y,.98,B)+left(1181,y-55,op,24,B,600)+left(1180,y+10,n,34,W,640)+left(1100,y+88,fact,26,D,510),.43+i*.18,'soft')
- })
- return a
-}
-function reviewCards(ok){
- let c=ok?T:R;
- let a=hd(ok?'复核通过后，新卡才可查':'漏写了 ASIC，谁能发现？',ok?'入库  /  发布':'入库  /  复核');
- a+=icon('card',137,321,.87,B)+left(203,333,'单天线临时配置',33,W,620)+line('M98 383H522',L,1.5)+left(101,448,'项目甲 · 1107C',30,D,550);
- a+=fx((ok?rect(343,407,121,59,6,dimCol(T,12))+mono(403,448,'ASIC',32,T,'middle',600):rect(343,407,121,59,6,'none',R,2,'stroke-dasharray="6 6"')+label(403,448,'？',R,30)),ok?.02:.33);
- a+=left(101,527,'仅启用 A 路',31,W,610)+icon('doc',119,601,.56,Y)+left(166,611,'调试记录',26,Y)+icon('code',119,666,.55,T)+mono(165,676,'demo_rf.h',27,T,'start');
- const steps=[[720,'terminal','CLI 检查','引用齐全'],[1055,'eye','独立复核',ok?'范围一致':'漏了平台'],[1393,'search','OpenFlow',ok?'新版可查':'草稿不可查']];
- a+=runArrow(507,446,644,B,.12);
- steps.forEach(([x,id,t,v],i)=>{
- let col=i===0?T:i===1?c:ok?T:M;
- let m=label(x,325,t,i===2&&!ok?M:W,31)+core(x,446,59,col,id)+label(x,585,v,col,29);
- if(i!==2||ok)m+=cir(x+48,399,22,paper,col,2)+icon(i===1&&!ok?'cross':'check',x+48,399,.44,col,6);
- a+=fx(m,.1+i*.15,'soft');
- if(i===0||i===1&&ok)a+=runArrow(x+83,446,steps[i+1][0]-81,col,.24+i*.15);
- if(i===1&&!ok)a+=fx(line('M1137 446H1303',L,2.7,'stroke-dasharray="6 10"')+rect(1197,419,52,53,0,paper)+icon('cross',1223,446,.63,R,5),.43);
- if(i===1&&ok)a+=fx(label(1224,411,'发布',T,24),.33)
+ nodes.forEach(([u,v],i)=>{
+  s+=i===0?core(u,v,36,c,'code'):i<6?rect(u-21,v-13,42,26,6,paper,c,1.9)+line('M'+(u-11)+' '+v+'h22',c,2.3):cir(u,v,7,c);
  });
- if(!ok){
- let p='M1055 620v87q0 31-31 31H523q-30 0-30-30V568';
- a+=fx(line(p,R,2.3)+line('M485 581l8-13 8 13',R,2.3)+dotFlow(p,R,.6,2.6,5.4)+label(777,710,'退回补全适用条件',R,26),.49,'soft');
- }else{
- a+=fx(line('M580 665H1482',L,1.4)+icon('card',649,742,.71,B)+left(695,752,'正式卡',28,B,570)+icon('chain',962,742,.71,Y)+left(1010,752,'来源登记',28,Y,570)+icon('stack',1290,742,.71,T)+left(1335,752,'检索索引',28,T,570),.56)
- }
- return a
+ return at(x,y,s)
 }
-
-
-function patrol(){
- let a=hd('文档或代码变了，哪些知识要重审？','治理  /  巡检');
- const rows=[
- [315,'doc','原件新增或修订','重新入库','重读原文，更新相关卡',Y],
- [492,'code','引用的代码变化','复核相关卡','检查原结论是否适用',T],
- [669,'stack','仅索引过期','刷新索引','保留卡片内容',B]
+function linkedNotes(x,y,c){
+ const pts=[[0,0,12],[-96,-47,8],[54,-72,7],[115,13,7],[-50,74,8],[-157,24,5],[64,72,6],[-28,-78,4],[152,-56,4],[-9,101,4],[154,69,4],[-155,-23,5]];
+ let s=halo(0,0,175,c,.18);
+ [[0,1],[0,2],[0,3],[0,4],[1,5],[4,5],[4,6],[0,6],[3,6],[2,7],[7,1],[3,8],[0,7],[2,8],[9,6],[9,4],[6,10],[10,3],[11,1],[11,5]].forEach(([a,b],i)=>{
+  const [u,v]=pts[a],[m,n]=pts[b],path='M'+u+' '+v+'L'+m+' '+n;
+  s+=route(path,c,.45+i*.084,i===0||i===2||i===3||i===7?1:0,i<4?3.2:1.6)
+ });
+ s+=pts.slice(1).map(([u,v,r])=>point(u,v,r,c)).join('')+ring(0,0,33,c,1.5)+cir(0,0,28,paper)+icon('card',0,0,.56,c,4);
+ return at(x,y,s)
+}
+function wikiLayers(x,y,c){
+ let s=halo(-53,0,160,c,.12);
+ const tile='M-103 0L0 -39L103 0L0 39Z';
+ ['来源登记','知识卡','原始资料'].forEach((name,i)=>{
+  const v=64-i*64,d=.57+i*.16;
+  let layer=line(tile,c,2.2,'',paper)+line(tile,c,1.7,'',dimCol(c,9+i*4));
+  if(i===2)layer+=line('M-51 -3l45 -17 30 11M-30 5l43 -16M-11 12l42 -16',c,2.3);
+  else layer+=line('M-55 4l55 21 55 -21',dimCol(c,67),1.65);
+  s+=fx(at(-64,v,layer)+line('M48 '+v+'h24',c,1.7)+point(48,v,3.7,c)+left(89,v+8,name,23,D,540),d,'soft')
+ });
+ return at(x,y,s)
+}
+function wikiOrigins(){
+ let a=hd('HiMate 借鉴了哪些 LLM Wiki 设计？');
+ const cols=[
+  [321,T,'DeepWiki  /  OKL','AI 读源码，梳理架构与调用链',codeTree,'源码自分析与会话总结'],
+  [800,V,'Obsidian','双向链接与知识图谱',linkedNotes,'原件、知识卡与源码互联'],
+  [1279,Y,'CANNBot','昇腾开源知识库',wikiLayers,'知识仓跟着代码仓走']
  ];
- a+=fx(halo(238,491,186,V,.14)+core(238,492,65,V,'refresh')+label(238,365,'启动巡检',W,35)+label(238,611,'比对上次记录',V,26));
- rows.forEach(([y,id,name,act,why,c],i)=>{
- let p=link(317,492,523,y,.6);
- a+=fx(route(p,c,.15*i,1,2.7)+icon(id,577,y,.91,c)+left(650,y+11,name,32,W,600)+runArrow(931,y,1070,c,.2+i*.12)+left(1110,y-3,act,32,c,630)+left(1111,y+50,why,26,D,480),.12+i*.13,'soft');
+ cols.forEach(([x,c,name,what,art,feature],i)=>{
+  const d=i*.19;
+  a+=fx(txt(x,287,name,40,W,'middle',645)+txt(x,340,what,27,D),d);
+  a+=fx(art(x,486,c),d+.22,'soft');
+  const p='M'+x+' 616v69';
+  a+=fx(line(p,dimCol(c,78),2.25)+line('M'+(x-10)+' 674l10 12 10-12',c,2.5)+dotFlow(p,c,d+.84,1.7,4.3,true),d+.72,'soft');
+  a+=fx(label(x,767,feature,c,32),d+1.02);
  });
-
- const loop='M1433 321h17q25 0 25 25v410q0 23-23 23H262q-24 0-24-24V650';
- a+=fx(line(loop,V,1.6,'opacity=".66"')+line('M1434 499h41M1434 675h41M229 663l9-13 9 13',V,1.8,'opacity=".85"')+dotFlow(loop,V,.8,4.5,4.6)+rect(626,748,431,62,0,paper)+label(842,790,'处理完一项，继续检查下一项',V,25),.57,'soft')
-
  return a
 }
-function checkCode(){
- let a=hd('同一个宏，挪了位置还是改了含义？','治理  /  复核');
- a+=fx(mono(104,327,'demo_rf.h',32,T,'start',560)+icon('code',142,469,1.11,T)+left(208,477,'自动切换',32,W,590)+mono(101,560,'DEMO_AUTO_SWITCH',32,T,'start',600)+line('M100 371H441',L,1.5)+icon('chain',122,641,.66,B)+left(172,651,'单天线配置卡',27,B,580));
- const rows=[[315,'只有行号变化','第 42 行 → 第 57 行','更新引用位置','已核实内容一致',B,'chain'],[500,'控制逻辑变化','开关改成策略字段','修订后重新发布','对照新实现，独立复核',T,'check'],[685,'缺少依据','无法确认当前分支','保留待办','仍可能查到旧版',Y,'clock']];
- rows.forEach(([y,n,s,act,why,c,id],i)=>{
- const p=link(455,500,643,y,.65);
- a+=fx(route(p,c,.16*i,1,2.55)+point(647,y,5,c)+left(683,y-3,n,32,W,600)+left(683,y+51,s,26,D)+runArrow(943,y,1062,c,.25+i*.17)+icon(id,1133,y,.74,c,i===1?5:3.5)+left(1193,y-3,act,32,c,630)+left(1193,y+51,why,26,D),i*.17+.1,'soft');
- })
+function engineeringTakeaway(){
+ const points=[
+  [314,'code',T,'选路函数','关闭切换，固定 A 路',s=>codeItem('select_ant',s)],
+  [800,'doc',Y,'定位记录','只限单流，收包仍会中断',s=>sourceItem(4,s)],
+  [1286,'card',B,'问题定位经验卡','专项回归通过后撤销规避',s=>kbItem(1,s)]
+ ];
+ let a='';
+ points.forEach(([x,id,c,caption,fact,hit],i)=>{
+  const d=.18+i*.47,y=274;
+  if(i<2)a+=runArrow(x+84,y,points[i+1][0]-84,c,d+.15);
+  a+=fx(halo(x,y,150,c,.15)+hit(core(x,y,65,c,id)+label(x,401,caption,c,30)+txt(x,460,fact,29,W,'middle',570)+rect(x-197,198,394,284,0,'transparent')),d,'soft');
+ });
+ a+=fx(line('M103 535H1497',L,1.5),1.53,'soft');
+ const words=(y,chunks,d)=>fx('<text x="800" y="'+y+'" fill="'+W+'" font-size="48" text-anchor="middle" font-weight="610">'+chunks.map(([t,c])=>'<tspan fill="'+c+'">'+esc(t)+'</tspan>').join('')+'</text>',d);
+ a+=words(652,[['芯片研发中，我们既要知道',W],['代码是怎么写的',T],['，',W]],1.7);
+ a+=words(748,[['也要知道',W],['当初为什么这样写',Y],['，以及',W],['今天还能不能这样写',B],['。',W]],2.02);
  return a
 }
-
+function rivals(k){return k?engineeringTakeaway():wikiOrigins()}
+function architecture(){
+ let a=g(hd('一份研发资料，怎样交给 Agent 使用？','系统架构'),'class="mapTitle"');
+ const nodes=[[255,'OpenFlow',D,'ask','Agent 会话'],[646,'MCP',T,'plug','接入工具'],[1000,'CLI',T,'terminal','读写与校验'],[1370,'知识仓',B,'stack','原文、卡片与引用']];
+ a+=line('M556 388V351H1088V388',dimCol(T,70),2)+label(822,316,'执行端',T,30);
+ a+=line('M158 368V399H380V368M255 399V451',dimCol(V,74),2.1)+label(158,286,'Skill',V,31)+label(158,344,'操作指引',D,25)+label(380,286,'Workflow',V,31)+label(380,344,'执行顺序',D,25);
+ nodes.forEach(([x,name,c,id,t],i)=>{
+  if(i<3)a+=runArrow(x+88,524,nodes[i+1][0]-88,c,.2+i*.16);
+  a+=core(x,524,65,c,id)+label(x,663,name,W,35)+label(x,722,t,c,28)
+ });
+ return a
+}
+function reviewCards(){
+ let a=hd('知识卡通过哪些检查才能上库？','入库工作流');
+ const rows=[[192,'card','生成草稿','按计划写卡',B],[497,'terminal','CLI 校验','格式、引用、计划覆盖',T],[802,'eye','Agent 独立审阅','核实事实和适用条件',V],[1107,'stack','发布','刷新检索索引',T],[1412,'git','上库','授权后推送',B]];
+ rows.forEach(([x,id,n,f,c],i)=>{
+  const y=428;
+  if(i<4)a+=runArrow(x+77,y,rows[i+1][0]-77,c,.21+i*.18);
+  a+=fx(label(x,307,n,W,32)+core(x,y,55,c,id)+label(x,568,f,c,26),.18*i);
+ });
+ const p='M802 609V683Q802 708 777 708H217Q192 708 192 683V610';
+ a+=fx(line('M497 609V708',R,2)+line(p,R,2)+line('M183 624l9 -14 9 14',R,2.5)+dotFlow(p,R,.61,2.72,4.3)+label(498,778,'引用失效或漏写触发条件，退回修改',R,27),.54);
+ a+=fx(line('M1107 616V689',T,2)+icon('search',1107,741,.59,T)+left(1157,751,'正式卡已可检索',29,T,600),.82);
+ return a
+}
+function governance(k){return k?patrol():pilotGraph(true)}
+function patrol(){
+ let a=hd('文档和代码变了，知识卡怎么跟着更新？','治理巡检');
+ const branch=(x,y,u,v,c,d)=>fx(route(link(x,y,u,v,.58),c,d+.04,1,2.55),d,'soft');
+ const task=(x,y,id,c,title,sub,d)=>fx(icon(id,x,y-43,.76,c)+label(x,y+21,title,W,32)+txt(x,y+65,sub,25,c),d);
+ const stepText=(x,y,title,detail,col,d)=>fx(label(x,y-4,title,col,30)+txt(x,y+40,detail,25,D),d,'soft');
+ a+=fx(halo(163,482,138,V,.15)+core(163,482,54,V,'refresh')+label(163,385,'启动巡检',W,32)+label(163,597,'同步并比对',V,25));
+ a+=branch(226,482,328,310,Y,.12)+task(412,310,'doc',Y,'原件变更','重新入库',.26);
+ a+=runArrow(500,315,580,Y,.44);
+ const marks=['M-12 0H12M0-12V12','M-12 12l3-9 17-17 6 6-17 17ZM4-10l6 6','M-11 0H11'];
+ ['新建卡','更新卡','删除旧卡'].forEach((t,i)=>{
+  const x=646+136*i,d=.54+i*.12;
+  a+=fx(at(x,293,rect(-31,-22,62,44,5,dimCol(Y,7),dimCol(Y,83),2.1)+line(marks[i],Y,3))+label(x,365,t,Y,27),d)
+ });
+ a+=runArrow(1003,315,1074,Y,.9)+fx(icon('eye',1163,294,.83,Y)+label(1163,365,'独立审阅',W,30),1);
+ a+=branch(1250,315,1372,482,Y,1.07);
+ // 代码分支在原图内依次展开，位置校验通过时不进入语义审阅。
+ a+=branch(226,482,328,572,T,1.28)+task(412,572,'code',T,'代码变更','沿引用找卡',1.44);
+ a+=branch(505,576,633,490,T,1.61)+stepText(782,481,'仅位置变化','选路函数下移 20 行',W,1.74);
+ a+=runArrow(932,490,1020,T,1.83)+stepText(1163,481,'程序核对片段','只更新引用位置',T,1.97);
+ a+=branch(1298,490,1372,482,T,2);
+ a+=branch(505,576,633,658,T,2.05)+stepText(782,649,'选路逻辑变化','固定 A 路 → 按配置选路',W,2.19);
+ a+=runArrow(932,658,1020,T,2.3)+stepText(1163,649,'Agent 复核结论','按需修订，独立审阅',T,2.4);
+ a+=branch(1298,658,1372,482,T,2.47);
+ a+=fx(core(1435,482,54,B,'stack')+label(1435,385,'写回知识库',W,32),1.16);
+ const loop='M1435 560V755Q1435 780 1410 780H188Q163 780 163 755V638';
+ a+=fx(line(loop,V,1.8,'opacity=".6"')+line('M154 652l9-14 9 14',V,2)+dotFlow(loop,V,2.85,4.4,4.4)+rect(647,755,306,54,0,paper)+label(800,789,'继续巡检下一项',V,26),2.58,'soft');
+ return a
+}
 
 function splitBranch(x,y,u,v,c,d=0,active=false){
  const p=link(x,y,u,v,.59);
@@ -533,16 +610,17 @@ function fileLabel(x,y,id,t,c,s=31,scale=.83,latin=true){
  return icon(id,x,y,scale,c,3.4)+(latin?mono(x+50,y+s*.34,t,s,c,'start',600):left(x+50,y+s*.34,t,s,c,610))
 }
 function repo(k){
- if(k)return openRoot();
- let a=hd('知识库跟着代码仓视图走','项目甲  /  1107C ASIC');
+ if(k===0)return architecture();
+ if(k===2)return openRoot();
+ let a=hd('知识库跟着代码仓视图走','1107C  /  Pilot  /  ASIC');
  const cy=481;
  a+=fx(core(203,cy,62,W,'git')+label(203,355,'项目工作区',W,32)+mono(203,607,'repo/',32,D,'middle',600));
  [[331,'main/','项目代码',T,'code'],[640,'himate/','配套知识仓',B,'stack']].forEach(([y,n,t,c,id],i)=>{
  a+=splitBranch(278,cy,483,y,c,.09*i)+fx(core(545,y,53,c,id)+mono(545,y-91,n,32,c,'middle',600)+label(545,y+110,t,W,29),.12+i*.12)
  });
  a+=splitBranch(606,331,776,266,T,.17)+splitBranch(606,331,776,410,T,.24,true)+splitBranch(606,640,776,640,B,.25,true);
- a+=fx(fileLabel(818,266,'folder','host/wifi/',D,31)+fileLabel(818,410,'folder','device/wifi/',T,31)+fileLabel(818,640,'folder','WiFi 知识库',B,30,.83,false),.33);
- a+=fx(line('M1093 410H1263',T,2.2,'opacity=".63"')+line('M1066 640H1263',B,2.2,'opacity=".63"')+dotFlow('M1066 640H1263',B,.48,2.1,4.5)+core(1325,410,51,T,'code')+mono(1325,311,'demo_rf.h',33,T,'middle',630)+core(1325,640,51,B,'card')+label(1325,750,'单天线配置卡',B,30),.49,'soft');
+ a+=fx(fileLabel(818,266,'folder','host/',D,31)+fileLabel(818,410,'folder','device/',T,31)+fileLabel(818,640,'folder','WiFi 知识库',B,30,.83,false),.33);
+ a+=fx(line('M1093 410H1263',T,2.2,'opacity=".63"')+line('M1066 640H1263',B,2.2,'opacity=".63"')+dotFlow('M1066 640H1263',B,.48,2.1,4.5)+core(1325,410,51,T,'code')+mono(1325,311,'demo_rf.h',33,T,'middle',630)+core(1325,640,51,B,'card')+label(1325,750,'问题定位经验卡',B,30),.49,'soft');
  let back='M1325 579V471';
  a+=fx(line(back,T,2.4)+line('M1316 483l9-13 9 13',T,2.4)+dotFlow(back,T,.81,1.92,4.5)+left(1362,536,'回查源码',27,T,600),.66,'soft');
  return a
@@ -550,7 +628,7 @@ function repo(k){
 function openRoot(){
  let a=hd('打开项目的 WiFi 知识仓','himate/himate-knowledge-wifi-mp/');
  a+=fx(core(224,500,64,B,'stack')+label(224,637,'WiFi 知识库',B,34));
- const nodes=[[291,'docs-raw/','原始资料','单天线调试记录',Y,'doc'],[433,'knowledge/','正式知识卡','单天线配置卡',B,'card'],[575,'governance/','来源登记','原件与代码版本',V,'chain'],[717,'config.yml','用户配置代码仓和模块','',D,'gear']];
+ const nodes=[[291,'docs-raw/','原始资料','天线定位记录',Y,'doc'],[433,'knowledge/','七类正式卡','规则、排查手册等',B,'card'],[575,'governance/','来源登记','原件与代码版本',V,'chain'],[717,'config.yml','用户配置代码仓和模块','',D,'gear']];
  nodes.forEach(([y,t,name,hint,c,id],i)=>{
  const cue=i<2,delay=i*.12;
  a+=splitBranch(305,500,537,y,c,delay,cue);
@@ -564,82 +642,176 @@ function openRoot(){
 function treeElbow(x,y,x2,c=L,w=2.2){
  return line(`M${x} ${y-18}q0 18 18 18H${x2}`,c,w)
 }
-function raw(k){
- let a=hd(k?'用到专用功能，保留对应目录名':'原件可以按项目、特性或场景归档',k?'专用目录':'自定义目录');
- a+=fileLabel(132,281,'folder','docs-raw/',Y,39,1);
- let stem=`M132 322V${k?590:655}`;
- a+=draw(stem,M,0,2.1);
- if(!k){
- const data=[['chips/','芯片资料','芯片手册.pdf'],['specs/','设计规格','天线规格书.pdf'],['troubleshooting/','问题排查','联调记录.md']];
- data.forEach(([dir,t,name],i)=>{
- let y=374+i*92;
- a+=fx(treeElbow(132,y,205,M)+fileLabel(243,y,'folder',dir,D,30,.72)+left(664,y+10,t,28,D,540)+line(`M838 ${y}H1076`,L,1.8,'stroke-dasharray="5 8"')+fileLabel(1125,y,'doc',name,D,26,.65,false),.08*i+.06,'soft');
+function raw(){
+ let a=hd('哪些原件目录可以自定义？','docs-raw/');
+ a+=fileLabel(131,252,'folder','docs-raw/',Y,35,.9);
+ a+=draw('M131 290V766',M,0,2.1);
+ const fixed=[
+ ['sources/','外部资料入口','3MS、Wiki 原件与 dbox 目录映射'],
+ ['agent-notes/','Agent 分析稿','会话分析稿与源码自分析稿'],
+ ['codespec/','SDD 交付件','每个特性下的两份增量文档']
+ ];
+ fixed.forEach(([t,s,n],i)=>{
+  const y=330+i*91;
+  a+=fx(treeElbow(131,y,197,M)+fileLabel(238,y,'folder',t,D,30,.74)+left(666,y+10,s,29,W,560)+left(978,y+9,n,26,D,480),i*.1+.06,'soft');
  });
- a+=fx(treeElbow(132,673,205,Y)+fileLabel(243,673,'folder','项目甲/',Y,30,.8,false),.34,'soft')
- const steps=[[435,567,'天线/','folder'],[734,852,'排障/','folder'],[1017,1125,'单天线调试记录.md','doc']];
- steps.forEach(([x,u,t,id],i)=>{
- const d=.41+i*.13;let p=`M${x} 673H${u-43}`;
- a+=fx(line(p,Y,2,'opacity=".65"')+dotFlow(p,Y,d,1.65,4.2,true)+fileLabel(u,673,id,t,Y,28,.75,false),d,'soft')
- })
- a+=fx(bracket(220,734,991,Y)+label(605,795,'自定义分类和多级子目录',Y,25),.79,'soft')
- }else{
- const data=[['sources/','外部资料','3MS · Wiki · dbox'],['agent-notes/','会话分析稿','确认后入库'],['codespec/','SDD 交付件','仅扫描两份增量文档']];
- data.forEach(([t,s,n],i)=>{
- const y=360+i*124;
- a+=fx(treeElbow(132,y,205,M)+fileLabel(243,y,'folder',t,Y,31,.78)+left(667,y+11,s,30,W,560)+left(1096,y+10,n,27,D,480),.12*i+.05,'soft')
+ a+=fx(line('M215 568H1500',L,1.5),.36,'soft');
+ [['protocols/','协议资料'],['chips/','芯片文档'],['troubleshooting/','问题定位']].forEach(([name,kind],i)=>{
+  const y=628+78*i;
+  a+=fx(treeElbow(131,y,197,Y)+fileLabel(238,y,'folder',name,Y,30,.74)+left(666,y+10,kind,28,W,560),.45+i*.13,'soft');
  });
- a+=fx(line('M243 648v54q0 19 19 19h76',Y,2.2)+fileLabel(382,721,'folder','<特性>/sdd/',Y,29,.75)+splitBranch(660,721,804,680,Y,.31)+splitBranch(660,721,804,766,Y,.41)+fileLabel(854,680,'doc','delta-design.md',Y,28,.65)+fileLabel(854,766,'doc','delta-spec.md',Y,28,.65),.37,'soft')
- }
- return a
-}
-
-
-function cards(k){
- if(k)return teamFolders();
- let a=hd('知识卡按用途分成七类','knowledge/');
- a+=fileLabel(130,266,'folder','knowledge/',B,36,.91);
- a+=draw('M130 309V725',M,0,2)+fx(treeElbow(130,355,202,M)+fileLabel(237,355,'folder','concepts/',D,28,.68),.08);
- const rows=[['entities/','实体'],['flows/','流程'],['protocols/','协议'],['rules/','规则'],['commands/','命令'],['runbooks/','排查手册'],['glossaries/','术语']];
- let x=556;
- rows.forEach(([folder,t],i)=>{
- const y=279+i*77,hot=i===3||i===5,c=hot?B:D,d=.06+i*.072;
- if(i<3)a+=splitBranch(451,355,518,y,D,d);
- else a+=fx(treeElbow(130,y,202,M),d,'soft');
- let px=i<3?x:237;
- a+=fx(fileLabel(px,y,'folder',folder,c,28,.68)+line(`M${i<3?795:505} ${y}H877`,L,1.45,'stroke-dasharray="4 8"')+left(908,y+10,t,28,hot?B:W,590),d,'soft');
- if(hot){
- a+=fx(runArrow(1059,y,1167,B,d+.28,2.2)+fileLabel(1213,y,'card',i===3?'单天线配置':'收发异常排查',B,27,.65,false),d+.1,'soft')
- }
- });
- return a
-}
-function teamFolders(){
- let a=hd('想按“天线”查，目录怎么建？','子目录与标签');
- a+=fileLabel(133,287,'folder','knowledge/',B,37,.94);
- a+=draw('M133 330V548',M,.02,2.1);
- const rows=[['runbooks/','天线/','单天线排查.md','排查手册',B],['天线/','','单天线排查.md','其他 · other',D]];
- rows.forEach(([root,topic,file,type,c],i)=>{
- const y=413+i*153;
- a+=fx(treeElbow(133,y,212,M)+fileLabel(253,y,'folder',root,i?Y:B,30,.74,!i),.12*i+.04,'soft');
- let start=i?420:489;
- if(topic)a+=fx(line('M484 413H552',L,2.2)+fileLabel(592,413,'folder',topic,Y,30,.72,false),.2,'soft');
- a+=fx(line(`M${topic?744:start} ${y}H797`,L,2.2)+fileLabel(841,y,'doc',file,c,28,.67,false)+runArrow(1103,y,1227,c,.29+i*.18)+label(1374,y+11,type,c,33),.29+i*.15,'soft')
- });
- a+=fx(line('M96 660H1502',L,1.5)+icon('tag',137,744,.84,T)+left(198,756,'跨目录检索',31,W,600)+['#项目甲','#1107C','#ASIC','#天线'].map((t,i)=>label(613+i*251,758,t,T,33)).join(''),.62);
+ const join='M900 624h14q16 0 16 16v50q0 16 16 16h14M900 788h14q16 0 16-16v-50q0-16 16-16';
+ a+=fx(line(join,Y,2.1)+left(996,693,'团队自定义分类',31,Y,620)+left(996,747,'可增设多级子目录',27,D,500),.86,'soft');
  return a
 }
 
 function end(){return fx(txt(800,485,'OpenFlow 现场演示',88,W,'middle',650),0,'soft')}
 
 
-const talk=[["研发知识库",[[12,"从一次项目提问说起","我们做开发，问知识库一句话，有时候会收到好几份看起来都很相关的资料。真正花时间的地方，是判断哪一份能用到手里的项目上。"]]],["1107C 的天线",[[17,"1107C 有几根天线？","我实际遇到过这样一个问题。1107C 芯片有几根天线？如果调试时要临时改为一根，需要动哪些地方？请大家先想一想，如果是你，拿到一个数字会不会直接开改？"],[18,"同一问，为什么会听到四、二、一？","我反复问，得到过四根、两根、一根，还带着一串其他型号和 FPGA 的规格文档。下一步问具体要改哪个宏，依然很难落到代码。下面我用一组虚构的项目参数，复现这种混淆是怎样发生的。"]]],["切片与向量索引",[[17,"先看资料怎么进库","先看常见的纯向量 RAG。系统把四份规格书切成小段。型号写在标题里，正文可能只写了天线数量。看右边的片段，大家还能分清它们各自属于哪个型号吗？"],[17,"每个片段变成一组数字","嵌入模型把每个片段转成一组表示语义的数字，也就是向量。图中每个小条的长度表示其中一个维度。向量进索引，关联原文和来源，提问时按相似度找出一小批片段，再交给模型组织回答。"],[14,"为什么大家愿意用这种方案","文档可以批量切片，并行算向量，后来补进来的资料还能增量建索引。前期整理工作少，上手快，适合海量资料。实际速度取决于解析、模型和索引配置。"]]],["近邻与适用范围",[[16,"把提问也放到同一个空间里","用同样的嵌入模型，把“1107C 有几根天线”变成向量。这里把高维向量画成平面上的点。离问题比较近的几个点都在说天线数量。语义检索能理解不同说法，所以即使用词不同也能搜到。"],[17,"把被切开的标题放回来","现在把片段的来源展开。第一份来自 1108，第二份来自 1107A，第三份甚至写着 1107C，却是 FPGA 资料。它们都在回答天线问题。语义离得近，不保证每个型号字符、板型和项目条件都匹配。"],[21,"哪一条能指导改代码？","假设工程师确认自己做的是项目甲的 1107C ASIC。这三份材料都不适用，也没有能直接定位的宏。证据彼此冲突时，回答可能跟着所选依据变。这里重现的是一次使用体验。保留标题上下文、加元数据过滤、混合检索和重排，也能改善 RAG。"]]],["文档蒸馏成卡",[[20,"让模型在入库时先读完整的适用条件","LLM Wiki 的思路，是把项目团队已经做过的理解保存在可以继续维护的知识页里。HiMate 以高质量研发文档为依据，模型提取规格、例外和适用范围。同名的天线条目按不同项目、型号和平台分别保存，写清边界，再经过审阅发布。"],[20,"把规格、代码和操作方法连在一起","放大项目甲这张示意卡。我们假定这块 1107C ASIC 板装了两根天线。右边是它的规格依据、代码位置和一张相关的单天线配置卡。以后再问，模型能找到适用条件及原始出处。资料或实现变化后，这些卡也需要持续复核。"]]],["标签筛选与排序",[[17,"同样搜天线，逐个加条件","接下来是一次可复核的检索。我们做了八张模拟卡，用当前版本 HiMate 搜索。关键词始终是天线，最初八张都能找到。加上 1107C 标签，排除另外两个型号。再加 ASIC，只剩五张，FPGA 那张就出去了。"],[17,"项目和主题要同时匹配","再明确项目甲，只剩四张。最后加上天线主题标签，主板布局虽然在正文中提过天线，但没有这一标签，所以也被排除。多个筛选标签需要同时满足。项目没说清楚时，Agent 应先看工作区，仍不明确就先问。"],[16,"三张卡为什么这样排？","这次单关键词检索，标题命中算八分、标签五分、正文一分。规格和配置卡三处都命中，各十四分，验证卡只有六分。同分按卡 ID 排。分数帮助决定先读哪张，最终要查看正文和引用。"]]],["改单天线与方案对照",[[17,"先把板上装配和当前启用区分开","回到刚才那句话。项目甲示例里，硬件装了两根天线。临时只用一根，约定保留 A 路，B 路暂时停用。板上依然装着两根。我们现在才有一个明确的改动目标。"],[24,"改哪些项，怎样判断改动生效？","假设本示例的配置头文件控制三项。发送和接收的天线掩码都从 A 加 B 改成只选 A，另一个开关暂时关掉自动切换。先记录原值，再确认当前构建的配置真的生效，验证收发，最后恢复并复测。这三个 DEMO 宏是教学用的虚构名字。"],[19,"同题对照，讲清取舍","用一张图收回来。上面先找语义相近的片段，入库轻，处理海量资料方便。下面先花精力整理项目规格和代码依据，让 Agent 可以按条件选卡，再到代码核对。两种方法也能组合。这里比较流程，不能拿这个情景推算准确率或省时比例。"]]],["工具对比与芯片研发",[[18,"从规格书里查，还是从代码仓里读？","假设今天刚接手项目。想知道哪段规格写了天线数量，Dify 的检索节点能把相关片段送给模型。换个问题，谁在初始化时读了配置？DeepWiki 从代码仓生成说明和架构图，读者可以沿链接跳回源码。"],[25,"双链、分工、定稿，各解决一个问题","资料越多，团队分工也越重要。Obsidian 配合 Agent，模型写笔记，人沿双链和图谱看谁引用了谁。Crow 可以让一个模型负责归类、判断合并，另一个写正文。OpenKnowledge 的 Wiki 模板给研究稿留出讨论空间，确认后再定稿，还能追溯它替代了哪篇旧稿。"],[22,"选硬件条件和做设计决策","试用 CANNBot 时，我们选了昇腾 A2，查一个接口，结果有两张同名卡。仔细看，一张往片上搬，另一张方向相反。OKL 则把查库放在设计决策前。先核对规则和实现，没查到就换词重试，仍然缺资料就记下来。"],[20,"回到项目甲这块板","嵌入式开发常在同一颗芯片上做多个项目，还要区分 ASIC 和 FPGA。HiMate 先定位项目甲的配置卡。装几根，看规格书表三。启用哪一路，看调试记录。改哪里，沿卡片查宏。宏变了，还能反查这张卡。"]]],["知识图谱",[[17,"这条改法从哪儿来？","中间是单天线临时配置卡。向左可以回到项目规格和调试记录。向右可以找到配置头文件。上下是明确链接的规格和验证卡。一个文件里的多处宏可以在卡里分别定位，在图上只需要连到同一个文件节点。"],[17,"代码一改，哪些说明值得再看？","反过来，如果这个配置文件发生变化，从文件节点可以找到引用它的几张卡。待复核表示需要检查。巡检再判断已引用的具体片段是否变化，是否影响当前结论。这里的卡片和代码引用都是情景示意。"],[17,"研发团队复用的是什么？","把这些联系铺开，就得到一张跨文档、卡片和代码的图。图上只画实际引用和显式链接。下次换个人开发，可以直接找到当时的依据。复用越多，越有机会省下反复查证的时间。"]]],["查询架构",[[18,"哪些组件在配合？","左边是 OpenFlow 会话。Skill 告诉 Agent 每一步怎么做，Workflow 负责安排顺序和分工。中间的 MCP 让 Agent 可以调用工具，CLI 执行查询和回源。右边的知识仓保存原件和正式卡。"],[18,"跟着一次提问走一遍","用户问天线。Agent 先确认项目和目标，按查询 Skill 选关键词和标签。通过 MCP 调用 CLI，找到卡片，再读引用。最后回答适用条件、配置依据和验证办法。查询时直接读正式版本。"]]],["文档入库与治理巡检",[[22,"调试记录怎样补充旧卡、生成新卡？","把调试记录放进原件目录，启动入库。Agent 读原文，对照项目甲已有的卡。板上装了两根，给规格卡补充依据。临时只启用 A 路，是一条操作方法，另起配置草稿。两张卡都要写明适用条件，关联原文，涉及实现的地方再连到代码。"],[16,"程序检查通过，为什么还要退回？","这里故意漏写了 ASIC。文件和引用都在，工具检查可能通过。独立审阅者对照原文发现，写成所有 1107C 都适用就扩大了范围，必须退回补上。此时搜不到这份草稿。"],[13,"复核通过再发布","补上 ASIC，重新检查和审阅。发布前再确认材料没有变化。发布时同步更新正式卡、来源登记和索引，OpenFlow 就能查到这条新方法。"],[19,"发布后，如何发现过时的知识？","启动巡检，工具会比对上次登记的依据。原件有变化，重新走入库流程。引用的代码变了，就对照源码复核相关卡。只有索引过期，刷新索引就够了。每处理完一项，再检查下一项，最后汇总还有什么没解决。"],[23,"沿着同一个宏，判断旧改法是否仍然成立","宏从四十二行移到五十七行，确认内容和上下文一致，只需更新引用位置。如果开关换成策略字段，就要按新实现修订卡片，独立复核再发布。缺少依据时，保留待办，旧卡仍可能被搜到。要判断当前分支怎么改，最后还得看源码。"]]],["项目代码仓视图",[[16,"知识库跟着代码仓视图走","看项目甲这套工作区。上面是 Host 和 Device 代码，下面是配套的 WiFi 知识仓。刚才的单天线卡就放在这里，沿着引用，能回到项目甲的配置头文件。"],[15,"知识仓里有哪些东西？","展开知识仓。原始资料放在 docs-raw，正式卡放在 knowledge，来源登记记下每条引用对应的文件和版本。config.yml 是用户指定代码仓和模块的文件。"]]],["展开原件目录",[[15,"普通目录可以自己分几层？","模板里按芯片、规格和排障分了类。我们也可以自己建一个项目甲，下面再分天线、排障，把调试记录放进去。团队可以沿用自己熟悉的多级目录。"],[18,"哪些目录名有专门用途？","用到这三项功能时，保留对应目录名。sources 接外部资料，agent-notes 放确认过的分析稿。codespec 下的特性名自己定，入库只扫描图中两份增量文档。"]]],["展开知识卡目录",[[14,"同一份资料能写成几种卡？","原件可以按项目放，正式卡按用途分。比如同一份调试记录，怎么选天线写进规则，收发异常怎么查写进排查手册。左边是七类卡对应的目录。"],[18,"想按天线查，怎么分目录？","让入库工作流把排查卡放在 runbooks 下的天线子目录，面板仍认作排查手册。把天线单独建在顶层，面板只会显示其他。想一起找规则和排查卡，给它们加相同标签。现在切到 OpenFlow。"]]],["OpenFlow 现场演示",[[240,"切换到 OpenFlow","预留 4 分钟。"]]]];
+const talk=[["研发知识库",[[10,"拿一个研发问题看 HiMate","今天只追一个问题。把一块板临时改成单天线，Agent 怎么知道该改哪几行？"]]],["1107C 的天线",[[15,"1107C 有几根天线？","我问过这样一个问题。1107C 芯片有几根天线？如果临时只用一根，要改哪些项？接到这个问题，你会先查哪里？"],[16,"为什么会出现三个不同答案？","我的几次问答里出现过四根、两根和一根。接下来用四份模拟资料重现这种混淆。先看单句向量检索怎么工作。"]]],["切片、检索与错答",[[17,"看清这六句话来自哪里","保留左边的文件名和章节。第二句是 MPW FPGA 的验证约束，第六句是软件规避。两句连标点都一样。第三句才是 Pilot ASIC 的默认配置。"],[20,"建库只看右侧这六个片段","把文档切片，给每段文字算一组数，叫向量。模型用 E 表示。向量和原文编号一起存，方便检索大量文档。这里用两维数字演示，第二句和第六句的输入完全相同。"],[21,"同一个问题也转为向量","同一个模型把问题也变成向量。比较方向有多接近，取分数最高的四句。注意右边都是刚才的原句。第二句和第六句并列，记录失败试验的第五句在这个算例里落选了。"],[20,"引用对了句子，仍可能答错","如果 Agent 看到两次一根就回答默认一根、不用改，错在哪里？一条是验证平台的限制，一条是临时规避。即使召回了第三条，仍要查清提问者手里是哪块板。"]]],["读代码仍有歧义",[[18,"明确目标是 1107C Pilot ASIC","现在确认目标是 Pilot ASIC，排除了 MPW FPGA。Agent 可以搜代码。左边 SLAVE_RF_NUM 的 1 代表一路射频，右边 WLAN_DOUBLE_NSS 的 1 却表示双流。光看这些值，仍不知道临时要改哪几项。"],[22,"选对了 NSS_NUM，为什么还漏改一项？","假设 Agent 找到了 NSS_NUM，把双流改为单流就收工了。单流只管同时传几条流，收发仍可切到 B。刚才落选的第 05 段恰好记录了这次失败。没有读到它，就容易漏掉动态切换开关。"]]],["四份文档与两张命中卡",[[24,"Agent 通读每份资料，保留平台和用途","换成 HiMate 的 LLM Wiki，先让 Agent 连同标题、章节和试验过程一起读。这里把三份配置约束各整理成一张规格卡，把《1107c天线关键问题定位》整理成一张经验卡。卡里保留原文和代码位置。"],[36,"从四张卡找到两张适用的卡","再问同一个问题。用天线做关键词，从工作区确认 1107C、Pilot 和 ASIC 后逐项限定。两轮检索的结果都从四张到三张，再到两张。剩下两张都适用。经验卡匹配分更高，但用户先问默认几根，Agent 先读规格卡。"]]],["读卡与核对源码",[[48,"读规格卡，核对默认值和单流编码","从规格卡回到原文 03，参考板有两根天线和两路射频。04 的一路只用于扫描。06 说明软件通过 NSS_NUM 选择流数。右边是 Agent 打开当前工程头文件核对的几行。第九行默认双流，第七行把单流编码定义为 0。因此要用 WLAN_SINGLE_NSS，不能直接填 1。"],[54,"读经验卡，确认开关怎样影响收发","原文 05 记载了只限单流仍然中断。06 给出临时规避，07 和 08 交代保留项和撤销条件。Agent 顺着经验卡打开右边两处代码。头文件里动态切换默认开启。收发都调用 select_ant。看返回语句，开启时跟随选路请求，关掉时固定返回 A。到这里才能解释为什么只改空间流数没解决问题。"]]],["1107C 的答复",[[34,"参考板装两根天线，临时固定 A 路改两项","把刚才的证据合成答复。1107C Pilot ASIC 参考板有两根天线。复现切换故障时，把 NSS_NUM 设为 WLAN_SINGLE_NSS，再将 AUTO_SWITCH 置零。用同一个 B 路请求跑示例程序，只限单流仍走 B，关掉切换才固定走 A。保留射频、天线和扫描配置。修复版本通过切换专项回归后，撤销临时规避。"]]],["系统架构",[[30,"谁负责执行，谁保存知识？","OpenFlow 是 Agent 的工作入口。Skill 告诉 Agent 每一步怎么做，Workflow 安排步骤和分工。MCP 接入工具，CLI 执行读写和校验，知识仓保存原文、卡片和引用。先放大左侧，看入库和治理两个工作流。"]]],["入库与上库",[[32,"一份资料怎么进入团队知识库？","工作流先读原件，核对相关卡，再按计划写草稿。CLI 查格式、引用和计划覆盖。独立审阅的 Agent 对照原文，核实事实和适用条件，漏掉条件就退回。通过后，发布正式卡并刷新本地索引，此时已可查。最后按授权提交、推送到团队仓库。"]]],["从知识卡到项目图谱",[[37,"一份新记录如何连起两张卡？","用刚才的定位记录看看发布后的引用。左下角的新文档补充了规格卡中关于软件选择流数的说明，同时产生一张经验卡。两张卡都引用了头文件，经验卡还指到收发函数。一个段落能支持多张卡，一张卡也能引用多份原文。"],[26,"把六个节点放回整个项目","看住画面中央的两张卡。拉远以后，文档、知识卡和源码仍用三种颜色区分。中央来自这次的示例检索，外围是其他主题的示意。一个函数改了，沿哪些线找需要复核的结论？"]]],["治理与引用追踪",[[23,"代码变了，从图谱找出需要复核的卡","假设 demo_rf.c 的选路函数变了，沿高亮连线反查。直接引用它的是经验卡。规格卡只引用头文件。如果改的是头文件里两张卡都引用的部分，就需要复核两张卡。"],[38,"文档和代码变了，知识卡怎么跟着更新？","巡检启动后，按配置同步工作区。原件有变化就重新入库。新资料能建卡，撤回定位记录又会怎样？规格卡还有配置约束支持，保留并更新。经验卡失去唯一原件，审阅通过后删除。再看代码。选路函数只是下移二十行，程序核对后只改引用。如果关掉切换后改由板级配置选路，Agent 要重新判断能否固定走 A。无论修订还是沿用结论，都要独立审阅。写回后继续检查下一项。"]]],["项目代码仓视图",[[5,"回到系统架构图","工作流讲完了。看右侧的知识仓，原文和知识卡存在哪里？"],[16,"知识库跟着代码仓视图走","工作区上面是 Host 和 Device 源码，下面是配套的 WiFi 知识仓。沿着 Pilot 的天线问题定位经验卡，回到示例头文件 demo_rf.h，再确认这份构建实际用了哪套配置。"],[21,"原件、知识卡和来源登记放在哪里？","原件放 docs-raw。正式卡放 knowledge，工作流根据用途选择七类标准目录。例如规格卡放 rules，经验卡放 runbooks。governance 保存来源登记。用户在 config.yml 里配置代码仓和模块。"]]],["原件目录",[[26,"哪些原件目录可以自定义？","上面三个目录有约定用途。sources 存放 3MS、Wiki 原件，也能映射外部 dbox 目录。会话分析稿和源码自分析稿经确认后都放到 agent-notes。codespec 只扫描每个特性的两份增量文档。下面是 WiFi 仓已有的协议资料、芯片文档和问题定位。团队可以增设分类，也可以继续建子目录。"]]],["LLM Wiki 设计借鉴",[[29,"HiMate 借鉴了哪些 LLM Wiki 设计？","DeepWiki 从源码生成架构说明，OKL 还能沿入口追调用链和数据流。我们借鉴这种分析思路，做了源码自分析和会话总结。很受欢迎的 Obsidian 用双向链接把笔记连成图谱，启发我们把原件、知识卡和源码连起来。昇腾开源知识库 CANNBot 则给了我们组织知识仓的思路，让知识仓跟着项目代码仓走。"],[22,"固定 A 路的规避，今天还要保留吗？","回到刚才的选路函数。关掉切换就固定走 A。当时只限单流，收包还是会中断。等修复版通过专项回归，就要撤销规避并复测。芯片研发中，我们既要知道代码是怎么写的，也要知道当初为什么这样写，以及今天还能不能这样写。"]]],["OpenFlow 现场演示",[[240,"切换到 OpenFlow","预留 4 分钟。"]]]];
 
 
-const scenes=[cover,question,pipeline,similarity,distil,filtering,answer,rivals,graph,architecture,intake,repo,raw,cards,end];
+const codeView=$('#listing');
+let selectedFile='demo_rf.h';
+function viewCode(key='header',ref){
+ if(!sourceBox.hidden||$('#menu').classList.contains('open')||[0,14].includes(scene))return;
+ selectedFile=ref?.file||(['select_ant','body'].includes(key)?'demo_rf.c':'demo_rf.h');
+ const lines=sourceFiles[selectedFile];
+ const active=lines.map((s,i)=>ref?(i+1>=ref.start&&i+1<=ref.end):
+ key==='nssMode'?i>=6&&i<=8:key==='board'?i===2||i===5:key==='header'?i>=2:key==='body'?i>=2:key==='select_ant'?i===5||i===7||i===8:s.startsWith('#define '+key+' '));
+ codeView.hidden=false;
+ codeView.querySelector('header button').textContent=viewer.hidden?'返回演示　Esc　×':'返回知识卡　Esc　×';
+ codeView.querySelector('nav').innerHTML=Object.keys(sourceFiles).map(f=>'<button data-file="'+f+'" aria-pressed="'+(selectedFile===f)+'">'+f+'</button>').join('');
+ codeView.querySelector('section').innerHTML=lines.map((v,i)=>'<div class="'+(active[i]?'activeLine':'')+'"><span>'+two(i+1)+'</span>'+esc(v)+'</div>').join('');
+}
+function codeTab(f){
+ const ref=viewer.hidden?null:rankedCards[whichCard].refs.find(r=>r.file===f);
+ viewCode(f==='demo_rf.h'?'header':'body',ref);
+}
+codeView.onclick=e=>{
+ const b=e.target.closest('button');if(!b)return;
+ if(b.dataset.file)codeTab(b.dataset.file);else codeView.hidden=true
+};
+
+// 架构、工作流、知识仓共用同一张总图，回退时沿相反的路径移动。
+// 治理结束后，知识仓章节的第一步停在总图，由演讲者决定何时进入下一步。
+const isOverview=(n,k)=>n===7||(n===11&&k===0);
+function focusModule(el,from,to,oldStep){
+ const moduleOf=(n,k)=>isOverview(n,k)?'map':n>=8&&n<=10?'flow':n>=11&&n<=12?'repo':null;
+ const a=moduleOf(from,oldStep),b=moduleOf(to,step);
+ if(still||!a||!b||a===b||!el.firstElementChild.animate)return;
+ const frames={
+  map:{transform:'none',opacity:1},
+  flow:{transform:'translate(800px,450px) scale(2.95) translate(-267px,-322px)',opacity:0},
+  repo:{transform:'translate(800px,450px) scale(3.15) translate(-1370px,-522px)',opacity:0}
+ };
+ const bridge=a!=='map'&&b!=='map',ms=bridge?1650:880;
+ const layer=document.createElement('div');
+ layer.className='flyMap';layer.setAttribute('aria-hidden','true');
+ layer.innerHTML='<svg viewBox="0 0 1600 900">'+architecture()+'</svg>';
+ el.append(layer);
+ const map=frames.map,src=frames[a],dst=frames[b];
+ const route=bridge?[src,{...map,offset:.38},{...map,offset:.61},dst]:a==='map'?[map,{...map,offset:.14},dst]:[src,{...map,offset:.9},map];
+ const heading=layer.querySelector('.mapTitle');
+ const fade=bridge?[[0,0],[.32,0],[.4,1],[.55,1],[.64,0],[1,0]]:a==='map'?[[0,1],[.18,0],[1,0]]:[[0,0],[.76,0],[.95,1],[1,1]];
+ heading.animate(fade.map(([offset,opacity])=>({offset,opacity})),{duration:ms,fill:'both'});
+ const flight=layer.animate(route.map(v=>({...v,easing:'cubic-bezier(.4,.01,.2,1)'})),{duration:ms,fill:'both'});
+ flight.onfinish=()=>layer.remove();
+ const slide=el.firstElementChild;
+ slide.style.animation='none';
+ slide.animate([{opacity:0,transform:'scale(.91)'},{opacity:1,transform:'none'}],{duration:b==='map'?100:450,delay:ms-(b==='map'?90:360),fill:'backwards',easing:'ease-out'});
+ if(b!=='map')for(const anim of slide.getAnimations({subtree:true})){
+   if(anim.animationName)anim.effect.updateTiming({delay:anim.effect.getTiming().delay+ms-320});
+ }
+}
+
+// 同一组节点从局部的全尺寸缩到 16%，再从全景放大到反查视图。
+function focusGraph(el,from,to,oldStep){
+ if(still||!el.firstElementChild.animate)return;
+ const enter=to===9&&step===1;
+ const exit=from===9&&oldStep===1&&(to===9&&!step||to===10&&!step);
+ if(!enter&&!exit)return;
+ const pic=el.firstElementChild;
+ pic.style.animation='none';
+ const spin=(node,frames,ms,delay=0)=>node.animate(frames,{duration:ms,delay,fill:'both',easing:'cubic-bezier(.36,.04,.16,1)'});
+ const grow=(node,reverse)=>{
+  const frames=[{transform:'scale(6.25)'},{transform:'scale(1)'}];
+  node.style.transformOrigin='800px 500px';
+  spin(node,reverse?frames.reverse():frames,1490);
+ };
+ const fade=(node,reverse,d,delay)=>spin(node,reverse?[{opacity:1},{opacity:0}]:[{opacity:0},{opacity:1}],d,delay);
+ if(enter){
+  const sky=pic.querySelector('.galaxy');
+  grow(sky,false);
+  fade(pic.querySelector('.neighbours'),false,940,215);
+  fade(pic.querySelector('.starLabels'),false,500,1030);
+ }else{
+  const layer=document.createElementNS('http://www.w3.org/2000/svg','g');
+  layer.setAttribute('pointer-events','none');
+  layer.innerHTML=fullGraph();
+  pic.append(layer);
+  grow(layer.querySelector('.galaxy'),true);
+  fade(layer.querySelector('.starLabels'),true,190,0);
+  fade(layer,true,515,478).onfinish=()=>layer.remove();
+  for(const node of pic.querySelectorAll('.pilotNet,.pilotText'))fade(node,false,440,node.classList.contains('pilotText')?940:680);
+ }
+}
+
+
+const scenes=[cover,question,pipeline,ambiguity,distil,evidenceCard,decision,architecture,reviewCards,graph,governance,repo,raw,rivals,end];
 const list=[];let totalSeconds=0;
 talk.forEach(([title,parts],j)=>parts.forEach(([sec,head,say],i)=>{list.push({title,scene:j,step:i,sec,head,say,at:totalSeconds});totalSeconds+=sec}));
 const startOf=n=>list.findIndex(it=>it.scene===n)
 const two=v=>String(v).padStart(2,'0'),clock=seconds=>two(Math.floor(seconds/60))+':'+two(seconds%60);
+
+const fileScope=clips;
+const sourceBox=$('#evidence'),sourceOpen=$('#sourceOpen');
+let selected=0;
+function pickSource(n){
+ selected=(n+fileScope.length)%fileScope.length;
+ const [name,chapter,scope,section,sentence,extra]=fileScope[selected];
+ const label=['1108 FPGA · 四路验证','MPW FPGA · 单路验证','Pilot ASIC · 默认配置','Pilot ASIC · 扫描约束','定位试验 · 单流仍复现','临时规避 · 单流并固定 A 路','保留项 · 硬件与扫描','回归验证 · 撤销条件'];
+ sourceBox.querySelector('header button').textContent=viewer.hidden?'返回演示　Esc　×':'返回知识卡　Esc　×';
+ sourceBox.querySelector('nav').innerHTML=label.map((q,i)=>`<button data-select="${i}" aria-pressed="${selected===i}"><small>${two(i+1)}</small>${q}</button>`).join('');
+ sourceBox.querySelector('article').innerHTML=`<div class="part">${esc(name).replace("-", "-<wbr>")}　${esc(chapter)}</div><h2>${esc(scope)}</h2><div class="sub">${esc(section)}</div><div class="quote">${esc(sentence)}</div><p>${esc(extra)}</p>`;
+}
+function closeSource(){sourceBox.hidden=true;sourceOpen.blur()}
+function showSource(){
+ if(!sourceBox.hidden){closeSource();return}
+ if(scene===0||scene===14||$('#menu').classList.contains('open'))return;
+ sourceBox.hidden=false;
+ pickSource([0,0,0,0,1,1,1,2,4,4,2,2,4,5,2,4,4,4,4,5,2,2,2,4,5,4][idx]??5)
+}
+sourceOpen.onclick=showSource;
+sourceBox.onclick=e=>{
+ const btn=e.target.closest('button');if(!btn)return;
+ if(btn.dataset.select!=null)pickSource(+btn.dataset.select);
+ else closeSource()
+};
+
+
+
+const viewer=$('#cardsRead');let whichCard=0;
+function showCard(n=(scene===5?step:[8,12,13,16,17,18,19,25].includes(idx)?1:0)){
+ if(scene===0||scene===14||!sourceBox.hidden||!codeView.hidden||$('#menu').classList.contains('open'))return;
+ whichCard=(n+rankedCards.length)%rankedCards.length;
+ const card=rankedCards[whichCard];
+ viewer.hidden=false;
+ viewer.querySelector('nav').innerHTML=rankedCards.map(({name,score},i)=>'<button data-card="'+i+'" aria-pressed="'+(i===whichCard)+'"><span>'+esc(name)+'</span><b>'+score+' 分</b></button>').join('');
+ const refNames=['四路验证','单路验证','默认配置','扫描约束','定位试验','临时规避','保留项','回归验证'];
+ const refs=card.links.map(i=>'<button data-ref="'+i+'">'+two(i+1)+'　'+refNames[i]+'</button>').join('');
+ const refsCode=card.refs.map(({file,start,end},j)=>'<button data-coderef="'+j+'">'+file+'  L'+start+(start===end?'':'–'+end)+'</button>').join('');
+ viewer.querySelector('article').innerHTML='<small>'+esc(card.tags.join('　/　'))+'</small><h2>'+esc(card.name)+'</h2><p>'+esc(card.text)+'</p><strong>原文与代码引用</strong><div>'+refs+'</div><div class="codeRefs">'+refsCode+'</div>';
+}
+function closeCards(){viewer.hidden=true;sourceOpen.blur()}
+viewer.onclick=e=>{
+ const b=e.target.closest('button'); if(!b)return;
+ if(b.dataset.card!=null)showCard(+b.dataset.card);
+ else if(b.dataset.coderef!=null)viewCode('card',rankedCards[whichCard].refs[+b.dataset.coderef]);
+ else if(b.dataset.ref!=null){sourceBox.hidden=false;pickSource(+b.dataset.ref)}
+ else closeCards()
+};
+
 function nav(){
 const opt=[['prev','上一步','M15 4L7 12L15 20'],['catalog','目录 (M)','M3 3H10V10H3ZM14 3H21V10H14ZM3 14H10V21H3ZM14 14H21V21H14Z'],['present','讲者窗口 (P)','M3 4H21V17H3ZM12 17V21M7 21H17M7 8H16M7 12H12'],['fs','全屏 (F)','M3 9V3H9M15 3H21V9M21 15V21H15M9 21H3V15'],['next','下一步','M9 4L17 12L9 20']];$('#nav').innerHTML=opt.map(([id,t,d])=>`<button id="${id}" aria-label="${t}" title="${t}"><svg viewBox="0 0 24 24">${line(d,'currentColor',1.8)}</svg></button>`).join('');
 $('#nav').addEventListener('click',e=>{let b=e.target.closest('button');if(!b)return;b.blur();({prev:()=>move(-1),catalog:menu,present:pop,fs:full,next:()=>move(1)})[b.id]()})
@@ -652,14 +824,23 @@ let msgid,mid;
 function notice(str){$('#toast').textContent=str;$('#toast').classList.add('show');clearTimeout(msgid);msgid=setTimeout(()=>$('#toast').classList.remove('show'),2300)}
 function peek(){document.body.classList.add('active');clearTimeout(mid);mid=setTimeout(()=>document.body.classList.remove('active'),1950)}
 function paint(){
-const {title,step:i,scene:j,head}=list[idx];prevScene=scene;scene=j;step=i;
+const {title,step:i,scene:j,head}=list[idx],oldStep=step;prevScene=scene;scene=j;step=i;
 document.body.classList.toggle('still',still);
 $('#deck').className=scene===0?'opening':scene===1?'intro':scene===14?'end':'';
+codeView.hidden=true;closeCards();closeSource();sourceOpen.hidden=scene===0||scene===14;
 let svg=scenes[scene](step);
 let el=$('#screen');el.innerHTML=`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 900" role="img" aria-label="${esc(title+'　'+head)}" class="art" ${prevScene===scene?'style="animation:none"':''}>${defs}${svg}</svg>`;
-const chapter=scene===10?(step<3?'知识入库':'知识治理'):['','研发问题','向量 RAG','向量 RAG','LLM Wiki','HiMate 检索','配置与验证','工具对比','知识图谱','系统架构','系统架构','项目工作区','原件目录','知识卡目录',''][scene]
+el.querySelectorAll('[data-kb],[data-code],[data-source]').forEach(node=>{
+ const b=node.getBBox();const pad=Math.max(0,(46-b.height)/2);
+ const hit=document.createElementNS('http://www.w3.org/2000/svg','rect');
+ for(const [key,value] of Object.entries({x:b.x-3,y:b.y-pad,width:b.width+6,height:b.height+pad*2,fill:'transparent'}))hit.setAttribute(key,value);
+ node.prepend(hit);
+});
+focusModule(el,prevScene,scene,oldStep);
+focusGraph(el,prevScene,scene,oldStep);
+const chapter=isOverview(scene,step)?'系统架构':['','研发问题','向量 RAG','RAG 与代码仓','HiMate · LLM Wiki','逐卡核对','案例答复','系统架构','入库工作流','知识图谱','知识治理','项目工作区','原件目录',step?'1107C · Pilot ASIC':'LLM Wiki 设计借鉴',''][scene]
 let m=talk[scene][1].length;
-let cue=scene===5?'模拟卡 · CLI 实测':(scene===7&&step===3||[1,2,3,4,6,8,10,11,12,13].includes(scene))?'情景示意':'';
+let cue=scene===6?'示例代码实测':scene===9&&step?'全景示意':scene===4&&step||scene===5||scene===9||scene===10&&!step?'模拟卡 · CLI 实测':scene===2&&(step===1||step===2)?'教学算例':scene===13?(step?'天线切换案例':''):'情景示意';
 $('#chrome').innerHTML=scene===0||scene===14?'':mark(108,64,.62)+left(139,73,'HiMate',25,W,640)+left(249,72,'/',24,M)+left(281,72,chapter,22,D,500)+txt(1402,72,cue,20,M,'end',480)+mono(1503,72,two(scene),23,D,'end')+line('M1440 53V74',L,1.3)+(m>1?arr(m,j=>rect(93+j*39,838,32,3,1,j===step?Y:j<step?D:L)):'');
 $('#progress').style.opacity=scene===0||scene===talk.length-1?0:.68;
 $('#progress').querySelectorAll('i').forEach((el,j)=>el.className=j<=idx?'done':'');
@@ -695,7 +876,7 @@ w.document.close();const q=s=>w.document.querySelector(s);
 q('#back').onclick=()=>move(-1);q('#forward').onclick=()=>move(1);
 q('#reset').onclick=()=>{startTime=Date.now();q('#reset').textContent='重新计时'}
 q('#skip').onchange=e=>{go(startOf(+e.target.value));e.target.blur()}
-w.addEventListener('keydown',e=>{if(e.target.tagName==='SELECT')return;if([' ','ArrowRight','PageDown','ArrowLeft','PageUp','Home','End'].includes(e.key)){e.preventDefault();key(e)}});
+w.addEventListener('keydown',e=>{if(e.target.tagName==='SELECT')return;if(!sourceBox.hidden||!viewer.hidden||!codeView.hidden||e.key.toLowerCase()==='k'||e.key.toLowerCase()==='c'||e.key.toLowerCase()==='s'||[' ','ArrowRight','PageDown','ArrowLeft','PageUp','Home','End'].includes(e.key)){e.preventDefault();key(e)}});
 updateNotes()
 }
 setInterval(()=>{if(w&&!w.closed&&startTime){let n=Math.floor((Date.now()-startTime)/1000),o=w.document.querySelector('#timer');if(o){o.textContent=clock(n);o.style.color=n>=660?Y:T}}},500);
@@ -703,6 +884,32 @@ function key(e){
 if(e.ctrlKey||e.altKey||e.metaKey)return;
 let k=e.key.toLowerCase();
 if(e.repeat)return;
+if(!codeView.hidden){
+ if(k==='escape'||k==='k')codeView.hidden=true;
+ else if(['arrowright','arrowdown','arrowleft','arrowup','pagedown','pageup',' '].includes(k))codeTab(selectedFile==='demo_rf.h'?'demo_rf.c':'demo_rf.h');
+ else if(k==='enter'&&e.target.tagName==='BUTTON')return;
+ e.preventDefault();return
+}
+if(k==='k'&&sourceBox.hidden){e.preventDefault();if(viewer.hidden)viewCode([12,13,18,19,25].includes(idx)?'select_ant':'header');else viewCode('card',rankedCards[whichCard].refs[0]);return}
+if(!sourceBox.hidden){
+ if(k==='escape'||k==='s')closeSource();
+ else if(['arrowright','arrowdown','pagedown',' '].includes(k))pickSource(selected+1);
+ else if(['arrowleft','arrowup','pageup'].includes(k))pickSource(selected-1);
+ else if(/^[1-8]$/.test(k))pickSource(+k-1);
+ else if(k==='enter'&&e.target.tagName==='BUTTON')return;
+ e.preventDefault();return
+}
+if(!viewer.hidden){
+ if(k==='escape'||k==='c')closeCards();
+ else if(k==='s'){sourceBox.hidden=false;pickSource(rankedCards[whichCard].links[0])}
+ else if(['arrowright','arrowdown','pagedown',' '].includes(k))showCard(whichCard+1);
+ else if(['arrowleft','arrowup','pageup'].includes(k))showCard(whichCard-1);
+ else if(/^[12]$/.test(k))showCard(+k-1);
+ else if(k==='enter'&&e.target.tagName==='BUTTON')return;
+ e.preventDefault();return
+}
+if(k==='c'&&!$('#menu').classList.contains('open')){showCard();return}
+if(k==='s'||(e.target===sourceOpen&&['enter',' '].includes(k))){e.preventDefault();showSource();return}
 if(k==='m'||k==='?'){menu();return}
 if($('#menu').classList.contains('open')){if(k==='escape')menu();return}
 if([' ','arrowright','pagedown','enter'].includes(k)){e.preventDefault();move(1)}
@@ -712,10 +919,16 @@ else if(k==='arrowdown')go(startOf(Math.min(talk.length-1,scene+1)))
 else if(k==='home')go(0);else if(k==='end')go(list.length-1);
 else if(k==='p')pop();else if(k==='f')full();else if(k==='a'){still=!still;paint();notice(still?'静态模式':'动画模式')}
 }
+// 画面在 pointerup 时已经响应。拦下触摸生成的第二次点击，避免点中新弹出的按钮。
+$('#screen').addEventListener('touchend',e=>{if(e.cancelable)e.preventDefault()},{passive:false});
 let startXY=null;
-window.addEventListener('pointerdown',e=>{if(e.target.closest('#nav,#menu')||e.button!==0)return;startXY=[e.clientX,e.clientY]})
-window.addEventListener('pointerup',e=>{if(!startXY)return;let [x,y]=startXY;startXY=null;if(e.target.closest('#nav,#menu')||$('#menu').classList.contains('open'))return;
-let dx=e.clientX-x,dy=e.clientY-y;if(Math.abs(dx)>55&&Math.abs(dx)>Math.abs(dy))move(dx<0?1:-1);else if(Math.abs(dy)<25){if(e.clientY>innerHeight*.9&&e.pointerType==='touch'){peek();return}move(e.clientX<innerWidth*.24?-1:1)}})
+window.addEventListener('pointerdown',e=>{if(!sourceBox.hidden||e.target.closest('#nav,#menu,#listing,#evidence,#cardsRead,#sourceOpen')||e.button!==0)return;startXY=[e.clientX,e.clientY]})
+window.addEventListener('pointerup',e=>{if(!startXY)return;let [x,y]=startXY;startXY=null;if(e.target.closest('#nav,#menu,#listing,#evidence,#cardsRead,#sourceOpen')||$('#menu').classList.contains('open'))return;
+let dx=e.clientX-x,dy=e.clientY-y;
+const codeRow=e.target.closest('[data-code]');if(codeRow&&Math.abs(dx)<14&&Math.abs(dy)<14){viewCode(codeRow.dataset.code);return}
+const row=e.target.closest('[data-kb]');if(row&&Math.abs(dx)<14&&Math.abs(dy)<14){showCard(+row.dataset.kb);return}
+const hit=e.target.closest('[data-source]');if(hit&&Math.abs(dx)<14&&Math.abs(dy)<14){sourceBox.hidden=false;pickSource(+hit.dataset.source);return}
+if(Math.abs(dx)>55&&Math.abs(dx)>Math.abs(dy))move(dx<0?1:-1);else if(Math.abs(dy)<25){if(e.clientY>innerHeight*.9&&e.pointerType==='touch'){peek();return}move(e.clientX<innerWidth*.24?-1:1)}})
 window.addEventListener('pointercancel',()=>startXY=null)
 window.addEventListener('mousemove',peek);window.addEventListener('resize',size);window.addEventListener('hashchange',read);
 window.addEventListener('keydown',key);window.addEventListener('pagehide',()=>{if(w&&!w.closed)w.close()})

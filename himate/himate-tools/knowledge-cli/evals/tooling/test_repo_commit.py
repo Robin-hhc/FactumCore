@@ -79,8 +79,7 @@ def direct_cli(root, request, action, tmp_path, capsys):
     request_path.write_text(json.dumps(request, ensure_ascii=False), encoding="utf-8")
     code = cli.main(["repo", action, "--knowledge-root", str(root),
                      "--input", str(request_path), "--json"],
-                    tool_root=TOOL_ROOT, manifest={"version": "test", "assets": {
-                        "runtime/governance/framework.lock.yaml": {"sha256": "unused-by-repo"}}})
+                    tool_root=TOOL_ROOT, manifest=json.loads((TOOL_ROOT / "runtime/manifest.json").read_bytes()))
     captured = capsys.readouterr()
     return code, json.loads(captured.out)
 

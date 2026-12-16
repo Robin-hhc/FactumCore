@@ -1,7 +1,7 @@
 """Single-file authoring workspaces; the workflow supplies content judgement.
 
 One scan, mutable plan/drafts, one review, then a repeatable copy/index operation.
-There are no operation graphs, review tickets or application recovery journals.
+A root-local command guard protects unfinished work and publication recovery.
 """
 
 from __future__ import annotations
@@ -1055,6 +1055,8 @@ def commit(root, request):
         elif any(ref for card in drafts for ref in card["code_ref"]
                  if not evidence_review.historical(ref, catalog.registry)):
             raise ContractError("CODE_EVIDENCE_NOT_CHECKED", "Run independent reference checks before publishing code references")
+        from .workflow import begin_publication
+        begin_publication(catalog, drafts, deletes)
         for card in drafts:
             destination = safe_path(root, card["path"], ["knowledge"])
             destination.parent.mkdir(parents=True, exist_ok=True)

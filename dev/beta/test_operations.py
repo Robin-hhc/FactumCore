@@ -45,7 +45,7 @@ class CommandsTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'registration differs'):
             operations.declared_cli(runtime, ['read'])
         groups = ('doctor setup install-command search read library usage raw source ingest repo maintain '
-                  'patrol query panel review lint apply status').split()
+                  'patrol workflow query panel review lint apply status').split()
         full = operations.declared_cli(runtime, groups)
         for action in ('source resolve-source', 'maintain references', 'maintain audit-references',
                        'panel raw-save', 'panel intake-save', 'raw preflight', 'ingest check'):
@@ -55,7 +55,7 @@ class CommandsTest(unittest.TestCase):
     def test_only_business_calls_receive_the_explicit_target(self):
         root = self.base / 'library A'
         for call in ('read shared', 'doctor', 'query search Aster', 'maintain reindex',
-                     'usage upload', 'usage summary', 'usage configure', 'repo commit', 'raw save'):
+                     'usage upload', 'usage summary', 'usage configure', 'repo commit', 'raw save', 'workflow status'):
             with self.subTest(call=call):
                 self.assertEqual(operations.root_option(tuple(call.split()), root), ['--knowledge-root', str(root)])
         for call in ('--version', 'setup --dependencies-only', 'install-command --bin-dir /bin',
@@ -111,6 +111,16 @@ class CommandsTest(unittest.TestCase):
             operations.mcp_definitions(self.base)
         (self.base / 'operations.js').write_text('  ["new-op", "knowledge_new_op", {}]', encoding='utf-8')
         self.assertEqual(operations.mcp_definitions(self.base), {'op': 'knowledge_op', 'new-op': 'knowledge_new_op'})
+
+    def test_workflow_controls_are_in_the_installed_inventory(self):
+        source = Path(__file__).resolve().parents[2] / 'himate/himate-tools/knowledge-mcp/src'
+        declared = operations.mcp_definitions(source)
+        actions = ('claim', 'status', 'release', 'recover', 'discard')
+        for action in actions:
+            self.assertEqual(declared['workflow-' + action], 'knowledge_workflow_' + action)
+        commands = operations.cli_commands('  workflow  Control tasks', lambda _:
+            'usage: knowledge workflow {status,claim,release,discard,recover} [--run-id ID]')
+        self.assertEqual(set(commands), {'--version'} | {'workflow ' + action for action in actions})
 
     def test_added_tools_and_expected_blocks_cannot_replace_success(self):
         report = {'advertised_cli': ['read'], 'advertised_mcp': ['knowledge_op'], 'steps': [

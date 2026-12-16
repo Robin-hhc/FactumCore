@@ -174,7 +174,7 @@ B15 在**本格实际安装的 Linux 执行端**另建空白工作目录。`PY` 
 "$PY" -B control/dev/beta/operations.py --run "$OP" --deployment "$DEPLOYMENT" --cli "$CLI" --node "$NODE" --mcp "$MCP" --collector "$W/dist-candidate/himate/himate-tools/knowledge-collector/collector.py"
 ```
 
-把 `$OP/commands.json` 复制回本格 `commands.json`。命令矩阵在独立 HOME 重放本次安装包的启动器，实际调用 CLI 和完整权限的 stdio MCP。根据安装包声明、帮助、别名和 `tools/list` 查漏。新增工具未测、非预期拒绝、只做拒绝未做成功均不通过。退役命令的特定拒绝另记。
+把 `$OP/commands.json` 复制回本格 `commands.json`。命令矩阵在独立 HOME 重放本次安装包的启动器，实际调用 CLI 和 stdio MCP。普通连接未分配运行标识，即便申请控制工具也不应暴露。另建带运行标识的宿主控制连接，只允许任务控制和系统信息。分别核对两种连接的 `tools/list`，合并后与安装包声明比较，同时核对 CLI 帮助和别名。两个入口都在临时库实测申请占用、查看状态、无中断时的恢复检查、正常释放和放弃已准备的草稿，并确认原件保留。发布强退后恢复另见 [S06](openflow-e2e.md#s06-项目主库并发和恢复)。新增工具未测、非预期拒绝、只做拒绝未做成功均不通过。退役命令的特定拒绝另记。
 
 `$OP` 必须在所有知识库目录外。B15 使用自己的两个合成库和全新 HOME。业务 CLI 与 MCP 启动显式传 Linux 端的 `--knowledge-root`，单纯安装、环境检查和账户级任务不指定库。脚本在全新状态及隔离 HOME 内残留旧版 `state/binding.json` 指向 B 时，分别验证库外无根读卡返回 `KNOWLEDGE_ROOT_UNAVAILABLE`、无根 MCP 启动返回 `KNOWLEDGE_UNCONFIGURED`。再依次指定 A、B、A，读取同一张 `shared` 卡，两个入口的正文都应按顺序出现 seven、three、seven。核对 `root_isolation` 回执和旧文件未被改写，禁止改动真实 HOME。库内 CLI 可沿当前目录向上发现知识根，另由 CLI 测试覆盖。
 

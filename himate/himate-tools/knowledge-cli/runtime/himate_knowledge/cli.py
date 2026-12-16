@@ -31,11 +31,18 @@ COMMAND_GROUPS = (
     ("Set up the execution environment", ("doctor", "setup", "install-command")),
     ("Find and read knowledge", ("search", "read", "library", "usage")),
     ("Manage raw materials and evidence", ("raw", "source")),
-    ("Publish knowledge", ("ingest", "repo")),
+    ("Publish knowledge", ("ingest", "repo", "workflow")),
     ("Maintain the knowledge base", ("maintain", "patrol")),
     ("Compatibility commands", ("query", "panel", "review", "lint", "apply", "status")),
 )
 COMMAND_HELP = {
+    "workflow": ("{status,claim,release,discard,recover} [--run-id ID]",
+                 "Inspect or reserve the execution root across host workflow commands.\n\n"
+                 "  status   Inspect outstanding work and ownership.\n"
+                 "  claim    Reserve with a unique --run-id or HIMATE_KNOWLEDGE_RUN_ID.\n"
+                 "  release  Finish a run with no outstanding drafts.\n"
+                 "  discard  Explicitly abandon unpublished staging and end the run.\n"
+                 "  recover  Reconcile an interrupted publication before continuing."),
     "repo": ("{status,commit}", "Inspect or commit the independent knowledge Git repository.\n\n"
              "  status  Read the branch, pending commits, latest message and local DTS record.\n"
              "  commit  Stage all changes, create or amend a commit, and optionally upload.\n"
@@ -116,7 +123,7 @@ def parser(version):
     result.add_argument("-h", "--help", "-help", action="help", help="show this help message and exit")
     result.add_argument("--version", action="version", version=f"%(prog)s {version}")
     for name in ("action", "input", "output", "knowledge-root", "rules-digest",
-                 "source", "path", "receipt", "bin-dir"):
+                 "source", "path", "receipt", "bin-dir", "run-id"):
         result.add_argument("--" + name)
     # Recognize the removed option only to explain the new contract, including
     # the old flag without a value; never silently broaden an old query.
@@ -254,6 +261,17 @@ def _output_path(root, tool_root, reference, command):
                    else (Path(".build"), Path("artifacts")))
         if not any(relative != directory and relative.is_relative_to(directory) for directory in allowed):
             raise CommandError("OUTPUT_OUTSIDE_WORKSPACE", "Query reports belong in artifacts/query; other reports in .build or artifacts")
+        # Reports are written after a command releases its lock. Never allow
+        # them to replace a draft, approval, publication, or lock file.
+        area, name, *rest = [part.casefold().rstrip(". ") for part in relative.parts]
+        reserved = ({"cards", "materials", "task.json", "plan.md", "changes.json"} if area == ".build" else
+                    {"raw-save.lock", "source-read", "sources", "evidence", "knowledge.sqlite",
+                     "knowledge.sqlite-wal", "knowledge.sqlite-shm", "knowledge.sqlite-journal"})
+        if (name in reserved or area == ".build" and name.endswith("-check.json")
+                or area == "artifacts" and name in {"ingest", "maintenance", "patrol"}
+                and rest and rest[0] in {"latest.json", "parsed"}
+                or resolved.is_file() and resolved.stat().st_nlink > 1):
+            raise CommandError("OUTPUT_RESERVED_PATH", "Use a separate report file outside workflow state", path)
     return path
 
 
@@ -299,16 +317,32 @@ def execute(args, root, tool_root, manifest_digest):
         from .usage_reporting import dispatch
         data, phase = dispatch(action, root, tool_root, request)
         return envelope("failed" if phase == "failed" else "ok", phase, data), int(phase == "failed")
-    if command == "repo":
+    if command == "repo" and action != "commit":
         if words:
             raise CommandError("INVALID_ARGUMENT", "Repository parameters belong in --input")
         from .repository import run
         data, phase = run(root, action, request)
         return envelope("ok", phase, data), 0
     modules, rules = domain(tool_root, root, manifest_digest, args.rules_digest)
-    ingest, library = modules["ingest"], modules["library"]
     if command in INGEST_ALIASES:
         command, action, words = "ingest", INGEST_ALIASES[command], []
+    if command == "workflow":
+        if words or request:
+            raise CommandError("INVALID_ARGUMENT", "Workflow control accepts only an action and run id")
+        data = modules["workflow"].control(root, action, args.run_id)
+        return envelope("ok", data["state"], data), 0
+    with modules["workflow"].guard(root, command, action, args.run_id, request):
+        return _business(args, root, tool_root, command, action, words, request, modules, rules)
+
+
+def _business(args, root, tool_root, command, action, words, request, modules, rules):
+    ingest, library = modules["ingest"], modules["library"]
+    if command == "repo":
+        if words:
+            raise CommandError("INVALID_ARGUMENT", "Repository parameters belong in --input")
+        from .repository import run
+        data, phase = run(root, action, request)
+        return envelope("ok", phase, data), 0
     if command == "ingest":
         if words:
             raise CommandError("INVALID_ARGUMENT", "Use ingest scan, check, commit or status")

@@ -1,6 +1,6 @@
 schema_version: '2.0'
 contract_family: aiot-wifi
-tool_version: 0.26.34
+tool_version: 0.26.35
 files:
   contracts/__init__.py:
     path: runtime/governance/contracts/__init__.py
@@ -10,7 +10,7 @@ files:
     sha256: 532753e369cc56ab5fa83e8761c2412ecb87b0a14d723f97bce1e21794273b26
   contracts/catalog.py:
     path: runtime/governance/contracts/catalog.py
-    sha256: 058abb521334bc150fb9cf718406a9d1136fcc7aa61ed0d89dac2a9a2e419511
+    sha256: b31a55523d6661ba442d7eb38b8584e53a66f3fd5f327871f32696a22a49e4c9
   contracts/citation_versions.py:
     path: runtime/governance/contracts/citation_versions.py
     sha256: a7b0e17d565a1bf85b8bbe26417f41e0765c3371dec17545e761f3e322bba764
@@ -22,7 +22,7 @@ files:
     sha256: 6bc061199c782e63f2589afa15e9e02aedc475d9c922567b7a0a8d5a7d588cb0
   contracts/ingest.py:
     path: runtime/governance/contracts/ingest.py
-    sha256: 90dd75426b42f171f24b9920cd63900c65a692a701d670ea7e5e57cbe9886d88
+    sha256: ea7c3054bec6c1fe1e73b7e2787dced3f1d6d45426bd95505426b45fffc259ed
   contracts/knowledge.py:
     path: runtime/governance/contracts/knowledge.py
     sha256: 2b165355fa1548c9c5e58bc9fe3e0c0802d0e02bdbc61c498b37424785faebe9
@@ -47,6 +47,9 @@ files:
   contracts/validation.py:
     path: runtime/governance/contracts/validation.py
     sha256: 860a70e8c1cb67ca7a70b3cc4ca0d4182a362b620226d48cbc81f26e539da39c
+  contracts/workflow.py:
+    path: runtime/governance/contracts/workflow.py
+    sha256: f7205be216eadcda08740c6a64e528c7e6d884971154441fb9851c5381157141
   contracts/workspace_config.py:
     path: runtime/governance/contracts/workspace_config.py
     sha256: 4da363c4390053b01d0199a3991363bf931b558ce956df581457b57f3bbf354d
@@ -79,7 +82,7 @@ files:
     sha256: 6f761a87024586c090dcc076fc152b262cc6d876a7fcc119ba97f56e700f87c2
   specs/records.md:
     path: runtime/governance/specs/records.md
-    sha256: eaa6c44d5a33249c1083ef5106d87eb678661dc1e1c3861b33ce410906f30423
+    sha256: 21d4d59ad677046ea97c88724228818441d78ea7e514f2d0a58f57dde24da68b
   specs/sources.md:
     path: runtime/governance/specs/sources.md
     sha256: 5c7b75ef13f8c5387945d0209bb58edee8a255ddddc26cf3824e9dc3c5f927b8
@@ -115,7 +118,7 @@ files:
     sha256: 56692cddf1fefd4ef8ff33f0af296d4d636ad3db34f311f74f47ee7733846494
   contracts/maintenance.py:
     path: runtime/governance/contracts/maintenance.py
-    sha256: c848ab5c0e2a182f665fff75e7610eb42a4c947eba62eaa25b37b8d5febb4bc1
+    sha256: 9d7db22cb3b11005261e27ce7a0bdf72fb913e0381565f1b7ac590726254f514
   contracts/code_evidence.py:
     path: runtime/governance/contracts/code_evidence.py
     sha256: b3b1fced8d1f184e423e1e7996386eafbc7903d531b8182e527c8c41e8632e86

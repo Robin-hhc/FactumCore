@@ -1,7 +1,7 @@
 {
   "assets": {
     "runtime/governance/framework.lock.yaml": {
-      "sha256": "48ab32b2149daca34fb55f75b25fae75e458885098f05f3ea610354977897878"
+      "sha256": "3c3cc10d5105e267c9a8438172ca51492bfb3f4e12c96d77e14a14678a9756d2"
     }
   },
   "entrypoints": {
@@ -14,7 +14,7 @@
       "sha256": "e4ae118eb0ebc99af582721a0ea74d1acaf24ac25b49f381c70911ac0708bb13"
     },
     "himate_knowledge/cli.py": {
-      "sha256": "9ff727ea4e75db3a833cd8e878a9ab5099a82abe9dd820ce72875370cbe3d525"
+      "sha256": "7d83ac72dcd9d5ffb8f90cbb16e67037dc6ad7870c6eb2f6c60a05eb0577c744"
     },
     "himate_knowledge/command_install.py": {
       "sha256": "e485fe25c7324ea4a54dd4f7949cc954c8690a82d1d66ebf6613bf28a89c5107"
@@ -60,5 +60,5 @@
     }
   },
   "schema_version": "1.1",
-  "version": "0.26.34"
+  "version": "0.26.35"
 }

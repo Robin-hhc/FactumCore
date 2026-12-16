@@ -7,7 +7,7 @@ import { CONTRACT, PROJECTION, TIMEOUTS, CLI_RANGE, supportsCliVersion, supports
 import { withCitations } from './references.js';
 import { ReadCache } from './cache.js';
 import { UsageQueue } from './usage.js';
-import { extraDefinitions, ordinaryOperations, reportingOperations, writers, commands, operationTimeout } from './operations.js';
+import { workflowControls, extraDefinitions, ordinaryOperations, reportingOperations, writers, commands, operationTimeout } from './operations.js';
 import requestBudgets from './request-budgets.cjs';
 import { RequestBudget } from './request-context.js';
 
@@ -90,6 +90,9 @@ export function createKnowledgeServer(config, runner, packageVersion, { timeouts
     : [...ordinaryOperations]));
   for (const operation of allowed) if (!allDefinitions.some(([known]) => known === operation)) throw new Error(`Unsupported allowed operation: ${operation}`);
   if (config.profile !== 'host') { allowed.delete('environment-install'); allowed.delete('prepare-update'); }
+  if (config.profile !== 'host' || !config.workflow_run_id) {
+    for (const name of workflowControls) allowed.delete(name);
+  }
   // Discovery is always available so missing CLI installations can be diagnosed.
   allowed.add('system-info');
   const operations = Object.fromEntries(allDefinitions.filter(([operation]) => allowed.has(operation)).map(([operation, name]) => [operation, name]));
@@ -255,8 +258,11 @@ export function createKnowledgeServer(config, runner, packageVersion, { timeouts
             cli: { runtime_version: health.data.runtime_version ?? null, rules_digest: health.data.rules_digest ?? null, supported_range: CLI_RANGE },
             context: current, operations, profile: config.profile, cache: cache.summary(), usage: usage.status(),
             update_state: prepared ? 'prepared' : preparing ? 'preparing' : shuttingDown ? 'closing' : 'active',
-            capabilities: { published_reads: true, generic_citations: true, read_cache: true, usage_sync: allowed.has('usage-sync'), usage_reporting: supportsUsageReporting(health.data.runtime_version) && [...reportingOperations].some(value => allowed.has(value)), environment_check: allowed.has('environment-check'), environment_install: allowed.has('environment-install'), prepare_update: allowed.has('prepare-update') }, timeouts: { ...timeouts, operations_ms: Object.fromEntries(Object.keys(operations).map(operation => [operation, mainTimeout(operation)])), request_budget_version: requestBudgets.REQUEST_BUDGET_VERSION, requests_ms } } };
+            capabilities: { published_reads: true, workflow_control: supportsCliVersion(health.data.runtime_version) && Number(health.data.runtime_version.split('.')[2]) >= 35, generic_citations: true, read_cache: true, usage_sync: allowed.has('usage-sync'), usage_reporting: supportsUsageReporting(health.data.runtime_version) && [...reportingOperations].some(value => allowed.has(value)), environment_check: allowed.has('environment-check'), environment_install: allowed.has('environment-install'), prepare_update: allowed.has('prepare-update') }, timeouts: { ...timeouts, operations_ms: Object.fromEntries(Object.keys(operations).map(operation => [operation, mainTimeout(operation)])), request_budget_version: requestBudgets.REQUEST_BUDGET_VERSION, requests_ms } } };
         } else if (isFailure(health)) result = health;
+        else if (config.workflow_run_id && Number(health.data.runtime_version.split('.')[2]) < 35) {
+          result = failure('KNOWLEDGE_CLI_UPDATE_REQUIRED', '工作流保护需要 CLI 0.26.35 或更新版本，请先更新知识环境。', 'blocked');
+        }
         else if (operation === 'intake-preflight' && args.files?.some(file => file.sample === false)
           && Number(health.data.runtime_version.split('.')[2]) < 30) {
           result = failure('KNOWLEDGE_CLI_UPDATE_REQUIRED', 'Skipping optional intake sampling requires CLI 0.26.30 or newer.', 'blocked');

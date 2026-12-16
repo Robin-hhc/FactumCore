@@ -2,7 +2,7 @@
 
 The source registry stores persistent identity, partial PDF review coverage and
 latest complete processing facts. SQLite contains derived relationships and local scheduling
-metadata; it does not introduce workflow phases or recovery journals.
+metadata and a commit marker for the last publication.
 """
 
 from __future__ import annotations
@@ -214,11 +214,17 @@ class Catalog:
             CREATE TABLE IF NOT EXISTS checked_code_references (
                 file_id TEXT PRIMARY KEY, input_sha256 TEXT NOT NULL
             );
+            CREATE TABLE IF NOT EXISTS publication_receipt (
+                singleton INTEGER PRIMARY KEY CHECK(singleton=1), batch TEXT NOT NULL
+            );
             CREATE TABLE IF NOT EXISTS maintenance_input (
                 singleton INTEGER PRIMARY KEY CHECK(singleton=1), payload TEXT NOT NULL
             );
             """)
             with self.transaction():
+                if rollback_registry:
+                    # Before-images are safe to roll back only in this catalog.
+                    self.connection.execute("INSERT OR IGNORE INTO publication_receipt VALUES(1,?)", (uuid4().hex,))
                 if "encoding" not in {row["name"] for row in self.connection.execute("PRAGMA table_info(files)")}:
                     self.connection.execute("ALTER TABLE files ADD COLUMN encoding TEXT")
                 if not _load_on_enter:
@@ -269,6 +275,9 @@ class Catalog:
         name = f"catalog_{self._savepoint}"
         self.connection.execute("SAVEPOINT " + name)
         try:
+            if outer:
+                from .workflow import check_publication
+                check_publication(self.root)
             yield
             self.connection.execute("RELEASE " + name)
             if outer:
@@ -355,6 +364,8 @@ class Catalog:
                 original, (previous,) = self._registry_backup
             # Account for a write error either before or after the replacement.
             self._registry_backup = (original, (data, previous))
+            from .workflow import expect_registry
+            expect_registry(data)
         atomic_write(self.registry_path, data)
         if self._rollback_registry:
             self._registry_backup = (original, (data,))

@@ -422,6 +422,8 @@ def commit(root, request):
                                               safe_path(root, ".build/task.json").read_bytes(), drafts,
                                               reviewed_cards=final if source["kind"] == "code" else drafts)
             published = evidence_review.stamp(final, versions)
+        from .workflow import begin_publication
+        begin_publication(catalog, published)
         for card in published:
             destination = safe_path(root, card["path"], ["knowledge"])
             if not destination.is_file() or destination.read_bytes() != card["raw"]:

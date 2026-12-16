@@ -6,7 +6,34 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { configuration, checkDestination, checkOffer, checkRecoveryPlan, checkRecoveryRequests,
-  checkHubRead, checkUsageMetric, setupProof, main } = require('./browser.cjs');
+  checkHubRead, checkUsageMetric, setupProof, prepareManualUpdate, main } = require('./browser.cjs');
+
+test('upgrade cases preserve legacy discovery and disable modern auto-install only when active', async () => {
+  const calls = [];
+  let split = false;
+  let checked = true;
+  const local = selector => ({
+    count: async () => Number(split && selector === '#knowledgeEnvironmentMcpCurrent'),
+    waitFor: async () => assert.ok(split && (!selector.includes(':not(:checked)') || !checked)),
+    isChecked: async () => checked
+  });
+  const submit = async (...args) => {
+    calls.push(args);
+    checked = false;
+    return { settings: { autoUpdate: checked, autoCheck: true } };
+  };
+  assert.equal(await prepareManualUpdate(local, submit), '#knowledgeEnvironmentCheckUpdates');
+  assert.equal(calls.length, 0);
+  split = true;
+  assert.equal(await prepareManualUpdate(local, submit), '#knowledgeEnvironmentRecheck');
+  assert.equal(await prepareManualUpdate(local, submit), '#knowledgeEnvironmentRecheck');
+  assert.deepEqual(calls, [['#knowledgeEnvironmentAutoCheck', '/api/knowledge/environment/updates/settings', 200, 'PUT']]);
+  checked = true;
+  await assert.rejects(prepareManualUpdate(local, async () => ({ settings: { autoUpdate: true } })), /not saved/u);
+  await assert.rejects(prepareManualUpdate(local, async () => ({
+    settings: { autoUpdate: false }, job: { status: 'running' }
+  })), /already started/u);
+});
 
 test('new libraries have no usage history, but loading or error is not an empty result', () => {
   checkUsageMetric('not_recorded', '—');

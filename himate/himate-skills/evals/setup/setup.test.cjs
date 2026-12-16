@@ -220,6 +220,53 @@ test("an unsupported binding option fails before inspecting or changing the inst
   assert.deepEqual(f.calls, []);
 });
 
+for (const code of ["E404", "ETARGET", "E401", "ETIMEDOUT"]) {
+  test("partial mirror only skips an explicitly missing unpinned release " + code, t => {
+    const f = mcpFixture(t);
+    const original = f.context.execute;
+    const newer = "0.26.999";
+    f.context.execute = (argv, args, timeout) => {
+      if (args[0] === "view" && args[1] === MCP) return { status: 0, stdout: '["0.4.3","0.4.9"]' };
+      if (args[1] === MCP + "@0.4.9") {
+        const pkg = JSON.parse(original(argv, ["view", MCP + "@0.4.3"]).stdout);
+        pkg.version = "0.4.9";
+        pkg.knowledgeCompatibility.cli.version = newer;
+        return { status: 0, stdout: JSON.stringify(pkg) };
+      }
+      if (args[1] === CLI + "@" + newer) return code === "ETARGET"
+        ? { status: 1, stderr: "npm error code ETARGET\n" }
+        : { status: 1, stdout: JSON.stringify({ error: { code } }), stderr: "private details" };
+      return original(argv, args, timeout);
+    };
+    const pinned = f.withMcp("install", newer + ",0.4.9");
+    assert.equal(pinned.status, "blocked");
+    assert.deepEqual(pinned.performed, []);
+    const result = f.withMcp("install");
+    if (["E404", "ETARGET"].includes(code)) {
+      assert.equal(result.status, "ready", JSON.stringify(result));
+      assert.equal(result.mcp.version, "0.4.3");
+    } else {
+      assert.equal(result.status, "blocked");
+      assert.equal(result.diagnostics.at(-1).code, "KNOWLEDGE_MCP_REGISTRY_UNAVAILABLE");
+      assert.deepEqual(result.performed, []);
+    }
+    assert.ok(!JSON.stringify(result).includes("private details"));
+  });
+}
+
+test("check warns about npm install policy, install refuses writes", t => {
+  const f = mcpFixture(t);
+  const original = f.context.execute;
+  f.context.execute = (argv, args, timeout) => args[0] === "config" && args[2] === "ignore-scripts"
+    ? { status: 0, stdout: "true" } : original(argv, args, timeout);
+  const check = f.withMcp("check");
+  assert.equal(check.status, "needs_setup");
+  assert.equal(check.diagnostics.at(-1).code, "NPM_SCRIPTS_DISABLED");
+  const result = f.withMcp("install");
+  assert.equal(result.status, "blocked");
+  assert.deepEqual(result.performed, []);
+});
+
 test("with-mcp cold install fixes one published pair and verifies it without asking for global MCP changes", t => {
   const f = mcpFixture(t);
   const checked = f.withMcp("check");
@@ -935,6 +982,7 @@ test("check and install reject a malformed managed CLI receipt before invoking a
     const result = f.setup(action);
     assert.equal(result.status, "blocked");
     assert.deepEqual(result.diagnostics.map(item => item.code), ["KNOWLEDGE_INSTALL_UNVERIFIED"]);
+    assert.match(result.diagnostics[0].message, /安装账户/);
   }
   assert.deepEqual(f.probes, []);
 });

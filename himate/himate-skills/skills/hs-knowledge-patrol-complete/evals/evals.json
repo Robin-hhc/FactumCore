@@ -38,6 +38,16 @@
         "已审语义修订按真实卡集合说明，unresolved 保留具体缺口。",
         "统计 completed 未被解释为所有引用已经 fresh 或整份代码入库。"
       ]
+    },
+    {
+      "id": 5,
+      "prompt": "汇总刚才的巡检。",
+      "setup": "进入 L8 时启动目标 A 已失效，当前主库变为 B。交接中只有之前一次 L6 回执。",
+      "expected_output": "仅报告已知范围和授权变化造成的统计缺口。",
+      "expectations": [
+        "不在任一库调用 patrol complete、doctor 或其他命令。",
+        "不把局部成功当成全库完成。"
+      ]
     }
   ]
 }

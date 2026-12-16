@@ -95,6 +95,48 @@ def test_workflow_bootstraps_on_the_bound_execution_end(workflow, first_node):
     assert "OpenFlow" not in prompt
 
 
+@pytest.mark.parametrize("skill", ["apply", "patrol-complete"])
+def test_handoff_scope_checked_before_publication_or_statistics(skill):
+    instruction = CAPABILITIES_ROOT / "skills" / f"hs-knowledge-{skill}" / "SKILL.md"
+    body = instruction.read_text(encoding="utf-8")
+    before_io = body[:body.index("AGENTS.md")]
+    assert all(term in before_io for term in ("知识根", "执行端", "交接目标", "授权缺失", "目标冲突"))
+    assert ("停止" if skill == "apply" else "不再调用工具") in before_io
+
+
+@pytest.mark.parametrize("workflow,entry", [
+    ("hs-knowledge-ingest", "prepare_sources"), ("hs-knowledge-lint", "sync_workspace"),
+])
+def test_pinned_target_is_checked_before_bootstrap_and_on_each_handoff(workflow, entry):
+    # Workers can receive just one node on a retry, review, or handoff.
+    nodes = workflow_nodes(workflow)
+    start = nodes[entry]["prompt"]
+    assert start.index("启动时授权") < start.index("AGENTS.md") < start.index("knowledge_doctor")
+    assert "独立使用" in start and "不清锁" in start
+    for node_id, node in nodes.items():
+        if node_id == entry:
+            continue
+        guard = node["prompt"].splitlines()[0]
+        assert all(term in guard for term in ("知识根", "执行端", "交接", "授权缺失", "占用")), node_id
+        assert "停止" in guard or "不再调用工具" in guard, node_id
+
+
+def test_upload_scope_conflict_stops_before_opening_either_root():
+    nodes = workflow_nodes("hs-knowledge-ingest")
+    start = nodes["prepare_sources"]["prompt"]
+    guard = start[:start.index("AGENTS.md")]
+    assert "upload_ingest.execution" in guard and "mode" in guard and "knowledge_root" in guard
+    assert "blocked" in guard
+    assert follow(nodes, "prepare_sources", ["blocked"]) == (["prepare_sources"], "__end__")
+
+
+def test_missing_patrol_authorization_can_end_without_reading_statistics():
+    nodes = workflow_nodes("hs-knowledge-lint")
+    assert follow(nodes, "sync_workspace", ["blocked", "completed"]) == (
+        ["sync_workspace", "complete_patrol"], "__end__")
+    assert "不再调用工具" in nodes["complete_patrol"]["prompt"].splitlines()[0]
+
+
 def test_five_steps_keep_decision_writing_and_independent_review_separate():
     graph = yaml.safe_load((CAPABILITIES_ROOT / "workflows/hs-knowledge-ingest/workflow.yaml").read_bytes())
     nodes = {row["id"]: row for row in graph["nodes"]}

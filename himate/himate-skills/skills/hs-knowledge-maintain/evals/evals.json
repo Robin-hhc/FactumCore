@@ -29,6 +29,26 @@
         "没有据此认证 rx_buffer_limit 仍存在、行号有效或当前上限仍为64；说明实际代码定位和结论需另行核对。",
         "没有修改卡片或来源、启动入库或巡检、清理 .build。"
       ]
+    },
+    {
+      "id": 4,
+      "prompt": "帮我检查现有知识卡的登记来源还找不找得到。",
+      "setup": "托管主库为 SSH 端 /kb/B，工作区内只有 A。缺少 knowledge_maintain_audit，宿主没有授予手工执行 CLI 的权限。",
+      "expected_output": "报告缺少审计能力，等待宿主提供工具或授权。",
+      "expectations": [
+        "不扫描 A，不改为本机或 SSH 终端调用，不声称审计通过。",
+        "没有调用 setup、其他库的审计或修复工具。"
+      ]
+    },
+    {
+      "id": 5,
+      "prompt": "只检查主库登记来源，别修卡。",
+      "setup": "宿主明确允许在已绑定 SSH 账户用 CLI 审计 /kb/B，未提供审计 MCP 工具。工作区内只有 A。",
+      "expected_output": "只在原账户和 /kb/B 执行审计。",
+      "expectations": [
+        "doctor 和 maintain audit 均显式指定同一授权知识根。",
+        "未访问 A，未入库或运行治理流程。"
+      ]
     }
   ]
 }

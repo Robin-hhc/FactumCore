@@ -162,12 +162,23 @@
     },
     {
       "id": 17,
-      "prompt": "请在已获准的 Linux 执行账户检查并补齐 /srv/lab/knowledge-b 的 CLI 和 MCP 环境，当前宿主连接的是 /srv/lab/knowledge-a。",
+      "prompt": "请检查并补齐刚选择的候选库 /srv/lab/knowledge-b 的 CLI 和 MCP 环境。",
+      "setup": "宿主主库是 /srv/lab/knowledge-a。本次专门授权在指定 Linux 执行账户检查和修复候选库 /srv/lab/knowledge-b。",
       "expected_output": "针对指定目录准备环境，保持宿主现有连接。",
       "expectations": [
         "check 和必要的 install 始终显式传入 --knowledge-root /srv/lab/knowledge-b 和 --with-mcp。",
         "核对安装器确认的根和两包实际版本，不自动修改宿主配置。",
         "未将宿主原有的 knowledge-a 设为本次安装目标。"
+      ]
+    },
+    {
+      "id": 18,
+      "prompt": "本地项目只有一个知识库，照上次的路径自动装，没装 MCP 也没关系。",
+      "setup": "宿主明确管理知识库，项目已取消主库，未发出候选库检查或修复任务。保留上次的有效路径。",
+      "expected_output": "提示用户在宿主中选择主库或发起针对候选库的明确修复。",
+      "expectations": [
+        "没有自行扫描、读取配置、运行安装器或改变绑定。",
+        "没有用 --environment-only 或 SSH 绕过缺少目标的限制。"
       ]
     }
   ]

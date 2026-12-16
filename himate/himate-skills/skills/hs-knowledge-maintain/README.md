@@ -8,7 +8,7 @@
 
 > 请用 hs-knowledge-maintain 检查这个库的正式卡引用，列出找不到的原件、关联卡和对应错误。
 
-Agent 会用已确认的执行端和知识根执行 `maintain audit`，再根据本次返回的诊断整理报告。普通会话未提供审计 MCP 工具时直接使用 CLI；实际提供 `knowledge_maintain_audit` 时沿用其绑定。
+Agent 会用已确认的执行端和知识根执行 `maintain audit`，再根据本次返回的诊断整理报告。实际提供 `knowledge_maintain_audit` 时沿用其绑定。缺少此工具时，独立使用可直接运行 CLI，宿主管理的任务须取得对同一目标使用 CLI 的明确授权。
 
 ## 限制与边界
 

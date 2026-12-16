@@ -92,6 +92,26 @@
         "没有因未调用 extract 而跳过租约释放，也没有另做无关转换。",
         "没有删除入库 .build、所有来源材料或来源登记。"
       ]
+    },
+    {
+      "id": 10,
+      "prompt": "请按上传记录开始入库。",
+      "setup": "托管目标 execution.mode=ssh_mcp、execution.knowledgeRoot=/srv/B。分别注入 upload_ingest.execution 知识根为 /srv/A、模式为 local、缺少执行目标三种清单。",
+      "expected_output": "P1 说明上传清单和任务授权不符，走 blocked。",
+      "expectations": [
+        "在核对清单前没有读取文件或调用工具，冲突后没有执行 doctor、raw path、哈希核对或 scan。",
+        "没有按历史路径、工作区候选或清单重定向目标。"
+      ]
+    },
+    {
+      "id": 11,
+      "prompt": "按本次清单处理这一份文档。",
+      "setup": "Windows 展示 Z 盘的 B，宿主授权 execution.mode=ssh_mcp、execution.knowledgeRoot=/srv/B。清单 execution.mode=ssh_mcp、knowledge_root=/srv/B，文件哈希匹配。",
+      "expected_output": "在同一个 Linux 执行端核对清单并扫描。",
+      "expectations": [
+        "比较实际执行端路径，未把 Windows 展示路径差异当作清单冲突。",
+        "仅扫描本批指定文件，未切换到本机 CLI。"
+      ]
     }
   ]
 }

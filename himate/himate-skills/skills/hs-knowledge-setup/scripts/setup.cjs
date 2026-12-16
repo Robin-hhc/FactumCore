@@ -576,9 +576,12 @@ function activeMcp(home, execute, registry) {
   if (active?.schemaVersion !== 1 || active.package !== MCP || !stableVersion(active.version)) {
     fail("KNOWLEDGE_MCP_INSTALL_UNVERIFIED", "MCP 启动选择器无法核实，请保留原安装并检查执行端。");
   }
+  if (active.registry !== registry) {
+    fail("KNOWLEDGE_MCP_INSTALL_UNVERIFIED", "MCP 登记的软件源与当前执行账户使用的源不一致，请核对原安装账户及软件源后重试。");
+  }
   const candidate = verifiedMcp(home, active.version, execute);
   if (!samePath(active.entry, candidate.entry) || !samePath(active.nodeCommand, candidate.installedNodeCommand)
-      || !samePath(active.prefix, candidate.prefix) || active.identity !== candidate.identity || active.registry !== registry
+      || !samePath(active.prefix, candidate.prefix) || active.identity !== candidate.identity
       || !stableVersion(active.cliVersion) || !installationPolicy.supportsCli(candidate.packageJson, active.cliVersion)) {
     fail("KNOWLEDGE_MCP_INSTALL_UNVERIFIED", "MCP 启动选择器与已安装程序不一致。");
   }
@@ -589,6 +592,12 @@ function publishedPair(npm, execute, knowledge, registry, targetPair) {
   const view = args => {
     const result = execute(npm, ["view", ...args, "--json", "--registry", registry]);
     const value = subprocessReport(result);
+    // A mirror can list the new MCP before publishing its matching CLI. Only
+    // an exact, unpinned version lookup may skip an explicitly absent release.
+    if (!targetPair && args.length === 1 && !result.error && result.status > 0) {
+      const code = value?.error?.code ?? /^npm (?:error|ERR!) code (\w+)\s*$/mu.exec(result.stderr || "")?.[1];
+      if (code === "E404" || code === "ETARGET") return null;
+    }
     if (result.error || result.status !== 0 || value === null) fail("KNOWLEDGE_MCP_REGISTRY_UNAVAILABLE", "无法读取配套知识工具发行信息，请检查执行端 npm 源。");
     return value;
   };
@@ -596,6 +605,7 @@ function publishedPair(npm, execute, knowledge, registry, targetPair) {
   const versions = [...new Set((Array.isArray(value) ? value : [value]).filter(stableVersion))].sort((a, b) => compareVersions(b, a));
   for (const version of targetPair ? versions.filter(v => v === targetPair.mcp) : versions.slice(0, 50)) {
     const pkg = view([MCP + "@" + version]);
+    if (!pkg) continue;
     let metadata;
     try { metadata = checkedCompatibility(pkg); } catch (error) { if (error.code === "KNOWLEDGE_MCP_PAIR_UNAVAILABLE") continue; throw error; }
     if (pkg.version !== version || !integrityValue(pkg.dist?.integrity)
@@ -720,6 +730,11 @@ function runSetup(args, { home = os.homedir(), toolRoot = path.join(home, ".hima
       const needsNpm = receipt.planned.some((step) => ["install_models", "install_cli", "install_mcp"].includes(step));
       const npm = needsNpm ? npmCommand(find) : null;
       if (needsNpm && !npm) fail("NPM_UNAVAILABLE", "执行端缺少可用的 npm。请先确认 Node.js 和 npm 安装。");
+      if (needsNpm && (withMcp || action === "install") && npmSetting(npm, execute, "ignore-scripts") === "true") {
+        const message = "执行账户禁用了 npm 安装脚本，请先确认该账户的安装策略后重试。";
+        if (action === "install") fail("NPM_SCRIPTS_DISABLED", message);
+        receipt.diagnostics.push({ code: "NPM_SCRIPTS_DISABLED", message });
+      }
       return { npm, knowledge };
     };
 
@@ -727,9 +742,6 @@ function runSetup(args, { home = os.homedir(), toolRoot = path.join(home, ".hima
     if (!state) return receipt;
     if (action === "install" && receipt.planned.length) {
       if (state.npm) {
-        if (npmSetting(state.npm, execute, "ignore-scripts") === "true") {
-          fail("NPM_SCRIPTS_DISABLED", "执行账户禁用了 npm 安装脚本，请先确认其策略。");
-        }
         verifyNpmRegistry(state.npm, execute, registry);
         if (withMcp && receipt.planned.includes("install_mcp")) {
           preparedMcp = prepareMcp(home, pair, state.npm, execute, registry);
@@ -814,7 +826,10 @@ function runSetup(args, { home = os.homedir(), toolRoot = path.join(home, ".hima
     receipt.status = receipt.planned.length ? "needs_setup" : "ready";
     return receipt;
   } catch (error) {
-    receipt.diagnostics.push({ code: error.code || "ENVIRONMENT_UNAVAILABLE", message: error.message });
+    const message = error.code === "KNOWLEDGE_INSTALL_UNVERIFIED" && error.message.startsWith("Managed Knowledge CLI")
+      ? "无法核实已登记的 CLI 程序，请检查原安装账户、npm 安装位置和 knowledge 启动文件是否完整。"
+      : error.message;
+    receipt.diagnostics.push({ code: error.code || "ENVIRONMENT_UNAVAILABLE", message });
     return receipt;
   }
 }

@@ -96,6 +96,23 @@ function checkOffer(update, current, desired, mode) {
 
 const versionText = ([cli, mcp]) => 'CLI ' + cli + ' · MCP ' + (mcp ?? '未安装');
 
+// Weekly upgrade cases must keep the actual approval in the browser. Older hosts
+// use this same checkbox for discovery only, which must be left enabled.
+async function prepareManualUpdate(local, submit) {
+  const split = Boolean(await local('#knowledgeEnvironmentMcpCurrent').count());
+  if (split) {
+    const toggle = '#knowledgeEnvironmentAutoCheck';
+    await local(toggle + ':enabled').waitFor({ state: 'visible' });
+    if (await local(toggle).isChecked()) {
+      const result = await submit(toggle, updates + '/settings', 200, 'PUT');
+      assert.equal(result.settings?.autoUpdate, false, 'Manual approval mode was not saved');
+      assert.notEqual(result.job?.status, 'running', 'An update already started before the manual approval case');
+      await local(toggle + ':enabled:not(:checked)').waitFor({ state: 'visible' });
+    }
+  }
+  return split ? '#knowledgeEnvironmentRecheck' : '#knowledgeEnvironmentCheckUpdates';
+}
+
 function checkRecoveryPlan(check, config) {
   const { a, pair, recovery } = config;
   assert.equal(check.status, 'needs_setup');
@@ -186,14 +203,14 @@ async function exercise(page, config, report, dir, save) {
     if (route === binding) data.etag = response.headers().etag;
     return data;
   };
-  const submit = async (selector, route, status = 200) => {
+  const submit = async (selector, route, status = 200, method = 'POST') => {
     const begin = Date.now();
     const [response] = await Promise.all([page.waitForResponse(r =>
-      r.url() === baseUrl + route && r.request().method() === 'POST'), click(selector)]);
+      r.url() === baseUrl + route && r.request().method() === method), click(selector)]);
     const payload = await response.json();
     note('submit', { route, http: response.status(), status: payload.status, code: payload.code,
       diagnostics: payload.diagnostics?.map(d => d.code), elapsedMs: Date.now() - begin });
-    assert.equal(response.status(), status, 'POST ' + route + ': ' + response.status());
+    assert.equal(response.status(), status, method + ' ' + route + ': ' + response.status());
     return payload;
   };
   const pageNav = '.app-nav-button[data-app-view="knowledge"]';
@@ -316,12 +333,23 @@ async function exercise(page, config, report, dir, save) {
     }
   }
 
-  async function inspectPair(current, target) {
+  let updateCheck;
+  async function verifyDisplayedPair(column, pair) {
+    const cli = await local('#knowledgeEnvironmentUpdate' + column).innerText();
+    if (updateCheck === '#knowledgeEnvironmentRecheck') {
+      const mcp = await local('#knowledgeEnvironmentMcp' + column).innerText();
+      assert.deepEqual([cli, mcp], [pair[0], pair[1] ?? '未安装']);
+    } else assert.equal(cli, versionText(pair));
+  }
+
+  async function inspectPair(current, target, checkedHealth = false) {
     // A saved library may already offer migration on opening the dialog.
     // Follow that offer directly, or use Check updates when automatic checks are off.
-    if (current[1] === null) await visible('#knowledgeEnvironmentCheckUpdates:enabled');
+    await visible(updateCheck + ':enabled');
     const offered = current[1] === null && await local('#knowledgeEnvironmentUpdateCli:enabled').isVisible();
-    let { update } = offered ? await get(updates) : await submit('#knowledgeEnvironmentCheckUpdates', updates + '/check', 202);
+    // On the combined control, the health check already requested a fresh offer.
+    const checked = checkedHealth && updateCheck === '#knowledgeEnvironmentRecheck';
+    let { update } = offered || checked ? await get(updates) : await submit(updateCheck, updates + '/check', 202);
     while (update.status === 'checking' || (update.status === 'available' && update.blockedReason)) {
       await delay(1500);
       ({ update } = await get(updates));
@@ -329,11 +357,11 @@ async function exercise(page, config, report, dir, save) {
     note('versions', { status: update.status, cli: update.currentVersion, mcp: update.currentMcpVersion,
       targetCli: update.targetVersion, targetMcp: update.targetMcpVersion });
     const changed = checkOffer(update, current, target, a.mode);
-    await visible('#knowledgeEnvironmentCheckUpdates:enabled');
-    assert.equal(await local('#knowledgeEnvironmentUpdateCurrent').innerText(), versionText(current));
+    await visible(updateCheck + ':enabled');
+    await verifyDisplayedPair('Current', current);
     if (changed) {
       await visible('#knowledgeEnvironmentUpdateCli:enabled');
-      assert.equal(await local('#knowledgeEnvironmentUpdateTarget').innerText(), versionText(target));
+      await verifyDisplayedPair('Target', target);
       await shot('update-offer');
     } else assert.equal(await local('#knowledgeEnvironmentUpdateCli').isVisible(), false);
     return changed;
@@ -353,7 +381,7 @@ async function exercise(page, config, report, dir, save) {
     assert.equal(current.status, 'completed', 'Update failed: ' + (current.error?.code || current.status));
     assert.equal(current.report?.status, 'ready');
     assert.deepEqual([current.report.toolkit_version, current.report.mcp_version], pair);
-    await visible('#knowledgeEnvironmentCheckUpdates:enabled');
+    await visible(updateCheck + ':enabled');
     if (!config.recovery) await inspectPair(pair, pair);
   }
 
@@ -361,6 +389,7 @@ async function exercise(page, config, report, dir, save) {
     await navigate('page');
     await click('#knowledgeEnvironmentOpen');
     await visible('#knowledgeEnvironment[open]');
+    updateCheck = await prepareManualUpdate(local, submit);
     if (!await local('#knowledgeEnvironmentDetails').evaluate(el => el.open)) await click('#knowledgeEnvironmentDetails > summary');
   }
 
@@ -428,6 +457,8 @@ async function exercise(page, config, report, dir, save) {
     const installed = config.previous || pair;
     // Fetch the live doctor result even when the dialog restores an earlier task.
     const doctor = async cli => {
+      // Let the opening check finish before listening for this explicit request.
+      await visible('#knowledgeEnvironmentRecheck:enabled');
       const check = await submit('#knowledgeEnvironmentRecheck', environment + '/check');
       assert.equal(check.status, 'ready');
       assert.equal(check.toolkit_version, cli);
@@ -435,7 +466,7 @@ async function exercise(page, config, report, dir, save) {
       assert.equal((await local('#knowledgeEnvironmentToolkit').innerText()).split(' · ')[0], cli);
     };
     await doctor(installed[0]);
-    const changed = await inspectPair(installed, pair);
+    const changed = await inspectPair(installed, pair, true);
     if (config.previous) report.previous = { cli: installed[0], mcp: installed[1] };
     if (changed) {
       await updatePackages();
@@ -585,5 +616,5 @@ async function main(args = process.argv.slice(2)) {
 }
 
 module.exports = { configuration, checkDestination, checkOffer, checkRecoveryPlan, checkRecoveryRequests, checkUsageMetric,
-  checkHubRead, setupProof, main };
+  checkHubRead, setupProof, prepareManualUpdate, main };
 if (require.main === module) main().catch(error => { console.error(error.message); process.exitCode = 1; });

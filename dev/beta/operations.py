@@ -139,6 +139,13 @@ def mcp_definitions(source):
     for name in ('server.js', 'operations.js'):
         text = (source / name).read_text(encoding='utf-8')
         entries.extend(re.findall(r"""\[\s*['"]([\w-]+)['"]\s*,\s*['"](knowledge_[\w-]+)['"]""", text))
+        # The host-only workflow tools are generated from one action list.
+        if name == 'operations.js' and 'workflowControls' in text:
+            declaration = re.search(r'export\s+const\s+workflowControls\s*=\s*(\[[^\]]+\])', text)
+            if not declaration:
+                raise ValueError('Cannot enumerate MCP workflow controls')
+            for action in ast.literal_eval(declaration[1]):
+                entries.append(('workflow-' + action, 'knowledge_workflow_' + action))
     if not entries or len(set(dict(entries).values())) != len(entries):
         raise ValueError('Missing or duplicate MCP declarations')
     return dict(entries)
@@ -326,7 +333,7 @@ class Matrix:
                 return {'status': 'ok', 'phase': 'ready', 'data': response}
             return checked_result(response)
         name = args[0]
-        if len(args) > 1 and (args[0] in ('source', 'repo', 'usage', 'library', 'raw', 'panel', 'maintain', 'ingest', 'patrol')
+        if len(args) > 1 and (args[0] in ('source', 'repo', 'usage', 'library', 'raw', 'panel', 'maintain', 'ingest', 'patrol', 'workflow')
                               or args[:2] in (('query', 'read'), ('query', 'search'))):
             name += ' ' + args[1]
         return self.record('cli', name, invoke, expected)
@@ -382,11 +389,19 @@ class Matrix:
         self.cli('maintain', 'reindex', root=root)
 
     @contextmanager
-    def connected(self, root):
+    def connected(self, root, *, run_id=None):
         with (self.work / 'mcp.stderr').open('a', encoding='utf-8') as stderr:
             config = self.work / 'host-profile.json'
-            declarations = self.report['command_map']
-            write(config, json.dumps({'profile': 'host', 'allowed_operations': list(declarations)}))
+            declared = self.report['command_map']
+            if run_id is None:
+                # Even if requested, a connection without an assigned run must hide controls.
+                profile = {'profile': 'host', 'allowed_operations': list(declared)}
+                declarations = {op: name for op, name in declared.items() if not op.startswith('workflow-')}
+            else:
+                declarations = {op: name for op, name in declared.items()
+                                if op.startswith('workflow-') or op == 'system-info'}
+                profile = {'profile': 'host', 'workflow_run_id': run_id, 'allowed_operations': list(declarations)}
+            write(config, json.dumps(profile))
             self.client = Stdio([self.args.node, self.args.mcp, '--knowledge-root', str(root), '--config', str(config)],
                                 self.work, stderr, self.env)
             try:
@@ -404,10 +419,10 @@ class Matrix:
                     if not page['tools'] or len(names) >= len(declarations):
                         raise ValueError('MCP tools/list pagination did not finish')
                     options = {'cursor': cursor}
-                self.report['advertised_mcp'] = sorted(names)
-                self.save()
                 if sorted(names) != sorted(declarations.values()):
-                    raise ValueError('tools/list differs from the installed MCP declarations')
+                    raise ValueError('tools/list differs from the installed MCP declarations for this profile')
+                self.report['advertised_mcp'] = sorted(set(self.report.get('advertised_mcp', [])) | set(names))
+                self.save()
                 yield
             finally:
                 self.client.close()
@@ -449,8 +464,36 @@ class Matrix:
         with self.connected(self.library):
             self.exercise_tools()
         self.direct_cli()
+        if 'workflow claim' in self.report['advertised_cli'] or 'workflow-claim' in self.report['command_map']:
+            self.exercise_workflows()
+        assert set(self.report['advertised_mcp']) == set(self.report['command_map'].values())
         assert digest(old) == before, 'Commands changed the old installation state'
         self.report['root_isolation'] = evidence
+
+    def exercise_workflows(self):
+        # Use only our disposable alternate library. The business connection
+        # keeps its ordinary permissions. Each control session owns one run.
+        for channel in ('cli', 'mcp'):
+            for finish in ('release', 'discard'):
+                run_id = f'beta-{channel}-{finish}'
+                with self.connected(self.other, run_id=run_id):
+                    def control(action):
+                        if channel == 'cli':
+                            return self.cli('workflow', action, '--run-id', run_id, root=self.other)
+                        return self.tool('workflow_' + action)
+
+                    assert control('claim')['owned']
+                    assert control('recover')['state'] == 'active'  # Safe no-op without a journal.
+                    if finish == 'discard':
+                        source = f'docs-raw/specs/{run_id}.md'
+                        write(self.other / source, '# Isolated draft\n\nAn unpublished fixture.\n')
+                        self.cli('ingest', 'scan', '--run-id', run_id, root=self.other, request={'source': source})
+                    state = control('status')
+                    assert state['owned'] and state['can_discard'] == (finish == 'discard'), state
+                    assert control(finish)['state'] == 'idle'
+                    assert self.cli('workflow', 'status', root=self.other)['state'] == 'idle'
+                    if finish == 'discard':
+                        assert (self.other / source).is_file()
 
     def exercise_tools(self):
         tool = self.tool

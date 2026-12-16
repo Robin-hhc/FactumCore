@@ -101,6 +101,11 @@ export async function loadConfiguration(argv) {
   if (config.allowed_operations !== undefined && (!Array.isArray(config.allowed_operations)
       || config.allowed_operations.some(item => typeof item !== 'string'))) throw new Error('allowed_operations must be an array of operation names.');
   const profile = config.profile ?? 'model';
+  const workflow_run_id = config.workflow_run_id;
+  if (workflow_run_id !== undefined && (profile !== 'host' || typeof workflow_run_id !== 'string'
+      || !/^[a-zA-Z0-9_.:-]{1,192}$/u.test(workflow_run_id))) {
+    throw new Error('workflow_run_id requires an opaque ID from a trusted host profile.');
+  }
   if (!['model', 'host'].includes(profile)) throw new Error('profile must be model or host.');
   for (const field of ['conversation_id', 'invocation_id']) {
     if (config[field] !== undefined && (typeof config[field] !== 'string' || !config[field].trim() || config[field].length > 256 || /[\u0000-\u001f\u007f]/u.test(config[field]))) throw new Error(`${field} must be a nonempty trusted identity.`);
@@ -122,7 +127,7 @@ export async function loadConfiguration(argv) {
     cliError = failure('KNOWLEDGE_CLI_UNAVAILABLE', error.message, 'blocked');
   }
   return { root, execution_id, root_id: createHash('sha256').update(`${execution_id}\0${root}`).digest('hex').slice(0, 32),
-    cli: resolvedCli, cliError, managedCliVerified: Boolean(installed && resolvedCli), allowed_operations: config.allowed_operations, profile, usage_origin: usage.origin ?? 'tool', cache,
+    cli: resolvedCli, cliError, workflow_run_id, managedCliVerified: Boolean(installed && resolvedCli), allowed_operations: config.allowed_operations, profile, usage_origin: usage.origin ?? 'tool', cache,
     conversation_id: config.conversation_id ?? null, invocation_id: config.invocation_id ?? null,
     config_file: configPath ? path.resolve(configPath) : null, config_digest: configText ? createHash('sha256').update(configText).digest('hex') : null };
 }
@@ -136,7 +141,8 @@ export class CliRunner {
     if (this.closed || signal?.aborted) return failure('KNOWLEDGE_CANCELLED', 'The operation was cancelled.');
     if (this.config.cliError) return this.config.cliError;
     const { command, args } = this.config.cli;
-    const environment = Object.fromEntries(Object.entries(process.env).filter(([key]) => !['PYTHONPATH', 'PYTHONHOME', 'PYTHONSTARTUP'].includes(key.toUpperCase())));
+    const environment = Object.fromEntries(Object.entries(process.env).filter(([key]) => !['PYTHONPATH', 'PYTHONHOME', 'PYTHONSTARTUP', 'HIMATE_KNOWLEDGE_RUN_ID'].includes(key.toUpperCase())));
+    if (this.config.workflow_run_id) environment.HIMATE_KNOWLEDGE_RUN_ID = this.config.workflow_run_id;
     return new Promise(resolve => {
       const environmentOperation = words[0] === 'setup' || (words[0] === 'doctor' && words.includes('--environment-only'));
       const child = spawn(command, [...args, ...words, ...(environmentOperation ? [] : ['--knowledge-root', this.config.root]), '--json', ...(request === undefined ? [] : ['--input', '-'])], {

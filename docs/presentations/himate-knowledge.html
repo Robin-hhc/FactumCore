@@ -76,21 +76,36 @@ svg text{letter-spacing:-.25px}svg .mono{letter-spacing:.1px}
 [data-source]:hover rect{fill:#efc18a22}
 [data-kb]{cursor:pointer}
 [data-kb]:hover text{fill:#91dfc7}
+[data-code]{cursor:pointer}
+[data-code]:hover text,[data-source]:hover text{fill:#fff3bd}
+#cardsRead article .codeRefs{margin-top:14px}
+#cardsRead article .codeRefs button{font-family:Consolas,monospace;color:#91dfc7;border-color:#72a697;font-size:23px}
+#listing{position:absolute;inset:0;background:#111214;z-index:17;padding:55px 95px;animation:soft .24s both}
+#listing header{display:flex;align-items:center;justify-content:space-between;font-size:33px;font-weight:600}
+#listing header button{font-size:24px;color:#b9bfc5}
+#listing nav{margin:29px 0 21px;display:flex;gap:55px}
+#listing nav button{font:29px Consolas,monospace;color:#b9bfc5;padding:9px 0}
+#listing nav [aria-pressed=true]{border-bottom:2px solid #91dfc7;color:#91dfc7}
+#listing section{font:29px/44px Consolas,"Microsoft YaHei",monospace;white-space:pre}
+#listing section div{padding-left:12px;color:#a9afb7}
+#listing section span{display:inline-block;width:80px;color:#858f99}
+#listing section .activeLine{background:#18312f;color:#adf1d9}
+#listing footer{position:absolute;bottom:51px;color:#a4adb6;font-size:22px}
 #cardsRead{position:absolute;inset:0;background:#111214;z-index:14;padding:64px 95px;animation:soft .24s both}
 #cardsRead header{display:flex;align-items:center;justify-content:space-between;font-size:33px;font-weight:600}
 #cardsRead header button{color:#b9bfc5;font-size:24px}
-#cardsRead section{display:grid;grid-template-columns:419px 1fr;gap:76px;margin-top:65px;min-height:540px}
+#cardsRead section{display:grid;grid-template-columns:419px 1fr;gap:76px;margin-top:65px;min-height:545px}
 #cardsRead nav button{display:flex;justify-content:space-between;font-size:27px;height:90px;width:100%;border-bottom:1px solid #33363b;text-align:left;align-items:center;padding:0 20px}
 #cardsRead nav b{font-size:23px;font-weight:500;color:#b0d5ff}
 #cardsRead nav button:hover{color:#b0d5ff}
 #cardsRead nav button[aria-pressed=true]{background:#192837;color:#b0d5ff}
 #cardsRead article small{font-size:24px;color:#b0d5ff}
-#cardsRead h2{font-size:47px;margin:27px 0 22px}
-#cardsRead p{text-wrap:balance;font-size:29px;color:#e0e4e8;line-height:1.65;margin:0 0 38px;min-height:200px}
-#cardsRead strong{display:block;font-size:25px;font-weight:500;color:#bcc1ca;border-top:1px solid #424649;padding:24px 0 15px}
+#cardsRead h2{font-size:47px;margin:21px 0 14px}
+#cardsRead p{text-wrap:balance;font-size:29px;color:#e0e4e8;line-height:1.65;margin:0 0 17px;min-height:148px}
+#cardsRead strong{display:block;font-size:25px;font-weight:500;color:#bcc1ca;border-top:1px solid #424649;padding:14px 0 10px}
 #cardsRead article button{font-size:24px;padding:5px 0;color:#efc18a;margin-right:28px;border-bottom:1px solid #b19369}
 #cardsRead article button:hover{color:#fff}
-#cardsRead footer{font-size:21px;color:#a4adb6;margin-top:58px}
+#cardsRead footer{font-size:21px;color:#a4adb6;margin-top:35px}
 #evidence{position:absolute;inset:0;background:#111214;z-index:15;padding:64px 95px;color:#f6f4ef;animation:soft .25s both}
 #evidence header{display:flex;align-items:center;justify-content:space-between;font-size:33px;font-weight:600}
 #evidence header button{color:#b9bfc5;font-size:24px}
@@ -106,12 +121,15 @@ svg text{letter-spacing:-.25px}svg .mono{letter-spacing:.1px}
 #evidence .quote{font-size:37px;margin:45px 0 24px;border-left:5px solid #efc18a;padding-left:22px;color:#efc18a}
 #evidence p{text-wrap:pretty;overflow-wrap:anywhere;font-size:27px;line-height:1.58;color:#d2d7df}
 #evidence footer{font-size:21px;color:#a4adb6;margin-top:36px}
-</style></head><body class="active"><main id="deck" aria-label="HiMate 研发知识库演示"><div class="wash"></div><div class="photo"></div><div id="screen"></div><svg id="chrome" viewBox="0 0 1600 900"></svg><div id="progress"></div><div id="nav"></div><button id="sourceOpen" hidden>原文摘录　S</button><aside id="cardsRead" hidden aria-label="检索命中的模拟知识卡"><header>HiMate 检索　/　命中的模拟卡<button>返回演示　Esc　×</button></header><section><nav></nav><article aria-live="polite"></article></section><footer>← → 切换知识卡　　 点击引用查看原文　　 匹配分反映关键词命中情况，适用条件见卡片正文。</footer></aside><aside id="evidence" hidden aria-label="示例原文"><header>示例资料 · 原文摘录<button>返回演示　Esc　×</button></header><section><nav></nav><article aria-live="polite"></article></section><footer>← → 切换摘录　　 01–06 为切片示例，07–08 为保留项与回归步骤。故障、参数和代码均为教学示例。</footer></aside><aside id="menu"><button id="close" aria-label="返回演示">×</button><strong>演示目录</strong><div class="grid"></div><div class="key"><b>← →</b>逐步播放　　 <b>↑ ↓</b>切换场景　　 <b>F</b>全屏　　 <b>P</b>讲者窗口　　 <b>M</b>目录　　 <b>A</b>动画开关　　 <b>S</b>原文　　 <b>End</b>现场演示</div></aside><div id="toast"></div></main><script>
+</style></head><body class="active"><main id="deck" aria-label="HiMate 研发知识库演示"><div class="wash"></div><div class="photo"></div><div id="screen"></div><svg id="chrome" viewBox="0 0 1600 900"></svg><div id="progress"></div><div id="nav"></div><button id="sourceOpen" hidden>原文摘录　S</button><aside id="listing" aria-label="示例代码" hidden><header>1107C Pilot ASIC　/　示例代码<button>返回　Esc　×</button></header><nav></nav><section></section><footer>← → 切换文件　　 代码为教学样例，行号对应本次参与检索的文件。</footer></aside><aside id="cardsRead" hidden aria-label="检索命中的模拟知识卡"><header>HiMate 检索　/　命中的模拟卡<button>返回演示　Esc　×</button></header><section><nav></nav><article aria-live="polite"></article></section><footer>← → 切换知识卡　　 点击引用查看原文　　 匹配分反映关键词命中情况，适用条件见卡片正文。</footer></aside><aside id="evidence" hidden aria-label="示例原文"><header>示例资料 · 原文摘录<button>返回演示　Esc　×</button></header><section><nav></nav><article aria-live="polite"></article></section><footer>← → 切换摘录　　 01–06 为切片示例，07–08 为保留项与回归步骤。故障、参数和代码均为教学示例。</footer></aside><aside id="menu"><button id="close" aria-label="返回演示">×</button><strong>演示目录</strong><div class="grid"></div><div class="key"><b>← →</b>逐步播放　　 <b>↑ ↓</b>切换场景　　 <b>F</b>全屏　　 <b>P</b>讲者窗口　　 <b>M</b>目录　　 <b>A</b>动画开关　　 <b>S</b>原文　<b>K</b>源码　　 <b>End</b>现场演示</div></aside><div id="toast"></div></main><script>
 'use strict';
 
-const rankedCards=[{"name":"天线默认配置","text":"1107C MPW ASIC 参考板装有 A、B 两根天线，默认允许自动切换。RF_NUM 为 2，SLAVE_RF_NUM 为 1。ANT_NUM、MODEM_ANT_NUM、DESC_ANT_NUM 均为 2，支持双空间流。","links":[2],"tags":["1107C","MPW","ASIC","天线"],"score":14},{"name":"单天线软件规避","text":"仅受影响版本复现天线切换异常时，关闭自动切换并固定 A 路。NSS_NUM 限为单流，MODEM_ANT_NUM、DESC_ANT_NUM 都限为 1。RF_NUM、SLAVE_RF_NUM、SCAN_RF_NUM、ANT_NUM 保持原值。","links":[2,3,4,5,6],"tags":["1107C","MPW","ASIC","天线"],"score":14},{"name":"切换异常定位","text":"查看天线切换后是否偶发收包中断。仅限制单流仍可复现，关闭自动切换并固定 A 路后不再复现。","links":[4],"tags":["1107C","MPW","ASIC","天线"],"score":6},{"name":"收发与回归验证","text":"验证单天线场景的扫描、关联、收发和吞吐。修复后在测试环境恢复双天线配置及自动切换，专项回归通过后撤销规避并复测。","links":[7],"tags":["1107C","MPW","ASIC","天线"],"score":6},{"name":"扫描通道约束","text":"为降低功耗，扫描时只用一路 RF，SCAN_RF_NUM 为 1。扫描使用单路，板级仍装两根天线。","links":[2,3],"tags":["1107C","MPW","ASIC","天线"],"score":6}];
-const measured=[{"tags":[],"rows":[["天线默认配置",14],["单天线软件规避",14],["1108 FPGA 天线验证",14],["1107C Pilot FPGA 天线验证",14],["切换异常定位",6],["收发与回归验证",6],["扫描通道约束",6]]},{"tags":["1107C"],"rows":[["天线默认配置",14],["单天线软件规避",14],["1107C Pilot FPGA 天线验证",14],["切换异常定位",6],["收发与回归验证",6],["扫描通道约束",6]]},{"tags":["1107C","MPW"],"rows":[["天线默认配置",14],["单天线软件规避",14],["切换异常定位",6],["收发与回归验证",6],["扫描通道约束",6]]},{"tags":["1107C","MPW","ASIC"],"rows":[["天线默认配置",14],["单天线软件规避",14],["切换异常定位",6],["收发与回归验证",6],["扫描通道约束",6]]}];
-const clips=[["1108fpga配置约束","§2.1–2.2","1108 · FPGA","RF 通道与天线配置","收发天线配置为 4 根。","RF_NUM 为 4，双频并发时从路 SLAVE_RF_NUM 为 2。基带按四路处理，MODEM_ANT_NUM 为 4。"],["1107c pilot fpga配置约束","§3.1–3.2","1107C · Pilot · FPGA","验证平台资源限制","收发天线配置为 1 根。","验证平台只接入一路射频。RF_NUM、MODEM_ANT_NUM 和 DESC_ANT_NUM 均为 1，空间流能力限制为单流。"],["1107c mpw asic 配置约束","§2.1–2.2","1107C · MPW · ASIC","射频资源与默认配置","收发天线配置为 2 根。","参考板装有 A、B 两根天线，默认允许自动切换。RF_NUM 为 2，SLAVE_RF_NUM 为 1，ANT_NUM、MODEM_ANT_NUM 和 DESC_ANT_NUM 均为 2。NSS_NUM 支持双流。"],["1107c mpw asic 配置约束","§2.3","1107C · MPW · ASIC","扫描功耗约束","扫描时只用一路射频。","为降低扫描功耗，SCAN_RF_NUM 配置为 1。该约束仅在扫描时生效。"],["1107c关键问题定位-芯片天线切换功能bug导致软件规避","§1–2","1107C · MPW · ASIC","故障现象与定位过程","仅限单流，故障仍可复现。","受影响版本在天线切换后偶发收包中断，重新初始化后恢复。仅限制空间流数仍会复现。关闭自动切换并固定 A 路后，复测未再出现中断。"],["1107c关键问题定位-芯片天线切换功能bug导致软件规避","§3","1107C · MPW · ASIC","受影响版本的临时规避","收发天线配置为 1 根。","仅对复现切换故障的版本关闭自动切换，收发固定在 A 路。NSS_NUM 限为单流，MODEM_ANT_NUM 和 DESC_ANT_NUM 均从 2 调为 1。"],["1107c关键问题定位-芯片天线切换功能bug导致软件规避","§4","1107C · MPW · ASIC","修改范围与保留项","保留原有射频资源和板级天线配置。","RF_NUM 和 ANT_NUM 均保留 2，SLAVE_RF_NUM 保留 1。扫描已使用单路，SCAN_RF_NUM 仍为 1。"],["1107c关键问题定位-芯片天线切换功能bug导致软件规避","§5","1107C · MPW · ASIC","回归验证与撤销条件","复测扫描、关联、收发和吞吐。","修复版本在测试环境恢复双天线配置及自动切换。通过切换专项回归后，撤销临时规避并复测。"]];
+const runs=[{"case":"base","selected":"B","tx":"B","rx":"B","NSS_NUM":"1","streams":"2","modem":"2","desc":"2","scan":"1","RF_NUM":"2","SLAVE_RF_NUM":"1","ANT_NUM":"2","AUTO_SWITCH":"1"},{"case":"one_nss","selected":"B","tx":"B","rx":"B","NSS_NUM":"0","streams":"1","modem":"2","desc":"2","scan":"1","RF_NUM":"2","SLAVE_RF_NUM":"1","ANT_NUM":"2","AUTO_SWITCH":"1"},{"case":"fixed_A","selected":"B","tx":"A","rx":"A","NSS_NUM":"0","streams":"1","modem":"1","desc":"1","scan":"1","RF_NUM":"2","SLAVE_RF_NUM":"1","ANT_NUM":"2","AUTO_SWITCH":"0"}];
+const sourceFiles={"demo_rf.h":["/* 教学示例，非产品代码 */","#pragma once","#define RF_NUM          2","#define SLAVE_RF_NUM    1","#define SCAN_RF_NUM     1","#define ANT_NUM         2","#define WLAN_SINGLE_NSS 0","#define WLAN_DOUBLE_NSS 1","#define NSS_NUM         WLAN_DOUBLE_NSS","#define MODEM_ANT_NUM   2","#define DESC_ANT_NUM    2","#define AUTO_SWITCH     1"],"demo_rf.c":["/* 教学示例，非产品代码 */","#include \"demo_rf.h\"","enum { ANT_A, ANT_B };","static int select_ant(int selected)","{","    return AUTO_SWITCH ? selected : ANT_A;","}","int tx_ant(int selected) { return select_ant(selected); }","int rx_ant(int selected) { return select_ant(selected); }","int data_streams(void) { return NSS_NUM + 1; }","int modem_paths(void) { return MODEM_ANT_NUM; }","int desc_paths(void) { return DESC_ANT_NUM; }","int scan_paths(void) { return SCAN_RF_NUM; }"]};
+const network={"nodes":[["card","天线默认配置"],["card","单天线软件规避"],["card","切换异常定位"],["card","收发与回归验证"],["card","扫描通道约束"],["card","1108 FPGA 天线验证"],["card","1107C MPW FPGA 天线验证"],["code","demo_rf.c"],["code","demo_rf.h"],["document","1108fpga配置约束.md"],["document","1107c mpw fpga配置约束.md"],["document","1107c pilot asic 配置约束.md"],["document","1107c关键问题定位-芯片天线切换功能bug导致软件规避.md"]],"edges":[[0,8],[0,11],[1,7],[1,8],[1,11],[1,12],[2,7],[2,8],[2,12],[3,7],[3,12],[4,7],[4,8],[4,11],[5,9],[6,10]]};
+const rankedCards=[{"name":"天线默认配置","text":"1107C Pilot ASIC 参考板装有 A、B 两根天线，默认允许自动切换。RF_NUM 为 2，SLAVE_RF_NUM 为 1。ANT_NUM、MODEM_ANT_NUM、DESC_ANT_NUM 均为 2，支持双空间流。","links":[2],"tags":["1107C","Pilot","ASIC","天线"],"score":14,"refs":[{"file":"demo_rf.h","start":3,"end":12}]},{"name":"单天线软件规避","text":"仅受影响版本复现天线切换异常时，关闭自动切换并固定 A 路。NSS_NUM 限为单流，MODEM_ANT_NUM、DESC_ANT_NUM 都限为 1。RF_NUM、SLAVE_RF_NUM、SCAN_RF_NUM、ANT_NUM 保持原值。","links":[2,3,4,5,6],"tags":["1107C","Pilot","ASIC","天线"],"score":14,"refs":[{"file":"demo_rf.h","start":3,"end":12},{"file":"demo_rf.c","start":3,"end":12}]},{"name":"切换异常定位","text":"查看天线切换后是否偶发收包中断。仅限制单流仍可复现，关闭自动切换并固定 A 路后不再复现。","links":[4],"tags":["1107C","Pilot","ASIC","天线"],"score":6,"refs":[{"file":"demo_rf.h","start":7,"end":9},{"file":"demo_rf.h","start":12,"end":12},{"file":"demo_rf.c","start":3,"end":10}]},{"name":"收发与回归验证","text":"验证单天线场景的扫描、关联、收发和吞吐。修复后在测试环境恢复双天线配置及自动切换，专项回归通过后撤销规避并复测。","links":[7],"tags":["1107C","Pilot","ASIC","天线"],"score":6,"refs":[{"file":"demo_rf.c","start":8,"end":13}]},{"name":"扫描通道约束","text":"为降低功耗，扫描时只用一路 RF，SCAN_RF_NUM 为 1。扫描使用单路，板级仍装两根天线。","links":[2,3],"tags":["1107C","Pilot","ASIC","天线"],"score":6,"refs":[{"file":"demo_rf.h","start":5,"end":5},{"file":"demo_rf.c","start":13,"end":13}]}];
+const measured=[{"tags":[],"rows":[["天线默认配置",14],["单天线软件规避",14],["1108 FPGA 天线验证",14],["1107C MPW FPGA 天线验证",14],["切换异常定位",6],["收发与回归验证",6],["扫描通道约束",6]]},{"tags":["1107C"],"rows":[["天线默认配置",14],["单天线软件规避",14],["1107C MPW FPGA 天线验证",14],["切换异常定位",6],["收发与回归验证",6],["扫描通道约束",6]]},{"tags":["1107C","Pilot"],"rows":[["天线默认配置",14],["单天线软件规避",14],["切换异常定位",6],["收发与回归验证",6],["扫描通道约束",6]]},{"tags":["1107C","Pilot","ASIC"],"rows":[["天线默认配置",14],["单天线软件规避",14],["切换异常定位",6],["收发与回归验证",6],["扫描通道约束",6]]}];
+const clips=[["1108fpga配置约束","§2.1–2.2","1108 · FPGA","RF 通道与天线配置","收发天线配置为 4 根。","RF_NUM 为 4，双频并发时从路 SLAVE_RF_NUM 为 2。基带按四路处理，MODEM_ANT_NUM 为 4。"],["1107c mpw fpga配置约束","§3.1–3.2","1107C · MPW · FPGA","验证平台资源限制","收发天线配置为 1 根。","验证平台只接入一路射频。RF_NUM、MODEM_ANT_NUM 和 DESC_ANT_NUM 均为 1，空间流能力限制为单流。"],["1107c pilot asic 配置约束","§2.1–2.2","1107C · Pilot · ASIC","射频资源与默认配置","收发天线配置为 2 根。","参考板装有 A、B 两根天线，默认允许自动切换。RF_NUM 为 2，SLAVE_RF_NUM 为 1，ANT_NUM、MODEM_ANT_NUM 和 DESC_ANT_NUM 均为 2。NSS_NUM 支持双流。"],["1107c pilot asic 配置约束","§2.3","1107C · Pilot · ASIC","扫描功耗约束","扫描时只用一路射频。","为降低扫描功耗，SCAN_RF_NUM 配置为 1。该约束仅在扫描时生效。"],["1107c关键问题定位-芯片天线切换功能bug导致软件规避","§1–2","1107C · Pilot · ASIC","故障现象与定位过程","仅限单流，故障仍可复现。","受影响版本在天线切换后偶发收包中断，重新初始化后恢复。仅限制空间流数仍会复现。关闭自动切换并固定 A 路后，复测未再出现中断。"],["1107c关键问题定位-芯片天线切换功能bug导致软件规避","§3","1107C · Pilot · ASIC","受影响版本的临时规避","收发天线配置为 1 根。","仅对复现切换故障的版本关闭自动切换，收发固定在 A 路。NSS_NUM 限为单流，MODEM_ANT_NUM 和 DESC_ANT_NUM 均从 2 调为 1。"],["1107c关键问题定位-芯片天线切换功能bug导致软件规避","§4","1107C · Pilot · ASIC","修改范围与保留项","保留原有射频资源和板级天线配置。","RF_NUM 和 ANT_NUM 均保留 2，SLAVE_RF_NUM 保留 1。扫描已使用单路，SCAN_RF_NUM 仍为 1。"],["1107c关键问题定位-芯片天线切换功能bug导致软件规避","§5","1107C · Pilot · ASIC","回归验证与撤销条件","复测扫描、关联、收发和吞吐。","修复版本在测试环境恢复双天线配置及自动切换。通过切换专项回归后，撤销临时规避并复测。"]];
 
 const $=q=>document.querySelector(q),W='#f6f4ef',B='#b0d5ff',I='#87afd4',T='#91dfc7',Y='#efc18a',R='#ff9481',V='#d3c7f0',D='#b9bfc5',M='#8a9098',L='#424649',N='#17191c',paper='#101113';
 const esc=x=>String(x).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;')
@@ -210,7 +228,8 @@ function quoteAt(i,x,y,c=Y,size=29){
  return mono(x,y,ids[i],23,M,'start')+left(x+60,y,clips[i][4],size,c,560)
 }
 function pipeline(k){
- let a=hd(['三份配置约束，一份问题定位记录','只给正文算向量，会漏掉什么？','批量切片，增量写入索引'][k],['四份模拟资料 · 六处摘录','只嵌入单句的示例','向量 RAG'][k]);
+ if(k===1)return embedPaper();if(k===2)return matchPaper();if(k===3)return wrongScope();
+ let a=hd('四份文件里的六段天线配置说明','模拟原文');
  if(k===0){
  a+=left(100,262,'文件',24,D)+left(649,262,'章节与用途',24,D)+left(1067,262,'切出的正文',24,Y);
  for(let i=0;i<6;i++){
@@ -223,90 +242,147 @@ function pipeline(k){
  a+=fx(left(647,y+10,sect,23,M,530)+left(802,y+10,shortSec[i],28,W,530)+arrow(975,y,1025,M,1.7),delay,'soft')+at(1066,y+10,enter(quoteAt(i,0,0,Y,26),-145,0,delay+.15));
  }
  return a}
- if(k===1){
- a+=left(102,265,'正文片段',25,D)+label(775,265,'向量化',D,25)+label(1281,265,'索引条目',D,25);
- for(let i=0;i<6;i++){
- let y=332+i*87,c=i===1||i===5?Y:D,id=[1,3,5,2,4,3][i],d=.072*i;
- a+=at(102,y+10,enter(quoteAt(i,0,0,c,28),930,0,d));
- a+=fx(arrow(528,y,621,M,2)+vec(775,y,id,c,1.15)+route(`M925 ${y}H1110`,c,d+.5,2)+rect(1131,y-33,299,66,5,dimCol(c,6),dimCol(c,32),1.3)+mono(1171,y+9,ids[i],24,c)+vec(1312,y,id,c,.88),d+.24,'soft')
- }
- a+=fx(line('M1443 419h21v348h-21',Y,2.6)+point(1464,419,5,Y)+point(1464,767,5,Y),.71);
- return a
- }
- let q='';
-for(let i=0;i<5;i++){
-let y=320+i*97;
-q+=fx(at(151,y,arr(4,j=>rect(j*13,j*5-29,49,59,4,'#191b1e',i===4?Y:D,1.6))+icon('doc',64,15,.58,i===4?Y:D)),i*.09);
-q+=draw(`M272 ${y+12}H417`,M,.15+i*.09,1.5)+fx(vec(558,y+13,i+16,i===4?Y:D,1.1),i*.1+.26)+route(`M703 ${y+12}H917`,i===4?Y:D,i*.16,1);
+
 }
-a+=q+fx(arr(18,j=>arr(25,i=>rect(936+i*20,298+j*25,14,18,2,j>14?Y:B,'none',0,`opacity="${.26+((i*29+j*7)%43)/65}"`))),.25,'soft')
-a+=label(220,814,'批量切片',W,28)+label(558,814,'并行向量化',W,28)+label(1185,814,'增量写入',Y,28)
-return a;
-}
-
-
-function similarity(k){
- let a=hd(['语义接近，能选对这块板吗？','同样是 1 根，为什么要这么配？','选对了 MPW，三个「一」怎么区分？'][k],['向量空间示意','摘录 02 与 06','1107C  /  MPW  /  ASIC'][k]);
- if(!k){
- let xx=811,yy=511,r=rnd(27);
-a+=left(94,425,'1107C',52,W,610)+left(94,492,'天线数量？',40,W,600)+fx(vec(205,606,130,B,1.24),.18)+route('M348 604Q420 604 518 543T807 511',B,0,2)
-let cloud=arr(126,i=>{let f=r()*Math.PI*2,rho=160+r()*159;return cir(Math.cos(f)*rho*1.04,Math.sin(f)*rho*.82,2+r()*4,M,'none',0,`opacity="${.25+r()*.56}"`)})
-a+=at(xx,yy,cloud+arr(3,i=>ring(0,0,139+i*65,'#696866',1,'stroke-dasharray="3 9" opacity=".59"'))+dim(cir(0,0,139,B),.065)+cir(0,0,9,B)+ring(0,0,16,B,1.6));
-
- let pts=[[-23,-86],[112,-48],[89,58],[4,111],[-76,31]];
- const edges=['01','03','02 · 06','04','05'];
- pts.forEach(([x,y],i)=>{
- let ax=x+xx,ay=y+yy,c=i===2?Y:D;
- a+=fx(line(`M${xx} ${yy}L${ax} ${ay}`,c,2.1)+point(ax,ay,7,c)+(i===2?ring(ax,ay,15,Y,2):''),.16+i*.09,'soft')
- let to=300+i*114,d=link(ax+10,ay,1119,to-8);
- a+=route(d,c,.43+i*.1,2,1.9)+fx(mono(1154,to,edges[i],25,c,'start')+left(1298,to,['收发 4 根','收发 2 根','收发 1 根','扫描 1 路','限单流仍复现'][i],31,i===2?Y:W,600),.32+.1*i)
- })
- return a+fx(label(807,810,'按语义找近邻',B,26)+label(1307,812,'相同正文，向量重合',Y,23),.51)
- }
- if(k===1){
- a+=fx(label(800,318,'“'+clips[1][4]+'”',Y,55)+vec(800,400,3,Y,1.1));
- for(const [j,idx] of [1,5].entries()){
- let x=j?1140:460,c=j?T:V,p=`M800 447C800 503 ${x} 452 ${x} 530`;
- let [name,sec,scope]=clips[idx];
- a+=fx(route(p,c,.26+j*.15,1,2.7)+label(x,575,ids[idx]+'    '+scope,c,31)+label(x,656,j?'切换后收包中断 · 临时固定 A':'单路验证 · 平台仅有一路 RF',W,32)+(j?label(x,730,name.split('-')[0]+'-',D,25)+label(x,766,name.split('-')[1]+'  '+sec,D,25):label(x,745,name+'  '+sec,D,25)),.24+j*.32,'soft')
- }
- return a
- }
-
- const rows=[
- ['04','扫描用一路','SCAN_RF_NUM','扫描省电','业务收发仍可切换',B],
- ['05','仅限单流','NSS_NUM','定位试验','切换后仍会中断',R],
- ['06','收发用一根','固定 A 路','临时规避','复测未再中断',T]
- ];
- a+=left(103,282,'相关片段',25,D)+left(553,282,'对应配置',25,D)+left(956,282,'用途',25,D)+left(1190,282,'对收发的影响',25,D);
- rows.forEach(([n,l,m,p,q,c],i)=>{
- const y=373+i*145;
- const field=i<2?mono(552,y+10,m,32,c,'start',610):left(552,y+10,m,33,c,600);
- a+=line('M98 '+(y-58)+'H1499',L,1.5)+fx(mono(107,y+9,n,24,M,'start')+left(175,y+10,l,35,W,610)+arrow(436,y,506,M)+field,.14*i,'soft')+fx(left(955,y+9,p,30,D,550)+left(1188,y+9,q,31,c,610),.35+.16*i);
+const questionText='1107C 芯片有几根天线？临时只用一根，要改哪些项？';
+const sampleVec=[[3,1],[3,2],[1,1],[1,3],[0,1],[3,2]], qVec=[4,3];
+const cosine=(a,b)=>a.reduce((s,v,i)=>s+v*b[i],0)/Math.hypot(...a)/Math.hypot(...b);
+const scores=sampleVec.map((v,i)=>[i,cosine(qVec,v)]).sort((a,b)=>b[1]-a[1]);
+const sourceItem=(n,content)=>g(content,'data-source="'+n+'" role="button" aria-label="查看摘录 '+two(n+1)+'"');
+const kbItem=(n,content)=>g(content,'data-kb="'+n+'" role="button" aria-label="查看'+esc(rankedCards[n].name)+'"');
+const codeItem=(k,s)=>g(s,'data-code="'+k+'" role="button" aria-label="查看示例源码"');
+const strVec=v=>'['+v.join(', ')+']';
+function embedPaper(){
+ let a=hd('建库时，把原文片段转成向量存入数据库','二维向量示意');
+ a+=left(97,281,'原文片段',27,D)+label(779,281,'同一个嵌入模型',B,27)+left(1138,281,'原文 ID',26,D)+left(1295,281,'向量值',26,T);
+ a+=line('M96 300H527M1109 300H1500',L,1.5);
+ let model=core(779,478,65,B,'compile')+mono(779,615,'v = E(x)',40,B,'middle',610)+label(779,671,'x 是原文片段',D,25);
+ a+=fx(model,.1);
+ sampleVec.forEach((v,i)=>{
+  const y=352+i*77,c=i===1||i===5?Y:W,t=i*.105;
+  a+=fx(sourceItem(i,quoteAt(i,99,y+10,c,28)),t,'soft');
+  a+=route(link(544,y,707,478+(i-2.5)*8),i===1||i===5?Y:M,t+.15,2,1.9);
+  a+=route(link(851,478+(i-2.5)*8,1103,y),i===1||i===5?Y:T,t+.45,2,1.95);
+  a+=fx(mono(1176,y+10,ids[i],27,c)+mono(1350,y+10,strVec(v),34,c,'middle',610),.45+t,'soft');
  });
- return a+fx(line('M96 736H1500',L,1.5)+left(105,797,'平台筛对了，还得看每个“一”在数什么。',31,Y,590),.94)
+ return a+fx(line('M1439 429h25v308h-25',Y,2.5)+left(100,808,'02 和 06 的正文相同，向量也相同',27,Y,580),1.08,'soft')
 }
+function matchPaper(){
+ let a=hd('提问时，用同一个模型找相近的原文','二维向量示意');
+ a+=fx(left(98,273,questionText,38,W,600),0);
+ a+=fx(line('M99 314H1500',L,1.4)+left(100,387,'问题向量',27,D)+mono(102,469,'q = E(问题)',35,B,'start',590)+mono(99,555,'[4, 3]',53,B,'start',600),.18);
+ a+=fx(core(600,499,62,T,'search')+label(600,386,'向量库',T,28)+mono(600,622,'cos(q, v)',32,T,'middle',550),.33);
+ a+=runArrow(355,498,503,B,.24)+left(868,386,'返回的原文片段',26,D)+txt(1500,386,'相似度',26,D,'end');
+ scores.slice(0,4).forEach(([i,s],j)=>{
+  const y=448+j*87,t=.42+j*.11,c=j<2?Y:W;
+  a+=route(link(676,488+j*8,835,y),c,t,2,2.4)+fx(sourceItem(i,rect(850,y-37,648,76,0,'transparent')+quoteAt(i,864,y+11,c,29)+mono(1497,y+11,s.toFixed(3),30,c,'end',600)),t+.12,'soft');
+ });
+ return a+fx(left(98,797,'返回前四段，排在首位的两句完全相同。',29,Y,550),1.1,'soft')
+}
+function wrongScope(){
+ let a=hd('两份资料都写一根，答案就一定对吗？','模拟错答');
+ a+=fx(icon('ask',130,296,.83,R)+left(195,311,'“1107C 默认就是一根，不用改。”',44,R,610),.08);
+ a+=line('M99 380H1500',L,1.4);
+ [[1,'MPW FPGA','验证平台只有一路射频',V],[5,'Pilot ASIC','故障版本临时固定 A 路',T],[2,'Pilot ASIC','参考板的默认配置',B]].forEach(([i,platform,why,c],j)=>{
+ const y=459+j*112;
+ a+=fx(sourceItem(i,quoteAt(i,107,y+12,j<2?Y:W,32)+arrow(581,y,667,M,1.9)+left(709,y+10,platform,30,c,600)+left(1005,y+10,why,31,W,550)),.32*j+.37,'soft')
+ });
+ return a+fx(left(102,801,'错在把验证条件和临时规避当成了默认规格。',30,Y,580),1.38)
+}
+function ambiguity(k){
+ if(k)return hypothesis();
+ let a=hd('已经选对 Pilot ASIC，哪个宏管天线？','1107C');
+ const cols=[
+  [105,'射频通道',['RF_NUM','SLAVE_RF_NUM','SCAN_RF_NUM'],['2','1','1'],B],
+  [647,'天线数量',['ANT_NUM','MODEM_ANT_NUM','DESC_ANT_NUM'],['2','2','2'],T],
+  [1150,'空间流与编码',['NSS_NUM','WLAN_SINGLE_NSS','WLAN_DOUBLE_NSS'],['双流','0','1'],V]
+ ];
+ a+=codeItem('header',icon('code',119,277,.66,T)+mono(168,288,'demo_rf.h',30,T,'start',620))+left(392,287,'当前工程的配置',27,D);
+ cols.forEach(([x,topic,keys,nums,c],j)=>{
+ let width=j<2?408:349;
+ a+=fx(left(x,402,topic,32,c,590)+line('M'+x+' 429h'+width,L,1.6),j*.12);
+ keys.forEach((s,i)=>{const y=501+i*81;
+ a+=fx(codeItem(s,mono(x,y,s,j===2?30:32,W,'start',580)+txt(x+width,y,nums[i],31,c,'end',640)),.23+i*.12+j*.15,'soft')});
+ });
+ return a+fx(left(104,787,'能读到默认值，哪几项要一起改？',34,Y,580),.8)
+}
+function hypothesis(){
+ let a=hd('只把双流改为单流，能固定天线吗？','一次可能的误判');
+ a+=fx(mono(103,301,'NSS_NUM',36,V,'start',620)+label(550,301,'双流',D,36)+runArrow(645,291,851,V,.18)+label(975,302,'单流',V,38));
+ a+=line('M96 364H1500',L,1.6);
+ a+=fx(left(105,456,'收发仍可切换',36,Y,610)+left(105,533,'A、B 两路仍然可选',29,D),.43);
+ a+=fx(aerial(759,482,true,Y,.74)+aerial(1170,482,true,Y,.74)+label(759,628,'A',Y,33)+label(1170,628,'B',Y,33)+runArrow(835,490,1092,Y,.6)+line('M1090 543H836l14 -10m-14 10l14 10',Y,2.4)+dotFlow('M1090 543H836',Y,.9,1.6,5,true),.52);
+ return a+fx(line('M96 686H1500',L,1.6)+left(105,778,'代码能解释开关的作用。哪种改法验证过？',34,W,610),1.04)
+}
+
 
 function distil(k){
- if(k)return experiment();
- let a=hd('HiMate 把适用条件和结论写进知识卡','模型蒸馏与独立复核');
- a+=left(101,259,'四份研发资料',25,D)+left(964,259,'七张知识卡',25,D)+left(1290,259,'关键结论',25,D);
- const files=[['1108 FPGA 配置约束',322,0,0],['1107C Pilot FPGA 配置约束',399,1,1],['1107C MPW ASIC 配置约束',515,2,3],['1107C 关键问题定位',707,4,6]];
- const items=[['1108 FPGA 天线验证','四路验证'],['1107C Pilot FPGA 天线验证','单路验证'],['天线默认配置','两根可切换'],['扫描通道约束','扫描用一路'],['单天线软件规避','复现后固定 A'],['切换异常定位','单流仍复现'],['收发与回归验证','修复后再切换']];
- files.forEach(([name,y,first,last],i)=>{
- const col=[D,V,Y,T][i],dx=.12*i;
- a+=fx(icon('doc',126,y,.61,col)+left(173,y+10,name,28,W,550),dx,'soft');
- for(let j=first;j<=last;j++){
- const y2=322+j*77,delay=dx+.13*(j-first);
- a+=route(link(571,y,893,y2,.61),col,delay,2,2.3)+fx(icon('card',920,y2,.54,col)+left(962,y2+10,items[j][0],j===1?24:27,W,590)+left(1290,y2+10,items[j][1],26,col,570),.25+delay,'soft')
- }
+ if(k)return factGraph();
+ let a=hd('入库时，Agent 通读文档再写知识卡','HiMate  /  LLM Wiki');
+ a+=left(99,263,'原始资料',26,D)+label(779,263,'按适用条件拆分',B,26)+left(1087,263,'复核后的知识卡',26,D);
+ const files=[['1108 FPGA 配置约束',332,0],['1107C MPW FPGA 配置约束',408,1],['1107C Pilot ASIC 配置约束',524,2],['1107C 关键问题定位',711,5]];
+ const picks=[5,6,0,4,1,2,3];
+ files.forEach(([name,y,n],i)=>{
+ const col=[D,V,Y,T][i],d=.10*i;
+ a+=fx(sourceItem(n,icon('doc',122,y,.59,col)+left(166,y+10,name,28,W,560)),d,'soft')+route(link(558,y,701,512+(i-1.5)*20),col,d+.1,2)
  });
- a+=fx(route(link(571,515,893,623,.55),Y,.86,2,2.3)+label(655,631,'核对默认值',Y,23),.67);
+ a+=fx(core(778,512,62,B,'star')+label(778,391,'Agent',B,31)+label(778,638,'保留章节和条件',D,25)+label(778,682,'对照代码与旧卡',D,25),.2);
+ picks.forEach((n,j)=>{
+ const y=331+76*j,c=j<2?D:j<4?Y:T;
+ const content=icon('card',1049,y,.56,c)+left(1090,y+10,network.nodes[n][1],29,c,600);
+ a+=route(link(850,512+(j-3)*10,1010,y),c,.35+j*.08,2)+fx(j<2?sourceItem(j,content):kbItem(n,content),.52+j*.085,'soft');
+ });
+ return a
+}
+function factGraph(){
+ let a=hd('一张规避卡，连回原文和代码','单天线软件规避');
+ a+=left(98,266,'文档段落',26,Y)+label(800,266,'知识卡',B,26)+left(1155,266,'代码位置',26,T);
+ const srcs=[['03','Pilot 规格','默认两根'],['04','扫描约束','扫描只用一路'],['05','定位试验','仅限单流仍复现'],['06','临时规避','固定 A 路'],['07','修改范围','保留硬件规格']];
+ const refs=rankedCards[1].links;
+ refs.forEach((n,j)=>{
+ const y=350+j*99,[id,topic,desc]=srcs[j];
+ const s=mono(101,y+10,id,24,Y,'start')+left(170,y+10,topic,28,W,600)+left(330,y+10,desc,26,D,500);
+ const c=j===2?R:Y;
+ a+=fx(sourceItem(n,s),.1*j)+route(link(539,y,699,496+j*13),c,.1*j+.17,2,2.5);
+ });
+ a+=fx(kbItem(1,core(799,522,87,B,'card')+label(799,376,'1107C Pilot ASIC',B,30)+label(799,662,'单天线软件规避',W,33)+label(799,720,'复现切换故障时适用',B,26)),.34);
+ [['demo_rf.h','第 3 至 12 行','NSS_NUM','MODEM_ANT_NUM','DESC_ANT_NUM'],['demo_rf.c','第 3 至 12 行','select_ant()','AUTO_SWITCH']].forEach(([file,range,...names],i)=>{
+ let y=340+i*280;
+ const z=icon('code',1112,y,.62,T)+mono(1150,y+10,file,33,T,'start',610)+left(1151,y+57,range,23,D)+names.map((key,j)=>mono(1150,y+111+40*j,key,28,W,'start',580)).join('');
+ a+=route(link(899,513+i*18,1060,y+18),T,.52+i*.2,2,2.7)+fx(codeItem(i?'select_ant':'header',z),.66+i*.2)
+ });
  return a
 }
 
+function lookup(k){
+ if(k===1)return selectCards();
+ if(k===2)return experiment();
+ let a=hd('再问一次，先用工作区信息限定范围','HiMate 检索');
+ a+=fx(left(97,278,questionText,38,W,610));
+ a+=line('M98 321H1500',L,1.5);
+ const xs=[225,608,988,1370],head=['天线','1107C','Pilot','ASIC'],sub=['关键词','芯片','版本','平台'];
+ measured.forEach((o,j)=>{
+ const x=xs[j],c=j===0?W:j===3?T:B;
+ a+=fx(label(x,393,sub[j],D,25)+label(x,457,head[j],c,39)+mono(x,558,o.rows.length,66,c,'middle',580),j*.18);
+ a+=fx(arr(measured[0].rows.length,i=>rect(x-95,590+i*24,190,17,3,i<o.rows.length?dimCol(c,79):'#2a2d31')),j*.18,'soft');
+ if(j<3)a+=runArrow(x+114,498,xs[j+1]-119,M,.1+.18*j);
+ });
+ return a+fx(label(800,807,'两张 FPGA 验证卡已排除，剩下五张都适用于这个平台。',D,26),.87)
+}
+function selectCards(){
+ let a=hd('两张卡同分，Agent 怎么选？','点卡名查看依据　C');
+ a+=left(98,270,'候选卡',25,D)+left(516,270,'匹配分',25,D)+left(906,270,'这张卡能回答什么？',25,D)+left(1337,270,'本次用途',25,D);
+ const details=[['参考板装了几根？','确认默认值'],['哪种故障才固定 A 路？','找临时改法'],['只限单流试过吗？','核实触发条件'],['修复后怎么测？','验证与撤销'],['扫描是否也要改？','排除误改']];
+ rankedCards.forEach(({name,score},j)=>{
+ let y=346+j*101,c=j===0?B:j===1?T:j===2?Y:D;
+ a+=line('M97 '+(y-47)+'H1504',L,1.35)+kbItem(j,rect(95,y-42,377,90,0,'transparent')+left(105,y+11,name,31,W,610)+icon('book',418,y,.46,B));
+ a+=fx(rect(516,y-13,score*16,26,3,dimCol(c,84)),'0','bar')+mono(825,y+12,score,34,c,'end',640);
+ a+=fx(left(908,y+10,details[j][0],28,W,530)+left(1334,y+10,details[j][1],27,c,620),j*.14+.26,'soft')
+ });
+ return a
+}
 function experiment(){
- let a=hd('为什么只限制空间流，故障还在？','关键问题定位  §1–3');
+ let a=hd('回看定位试验，单流仍会中断','摘录 05  /  定位记录');
  const cols=[['默认配置','双流','自动切换','偶发收包中断',Y],['试验一','单流','自动切换','仍能复现',R],['试验二','单流','固定 A 路','复测未再中断',T]];
  a+=left(96,440,'空间流',27,D,560)+left(96,580,'天线',27,D,560)+left(96,740,'收包',27,D,560);
  cols.forEach(([n,s,op,res,c],j)=>{
@@ -320,75 +396,89 @@ function experiment(){
  });
  return a
 }
-function filtering(k){
-let a=hd(k===2?'两张卡并列第一，该用哪一张？':'先搜「天线」，再限定适用范围', k===2?'打开知识卡　C':'关键词与标签');
-if(k===2){
-const result=measured.at(-1).rows;let x=511;
-a+=left(107,300,'候选知识卡',24,D)+left(1266,300,'匹配分',24,D);
-let fields=[['标题',8,B],['标签',5,Y],['正文',1,T]];
-result.forEach(([title,score],j)=>{
-let y=350+j*83;
-a+=line(`M104 ${y-38}H1496`,L,1.2)+g(rect(105,y-36,365,75,0,'transparent')+left(108,y+15,title,32,W,600)+icon('book',413,y+2,.45,B),'data-kb="'+j+'" role="button" aria-label="打开'+title+'"');
-let dx=0;fields.forEach(([nm,val,col],i)=>{
-if(score===6&&i===0)return;
-let wid=val*48;a+=fx(rect(x+dx,y-20,wid-4,40,3,col),.08*(i+j),'bar');dx+=wid
-})
-a+=fx(mono(1331,y+20,score,49,W,'end',600),.37+j*.1)
-});
-a+=line('M104 728H1496',L,1.2)+fields.map(([nm,val,col],i)=>{let x=510+i*239;return rect(x,774,19,19,3,col)+left(x+37,792,nm+'  +'+val,25,D)}).join('')
-return a}
 
-const xs=[237,611,985,1359];
-const heads=['关键词','1107C','MPW','ASIC'];
-const remarks=['七张模拟卡','排除 1108 FPGA','排除 Pilot FPGA','五张均符合'];
-const times=k?[0,0,.18,.53]:[0,.29,.52,.75];
-for(let j=0;j<4;j++){
- const x=xs[j],on=k||j<2,c=j===0?W:j===3?T:B;
- if(j<3)a+=arrow(x+117,304,xs[j+1]-118,L,2);
- a+=fx(label(x,316,heads[j],on?c:M,34)+mono(x,410,on?measured[j].rows.length:'·',63,on?W:M,'middle',540),times[j]);
- a+=fx(arr(measured[0].rows.length,i=>rect(x-96,451+i*37,192,30,4,on&&i<measured[j].rows.length?dimCol(c,80):'#292a2b')),times[j],'soft');
- if(on)a+=fx(label(x,762,remarks[j],j===3?T:D,27),times[j]+.1,'soft')
+
+function inspectCode(){
+ let a=hd('同样输入 B，收发最终走哪一路？','查看源码　K');
+ a+=codeItem('select_ant',fx(icon('code',125,268,.61,T)+mono(169,280,'demo_rf.c',31,T,'start',600)+left(374,278,'第 6 行',25,D)));
+ a+=fx(codeItem('select_ant',mono(103,363,sourceFiles['demo_rf.c'][5].trim(),45,W,'start',600)),.06);
+ const x=[106,560,856,1172,1390];
+ ['编译配置','空间流','自动切换','发送','接收'].forEach((t,i)=>a+=txt(x[i],464,t,26,D,i?'middle':'start',550));
+ runs.forEach(({streams,AUTO_SWITCH,tx,rx},j)=>{
+ const y=535+j*88,c=j===2?T:j===1?Y:W;
+ a+=line('M99 '+(y-46)+'H1497',L,1.45);
+ let s=left(104,y+11,['默认','只限制空间流','完整规避配置'][j],31,c,600);
+ s+=codeItem('NSS_NUM',label(560,y+11,streams+' 条',c,31))+codeItem('AUTO_SWITCH',label(856,y+11,AUTO_SWITCH==='1'?'开':'关',c,31));
+ s+=label(1172,y+11,tx,c,33)+label(1390,y+11,rx,c,33);
+ a+=fx(s,.32+j*.26,'soft')
+ });
+ return a+fx(left(105,803,'示例程序只验证收发选路，收包故障见定位记录。',26,D,500),1)
 }
-return a
-
+function decision(k){
+ if(!k)return inspectCode();
+ if(k===1)return changes();
+ let a=hd('1107C Pilot ASIC 装两根，故障时临时用一根','示例答复');
+ [[396,'正常版本','允许 A、B 切换',Y],[1204,'复现切换中断的版本','收发固定 A 路',T]].forEach(([x,n,action,c],i)=>{
+ let z=label(x,302,n,c,31)+aerial(x-99,408,true,c,.72)+aerial(x+99,408,!i,c,.72)+label(x-99,540,'A',c,26)+label(x+99,540,'B',i?M:c,26)+label(x,617,action,W,38);
+ z+=i?label(x,677,'改三个宏，关闭自动切换',T,27):label(x,677,'保留两路射频和板级配置',Y,27);
+ a+=fx(kbItem(i,z),.22*i)
+ });
+ a+=line('M800 259V695',L,1.5);
+ return a+fx(sourceItem(7,icon('check',135,774,.62,B,4)+left(181,786,'复测扫描、关联、收发与吞吐。修复后通过双路切换回归，再撤销规避。',30,B,540)),.72)
 }
 
 
-const scopeChanges=[["RF_NUM","射频通道数","2","2","保留硬件规格",7],["SLAVE_RF_NUM","从路射频数","1","1","保留从路资源",7],["SCAN_RF_NUM","扫描射频数","1","1","扫描已用单路",4],["ANT_NUM","板级天线数","2","2","实板仍装两根",7],["NSS_NUM","空间流数","双流","单流","限制空间流",6],["MODEM_ANT_NUM","基带处理路数","2","1","基带按单路处理",6],["DESC_ANT_NUM","描述符天线数","2","1","按单路填写",6],["自动切换","天线选择","开启","关闭","收发固定 A 路",6]];
-function answer(k){
- if(k===2)return compare();
- let a=hd(k?'复现故障后，调三个宏并关闭自动切换':'临时只用一根，哪四项保持原值？','1107C  /  MPW  /  ASIC');
+const scopeChanges=[["RF_NUM","射频通道数","2","2","保留硬件规格",7],["SLAVE_RF_NUM","从路射频数","1","1","保留从路资源",7],["SCAN_RF_NUM","扫描射频数","1","1","扫描已用单路",4],["ANT_NUM","板级天线数","2","2","实板仍装两根",7],["NSS_NUM","空间流数","双流","单流","限制空间流",6],["MODEM_ANT_NUM","基带处理路数","2","1","基带按单路处理",6],["DESC_ANT_NUM","描述符天线数","2","1","按单路填写",6],["AUTO_SWITCH","自动切换","开启","关闭","收发固定 A 路",6]];
+function changes(){
+ let a=hd('复现切换故障后，四项保留、四项调整','点宏名看代码　K');
  const cols=[103,455,797,1040,1179,1457];
  ['配置项','含义','默认','规避时','原因','原文'].forEach((t,i)=>a+=txt(cols[i],255,t,24,D,i===2||i===3||i===5?'middle':'start',530));
  scopeChanges.forEach(([key,meaning,before,after,reason,ref],i)=>{
- const y=308+62*i+(i>3?14:0),change=i>3,active=!change||k,c=change?T:B;
- const f=change&&!k?M:W;
+ const y=308+62*i+(i>3?14:0),change=i>3,active=true,c=change?T:B;
+ const f=W;
  const row=line('M98 '+(y-33)+'H1499',i===4?M:L,i===4?1.9:1.05)+
- (i===7?left(103,y+10,key,29,f,560):mono(103,y+10,key,30,f,'start',580))+
+ codeItem(key,mono(103,y+10,key,30,f,'start',580))+
  left(455,y+10,meaning,27,active?D:M,530)+label(797,y+10,before,active?D:M,29);
  a+=row;
- if(!active){a+=label(1040,y+11,'？',M,27);return}
+
  const cue=change?arrow(892,y,946,T,2.3):label(920,y+10,'=',B,27);
- const focus=change&&k?rect(973,y-27,132,51,4,dimCol(T,9)):'';
+ const focus=change?rect(973,y-27,132,51,4,dimCol(T,9)):'';
  const stem=focus+cue+label(1040,y+10,after,c,30)+left(1179,y+10,reason,26,c,580);
  const btn=g(rect(1417,y-30,81,59,0,'transparent')+mono(1457,y+9,'0'+ref,25,Y)+line('M1437 '+(y+16)+'h40',dimCol(Y,70),1.35),'data-source="'+(ref-1)+'" role="button" aria-label="查看'+key+'的原文"');
- a+=k&&!change?stem+btn:fx(stem+btn,.13*(i%4),'soft');
+ a+=fx(stem+btn,.11*i,'soft');
  });
  return a
 }
-function compare(){
- let a=hd('仅凭语义相似度，无法判断哪种改法有效','1107C  /  MPW ASIC');
- a+=line('M97 518H1500',L,1.35);
- const examples=[
- [Y,'单句向量 RAG','正文相似度','配置为 1 根','扫描只用一路','适用范围待查','逐段回读原文'],
- [T,'HiMate','LLM Wiki','单流仍会复现','固定 A 后未复现','复现后才规避','4 项保留，4 项调整']];
- examples.forEach(([c,t,sub,q1,q2,concl,more],j)=>{
- const y=385+j*275,delay=.32*j;
- a+=fx(left(96,y-5,t,38,c,650)+left(98,y+53,sub,26,D)+core(526,y,47,c,j?'card':'search'),delay);
- [q1,q2].forEach((q,i)=>{
- const yy=y+64*(i*2-1);a+=fx(route(link(580,y,700,yy),c,delay+.2,2,2.45)+left(723,yy+10,q,30,j?(i?T:R):W,580)+route(link(1026,yy,1161,y),c,delay+.32,2,2.45),delay+.1*i,'soft')
+
+function reverseGraph(){
+ let a=hd('收发代码变了，哪些卡要复核？','HiMate 的项目图谱');
+ const group=['document','card','code'],pos=[],on=new Set(),hot=network.nodes.findIndex(n=>n[1]==='demo_rf.c');
+ network.edges.forEach(([x,y])=>{if(y===hot){on.add(x);on.add(y)}});
+ const order=[['1108fpga配置约束.md','1107c mpw fpga配置约束.md','1107c pilot asic 配置约束.md',clips[5][0]+'.md'],[5,6,0,4,1,2,3].map(i=>network.nodes[i][1]),['demo_rf.h','demo_rf.c']];
+ a+=left(94,265,'4 份文档',26,Y)+left(663,265,'7 张知识卡',26,B)+left(1268,265,'2 份源码',26,T);
+ network.nodes.forEach(([kind,title],i)=>{
+ const k=group.indexOf(kind),j=order[k].indexOf(title);
+ const x=[415,791,1247][k],y=[333+j*138,326+j*76,422+j*249][k];
+ pos[i]={x,y,k,j,title};
  });
- a+=fx(label(1338,y-7,concl,W,32)+label(1338,y+50,more,c,26),delay+.42,'soft')
+ network.edges.forEach(([u,v],i)=>{
+ const b=pos[u],d=pos[v],c=v===hot?T:d.k===2?B:Y;
+ let path=d.k===0?link(d.x,d.y,590,b.y,.5):link(d.x,d.y,1000,b.y,.56);
+ a+=fx(line(path,c,v===hot?3.15:1.8,'opacity="'+(v===hot?.94:.34)+'"')+(v===hot?dotFlow(path,c,.33+.11*i,2.2,5,true):''),.05+.022*i,'soft')
+ });
+ pos.forEach(({x,y,k,j,title},i)=>{
+ const hi=on.has(i),c=k===0?Y:k===1?(hi?B:M):hi?T:D;
+ let s='';
+ if(k===0){
+ const t=['1108 FPGA 约束','MPW FPGA 约束','Pilot ASIC 约束','关键问题定位'][j];
+ s=sourceItem([0,1,2,4][j],icon('doc',119,y,.52,c)+left(151,y+10,t,27,D,570)+point(x,y,5,c));
+ }else if(k===1){
+ let e=point(590,y,5,c)+label(x,y+10,title,c,j<2?25:29)+point(1000,y,5,c);
+ s=j<2?sourceItem(j,e):kbItem(i,e)
+ }else{
+ s=codeItem(j?'select_ant':'header',point(x,y,6,c)+mono(1272,y+10,title,32,c,'start',600)+(j?left(1271,y+65,'文件已变更',25,T,580):''));
+ }
+ a+=fx(s,.04*i,'soft')
  });
  return a
 }
@@ -407,7 +497,7 @@ function smallWeb(x,y,c){
 }
 function rivals(k){
  if(k===3)return embeddedFocus();
- let a=hd(['从文档找原文，从代码读架构','资料越积越多，Wiki 怎么维护？','工程知识怎样参与设计决策？'][k],['知识来源','文档型 Wiki','研发流程'][k]);
+ let a=hd(['查资料和读代码，各有哪些工具？','资料越积越多，Wiki 怎么维护？','工程知识怎样参与设计决策？'][k],['知识来源','文档型 Wiki','研发流程'][k]);
  if(!k){
  a+=line('M95 516H1503',L,1.3);
  a+=toolName(360,'Dify','文档检索',Y)+toolName(640,'DeepWiki','从代码生成 Wiki',T,.31);
@@ -454,15 +544,15 @@ function engineeringTools(){
  return a
 }
 function embeddedFocus(){
- let a=hd('嵌入式开发，怎么找到这块板的改法？','HiMate Knowledge');
+ let a=hd('HiMate 把芯片规格连到当前代码','现场演示前回顾');
  const cs=[Y,B,T];
  [302,798,1296].forEach((x,i)=>{a+=fx(label(x,298,['哪个目标？','依据在哪里？','哪些项要改？'][i],cs[i],32),.12*i)});
- a+=fx([['1108','FPGA'],['1107C','MPW · ASIC'],['1107C','Pilot · FPGA']].map(([p,t],i)=>{
+ a+=fx([['1108','FPGA'],['1107C','Pilot · ASIC'],['1107C','MPW · FPGA']].map(([p,t],i)=>{
  const y=406+i*78,c=i===1?Y:M;
  return (i===1?rect(95,y-38,413,69,6,dimCol(Y,11))+icon('check',133,y-3,.55,Y,5):icon('cross',133,y-3,.48,M,4))+left(174,y+7,p,26,c,560)+mono(297,y+7,t,28,c,'start',610)
  }).join(''),.06);
  a+=runArrow(523,480,626,Y,.15);
- a+=fx(icon('card',679,482,.8,B)+left(726,491,'软件规避卡',32,B,650)+line('M801 413v32M801 515v29',B,2,'stroke-dasharray="4 6"')+label(801,389,'MPW 约束 · 默认两根',Y,26)+label(801,581,'问题定位 · 切换异常才规避',Y,26),.22);
+ a+=fx(icon('card',679,482,.8,B)+left(726,491,'软件规避卡',32,B,650)+line('M801 413v32M801 515v29',B,2,'stroke-dasharray="4 6"')+label(801,389,'Pilot 约束 · 默认两根',Y,26)+label(801,581,'问题定位 · 切换异常才规避',Y,26),.22);
  a+=runArrow(975,480,1090,T,.31);
  a+=fx(mono(1300,365,'demo_rf.h',30,T,'middle',560)+scopeChanges.slice(4).map(([n,v,b,d],i)=>mono(1300,420+48*i,i===3?'关闭切换，固定 A 路':n+'   '+d,27,W,'middle',530)).join(''),.43);
  const path='M1300 598v100q0 28-28 28H660q-22 0-22-23V533';
@@ -470,57 +560,23 @@ function embeddedFocus(){
  return a
 }
 
-function mapLegend(x,y){
-return at(x,y,[[B,'知识卡'],[Y,'文档'],[T,'源码']].map(([c,t],i)=>point(i*143,0,6,c)+left(i*143+20,8,t,23,c)).join(''))}
-
-function graph(k){
-let a=hd(['结论从哪里来？','代码变更，哪些卡要复核？','一份项目知识图谱'][k])+mapLegend(1127,172);
-if(k===2)return a+fullGraph();
-let data=[[319,309,'MPW ASIC 配置约束 §2',Y,'doc'],[319,667,'关键问题定位 §1–4',Y,'doc'],[792,479,'单天线软件规避',B,'card'],[1286,479,'demo_rf.h',T,'code'],[791,277,'天线默认配置',B,'card'],[791,716,'收发与回归验证',B,'card']];
-if(!k)a+=route(link(722,459,373,309),Y,.1,1,3)+route(link(725,501,370,667),Y,.2,1,3)+route('M861 479H1216',T,.35,1,3.4)+line('M791 375V407M791 622V664',B,2.4,'stroke-dasharray="5 7"');
-else a+=dim(route(link(722,459,373,309),Y,0,0,2)+route(link(725,501,370,667),Y,0,0,2),.29)+route(link(1235,504,849,716),Y,.4,1,3)+route('M1218 479H861',Y,.13,1,3.5)+label(1042,451,'待复核',Y,27)+label(1286,343,'已改动',R,27)
-data.forEach(([x,y,t,c,id],j)=>{let r=j===2?76:j===3?68:j<2?52:46;
-a+=dim(fx(core(x,y,r,j===3&&k?R:c,id)+label(x,y+r+48,t,c,j===2?33:27),j*.06,'soft'),k&&(j<2||j===4)?.28:1)})
-return a;}
-
-function fullGraph(mini=false){
-const rn=rnd(25),centers=[[774,505],[399,383],[1100,375],[312,678],[1191,665],[641,704],[798,290],[1435,420],[155,458],[951,698],[542,539]],nodes=[],heads=[];let a='',b='',c='';
-centers.forEach(([x,y],j)=>{
-const count=j?17+Math.floor(rn()*9):24;
-let q=nodes.length;heads.push(q);nodes.push([x,y,B,j===0?19:11,q]);if(j){
-let target=0,min=Infinity;for(let u of heads.slice(0,-1)){let [x1,y1]=nodes[u],len=Math.hypot(x1-x,y1-y);if(len<min){min=len;target=u}}
-let [xo,yo]=nodes[target];let path=link(xo,yo,x,y,.22);a+=route(path,B,.15*j,1,1.9);
-}
-for(let i=0;i<count;i++){
-let phi=i*2.399+rn()*.21, r=29+Math.sqrt(i)*22,xx=x+Math.cos(phi)*r*(j?1.18:1.36), yy=y+Math.sin(phi)*r*(j?.79:1),col=[B,Y,T,B,B][Math.floor(rn()*5)];
-if(yy<230||yy>816||xx<57||xx>1542||nodes.some(([a,b])=>Math.hypot(a-xx,b-yy)<16))continue;
-let to=i<8?q:Math.floor(q+rn()*(nodes.length-q)), [x1,y1]=nodes[to];if(nodes[to][2]!==B||Math.hypot(xx-x1,yy-y1)>140){x1=x;y1=y}
-nodes.push([xx,yy,col,3.5+rn()*3.6,q]);a+=line(`M${x1} ${y1}L${xx} ${yy}`,col,1.5,'opacity=".48"')
-}
-});
-nodes.forEach(([x,y,col,r],i)=>{b+=cir(x,y,r,col);if(r>10)b+=ring(x,y,r+6,col,1.6,'opacity=".66"')})
-const spots=[[0,'天线默认配置'],[1,'协议'],[2,'流程'],[3,'排查手册'],[4,'命令']];
-spots.forEach(([j,t])=>{const [x,y]=centers[j];c+=txt(x,y-37,t,25,W,'middle',650,`paint-order="stroke" stroke="${paper}" stroke-width="9"`)});
-if(mini)return g(a+b,`style="animation:lodge 1.05s cubic-bezier(.32,.02,.2,1) both;transform-origin:776px 505px"`);return g(a+b+c,`style="animation:optical .96s cubic-bezier(.12,.68,.19,1) both;transform-origin:775px 505px"`)+txt(1504,827,'关系示意',21,M,'end');
-}
-
 
 
 function architecture(k){
-let a=hd(k?'一次查询，经过哪里？':'各个组件，怎样分工？',k?'查询':'')
+let a=hd(k?'查一次天线配置，信息怎么返回？':'谁在读卡，谁在查代码？',k?'查询与回源':'系统架构')
 const nodes=[[250,'OpenFlow',B,'ask'],[625,'MCP',T,'plug'],[984,'CLI',T,'terminal'],[1378,'知识仓',B,'stack']];
 a+=line('M507 325V301H1100V325',T,2,'opacity=".65"')+label(802,274,'执行端',T,28)
 const b=nodes.map(([x,n,c,id],i)=>{let y=464,ret='';
 if(i<3){const end=nodes[i+1][0]-77,path=`M${x+77} ${y}H${end}`;ret+=arrow(x+77,y,end,k?T:M,2.4);if(k)ret+=dotFlow(path,T,i*.32,1.45,6,true)}
-ret+=core(x,y,68,c,id)+txt(x,601,n,36,c,'middle',650)+label(x,670,[k?'提问':'Agent 会话','接入工具','检索与回源',k?'MPW 配置与规避':'原件和知识卡'][i],D,26)
-return fx(ret,k?0:.08*i+(!still&&prevScene===8?.61:0))}).join('');
+ret+=core(x,y,68,c,id)+txt(x,601,n,36,c,'middle',650)+label(x,670,[k?'提问':'Agent 会话','接入工具','检索与回源',k?'知识卡与引用':'原件和知识卡'][i],D,26)
+return fx(ret,k?0:.08*i+0)}).join('');
 a+=b;
 if(!k){
 a+=line('M250 387V344H131V321M250 344H371V321',M,2.1,'stroke-dasharray="5 7"')+label(131,258,'Skill',V,29)+label(131,301,'操作指引',D,24)+label(371,258,'Workflow',V,29)+label(371,301,'分工顺序',D,24);
-if(prevScene===8&&!still)a+=fullGraph(true)
+
 }
 else {
-a+=fx(line('M1378 698V774H250V697',B,2.3,'opacity=".6"')+line('M242 709L250 697L258 709',B,2.4)+dotFlow('M1378 698V774H250V697',B,1.15,2.15,5.6)+rect(633,746,312,56,7,paper)+label(789,784,'结论和引用',B,28),.52,'soft')
+a+=fx(line('M1378 698V774H250V697',B,2.3,'opacity=".6"')+line('M242 709L250 697L258 709',B,2.4)+dotFlow('M1378 698V774H250V697',B,1.15,2.15,5.6)+rect(633,746,312,56,7,paper)+label(789,784,'原文和代码位置',B,28),.52,'soft')
 }
 return a;}
 
@@ -532,7 +588,7 @@ function intake(k){
 function draftCards(){
  let a=hd('收到问题定位记录，默认配置要改吗？','入库  /  起草');
  a+=fx(icon('doc',138,317,1.04,Y)+left(207,328,'1107C 关键问题定位',33,W,640)+mono(100,397,'docs-raw/',26,Y,'start')+line('M101 433H498',L,1.6));
- const facts=['1107C · MPW · ASIC','仅限单流仍会中断','停用切换后未复现'];
+ const facts=['1107C · Pilot · ASIC','仅限单流仍会中断','停用切换后未复现'];
  facts.forEach((s,i)=>{
  const y=507+i*78;
  a+=fx(rect(99,y-36,[397,327,306][i],53,3,dimCol(i===0?Y:B,11))+left(110,y+1,s,27,i===0?Y:W,540),.065*i)
@@ -540,7 +596,7 @@ function draftCards(){
  a+=fx(icon('code',123,730,.65,T)+mono(167,739,'demo_rf.h',28,T,'start'),.16)
  a+=runArrow(523,499,663,Y,.14);
  a+=fx(icon('card',788,341,1,B)+label(788,409,'对照已有卡',D,27)+line('M788 428V456',M,2.1)+core(788,500,46,B,'star')+label(788,607,'Agent 提取条件',B,28)+label(788,658,'关联原文和代码',D,25),.25);
- [[360,'保留原规则','天线默认配置','MPW · 两根 · 允许自动切换'],[643,'新建草稿','单天线软件规避','仅受影响版本 · 固定 A 路']].forEach(([y,op,n,fact],i)=>{
+ [[360,'保留原规则','天线默认配置','Pilot · 两根 · 允许自动切换'],[643,'新建草稿','单天线软件规避','仅受影响版本 · 固定 A 路']].forEach(([y,op,n,fact],i)=>{
  let p=link(856,500,1053,y,.6);
  a+=fx(route(p,B,.36+i*.15,1,2.7)+line(`M1043 ${y-7}l11 7 -11 7`,B,2)+icon('card',1119,y,.98,B)+left(1181,y-55,op,24,B,600)+left(1180,y+10,n,34,W,640)+left(1100,y+88,fact,26,D,510),.43+i*.18,'soft')
  })
@@ -549,7 +605,7 @@ function draftCards(){
 function reviewCards(ok){
  let c=ok?T:R;
  let a=hd(ok?'复核通过后，新卡才可查':'漏写触发条件，规避就成了默认规则',ok?'入库  /  发布':'入库  /  复核');
- a+=icon('card',137,321,.87,B)+left(203,333,'单天线软件规避',33,W,620)+line('M98 383H522',L,1.5)+left(101,449,'适用条件',28,D,550)+left(101,261,'1107C · MPW · ASIC',25,D,560);
+ a+=icon('card',137,321,.87,B)+left(203,333,'单天线软件规避',33,W,620)+line('M98 383H522',L,1.5)+left(101,449,'适用条件',28,D,550)+left(101,261,'1107C · Pilot · ASIC',25,D,560);
  a+=fx((ok?rect(250,407,242,58,6,dimCol(T,12))+label(371,447,'复现切换故障时',T,27):rect(250,407,242,59,6,'none',R,2,'stroke-dasharray="6 6"')+label(371,448,'？',R,30)),ok?.02:.33);
  a+=left(101,527,'停用自动切换 · 固定 A 路',31,W,610)+icon('doc',119,601,.56,Y)+left(166,611,'问题定位 §1–4',26,Y)+icon('code',119,666,.55,T)+mono(165,676,'demo_rf.h',27,T,'start');
  const steps=[[720,'terminal','CLI 检查','引用齐全'],[1055,'eye','独立复核',ok?'条件明确':'漏了条件'],[1393,'search','OpenFlow',ok?'新版可查':'草稿不可查']];
@@ -594,7 +650,7 @@ function patrol(){
 function checkCode(){
  let a=hd('同一个宏，挪了位置还是改了含义？','治理  /  复核');
  a+=fx(mono(104,327,'demo_rf.h',32,T,'start',560)+icon('code',142,469,1.11,T)+left(208,477,'描述符天线数',32,W,590)+mono(101,560,'DESC_ANT_NUM',32,T,'start',600)+line('M100 371H441',L,1.5)+icon('chain',122,641,.66,B)+left(172,651,'软件规避卡',27,B,580));
- const rows=[[315,'只有行号变化','第 42 行 → 第 57 行','更新引用位置','已核实内容一致',B,'chain'],[500,'取值方式变化','改为按帧读取','修订后重新发布','对照新实现，独立复核',T,'check'],[685,'缺少依据','无法确认当前分支','保留待办','仍可能查到旧版',Y,'clock']];
+ const rows=[[315,'只有行号变化','第 11 行移到第 26 行','更新引用位置','已核实内容一致',B,'chain'],[500,'取值方式变化','改为按帧读取','修订后重新发布','对照新实现，独立复核',T,'check'],[685,'缺少依据','无法确认当前分支','保留待办','仍可能查到旧版',Y,'clock']];
  rows.forEach(([y,n,s,act,why,c,id],i)=>{
  const p=link(455,500,643,y,.65);
  a+=fx(route(p,c,.16*i,1,2.55)+point(647,y,5,c)+left(683,y-3,n,32,W,600)+left(683,y+51,s,26,D)+runArrow(943,y,1062,c,.25+i*.17)+icon(id,1133,y,.74,c,i===1?5:3.5)+left(1193,y-3,act,32,c,630)+left(1193,y+51,why,26,D),i*.17+.1,'soft');
@@ -612,14 +668,14 @@ function fileLabel(x,y,id,t,c,s=31,scale=.83,latin=true){
 }
 function repo(k){
  if(k)return openRoot();
- let a=hd('知识库跟着代码仓视图走','1107C  /  MPW  /  ASIC');
+ let a=hd('知识库跟着代码仓视图走','1107C  /  Pilot  /  ASIC');
  const cy=481;
  a+=fx(core(203,cy,62,W,'git')+label(203,355,'项目工作区',W,32)+mono(203,607,'repo/',32,D,'middle',600));
  [[331,'main/','项目代码',T,'code'],[640,'himate/','配套知识仓',B,'stack']].forEach(([y,n,t,c,id],i)=>{
  a+=splitBranch(278,cy,483,y,c,.09*i)+fx(core(545,y,53,c,id)+mono(545,y-91,n,32,c,'middle',600)+label(545,y+110,t,W,29),.12+i*.12)
  });
  a+=splitBranch(606,331,776,266,T,.17)+splitBranch(606,331,776,410,T,.24,true)+splitBranch(606,640,776,640,B,.25,true);
- a+=fx(fileLabel(818,266,'folder','host/wifi/',D,31)+fileLabel(818,410,'folder','device/wifi/',T,31)+fileLabel(818,640,'folder','WiFi 知识库',B,30,.83,false),.33);
+ a+=fx(fileLabel(818,266,'folder','host/',D,31)+fileLabel(818,410,'folder','device/',T,31)+fileLabel(818,640,'folder','WiFi 知识库',B,30,.83,false),.33);
  a+=fx(line('M1093 410H1263',T,2.2,'opacity=".63"')+line('M1066 640H1263',B,2.2,'opacity=".63"')+dotFlow('M1066 640H1263',B,.48,2.1,4.5)+core(1325,410,51,T,'code')+mono(1325,311,'demo_rf.h',33,T,'middle',630)+core(1325,640,51,B,'card')+label(1325,750,'软件规避卡',B,30),.49,'soft');
  let back='M1325 579V471';
  a+=fx(line(back,T,2.4)+line('M1316 483l9-13 9 13',T,2.4)+dotFlow(back,T,.81,1.92,4.5)+left(1362,536,'回查源码',27,T,600),.66,'soft');
@@ -703,17 +759,40 @@ function teamFolders(){
  if(topic)a+=fx(line('M484 413H552',L,2.2)+fileLabel(592,413,'folder',topic,Y,30,.72,false),.2,'soft');
  a+=fx(line(`M${topic?744:start} ${y}H797`,L,2.2)+fileLabel(841,y,'doc',file,c,28,.67,false)+runArrow(1103,y,1227,c,.29+i*.18)+label(1374,y+11,type,c,33),.29+i*.15,'soft')
  });
- a+=fx(line('M96 660H1502',L,1.5)+icon('tag',137,744,.84,T)+left(198,756,'跨目录检索',31,W,600)+['#1107C','#MPW','#ASIC','#天线'].map((t,i)=>label(612+i*249,758,t,T,33)).join(''),.62);
+ a+=fx(line('M96 660H1502',L,1.5)+icon('tag',137,744,.84,T)+left(198,756,'跨目录检索',31,W,600)+['#1107C','#Pilot','#ASIC','#天线'].map((t,i)=>label(612+i*249,758,t,T,33)).join(''),.62);
  return a
 }
 
 function end(){return fx(txt(800,485,'OpenFlow 现场演示',88,W,'middle',650),0,'soft')}
 
 
-const talk=[["研发知识库",[[12,"一句“配置为一根”，够不够改代码？","两份文件里，“收发天线配置为一根”这句话连标点都一样。我们看看，只凭这句话去改代码，会遇到什么问题。"]]],["1107C 的天线",[[17,"1107C 有几根天线？","我实际问过这样一个问题。1107C 芯片有几根天线？临时改成一根，需要改哪些项？大家先想一下，接到这个问题，你还会追问同事什么？"],[18,"四、二、一，分别在说什么？","这个问题我问过几次，见过四根、两根、一根。接下来用四份模拟资料还原现场。你会发现，甚至同一份规格里也同时写着一和二。"]]],["四份文件与向量切片",[[17,"三份配置约束和一份问题定位记录","前三份是配置约束。注意第三份里，收发用两根，扫描用一路。第四份是问题定位记录，里面既有失败的试验，也有最后的规避方法。"],[17,"只把正文送进嵌入模型","RAG 常把文档切成片段，算出向量再建索引。这里故意只给单句算向量。第二句和第六句一模一样，向量也就重合了。文件名还在索引里，但没参与这次相似度计算。"],[11,"为什么向量检索常用？","批量切片，并行算向量，索引可以增量更新，适合大量文档。每段留多少上下文，取决于切片策略。"]]],["同一句话的不同含义",[[16,"问的是 1107C，哪些片段会靠得很近？","把提问也算成向量，按距离找近邻。图上是示意，点越近，句意越接近。第二句和第六句落在同一点，靠距离没法判断谁适用。"],[17,"两处都写一根，能互相替代吗？","Pilot FPGA 只有一路射频。MPW ASIC 板上有两根天线，复现切换故障时才固定 A 路。照搬左边的配置，会把射频通道数也误配成一。"],[21,"已经锁定 MPW，为什么仍有三个“一”？","现在把 FPGA 全排除。扫描用一路，是为了省电。单流，说的是同时传几条数据流，而且试过仍然中断。固定一根，才是这次规避采用的天线选择。单看相似度，哪句话能告诉你整套改法？"]]],["从研发资料蒸馏知识卡",[[20,"四份资料如何整理成七张卡？","HiMate 采用 LLM Wiki 的做法。入库时连同章节读，按用途拆开。第三份把默认配置和扫描约束分开。第四份把失败的尝试、有效的规避和回归要求分别保存，规避卡还会引用默认规格。"],[22,"哪一步让故障停止复现？","顺着定位记录看。开始偶发中断。第一次只限单流，A、B 还在切换，问题依旧。第二次保持单流，关掉自动切换、固定 A 路，复测才没再中断。这条对照决定了开关不能漏。"]]],["标签筛选与排序",[[12,"先限定芯片，还会剩下什么？","七张模拟卡，实跑两轮。搜天线得到七张，限定 1107C 还剩六张，Pilot FPGA 也在。"],[14,"已经筛到 MPW，再加 ASIC 会少几张？","加 MPW 后排除了 Pilot FPGA，剩五张。再加 ASIC 还是五张。标签能确定平台，没法替你判断当前版本是否复现了问题。"],[22,"两张卡都是十四分，怎么选？","默认和规避同得十四分。打开规避卡，点零五，看这里的失败记录。定位卡只得六分，却能解释为什么不能只改单流。"]]],["单天线规避的修改范围",[[19,"临时固定 A 路，哪些配置保持原值？","先看蓝色四行。板上仍然装两根，硬件仍有两路射频，从路资源也没变。扫描本来就只用一路。所以这四项都保留。点右边的原文编号，可以核对每个判断。"],[28,"复现故障后，哪些配置要调整？","再看绿色四行。空间流从双流限为单流，基带按一路处理，描述符也只填一路。最后关闭自动切换、收发固定 A 路。只限单流已经试过，仍会失败。改完复测扫描、关联、收发和吞吐，修复后还要验证切换才能撤销。"],[19,"语义相似度能判断哪种改法有效吗？","单句向量能找出相关内容，判断哪次试验有效还要回读记录。RAG 可以补上下文和过滤条件。HiMate 把核实过的条件、失败的尝试和修改范围连在一起，下次可以直接复用。"]]],["工具对比与芯片研发",[[15,"先查配置约束，还是先读调用关系？","查默认值，Dify 可以把规格片段交给模型。查谁在读取切换开关，DeepWiki 可以从代码仓生成架构图和说明，再回到源码。"],[25,"双链、分工、定稿，各解决一个问题","资料越多，团队分工也越重要。Obsidian 配合 Agent，模型写笔记，人沿双链和图谱看谁引用了谁。Crow 可以让一个模型负责归类、判断合并，另一个写正文。OpenKnowledge 的 Wiki 模板给研究稿留出讨论空间，确认后再定稿，还能追溯它替代了哪篇旧稿。"],[22,"选硬件条件和做设计决策","试用 CANNBot 时，我们选了昇腾 A2，查一个接口，结果有两张同名卡。仔细看，一张往片上搬，另一张方向相反。OKL 则把查库放在设计决策前。先核对规则和实现，没查到就换词重试，仍然缺资料就记下来。"],[20,"从 MPW 的配置约束找到软件规避","先锁定 MPW ASIC。第三份约束给出硬件和扫描默认值，第四份说明哪次试验有效。沿引用到当前分支核对三个宏和切换开关。反过来，宏变了也能找到该复查的卡。"]]],["知识图谱",[[17,"规避措施的依据从哪来？","中间的规避卡同时引用两份资料。左上解释哪些值要保留，左下解释为什么必须关掉切换。右边的示例头文件让开发者能核对代码。沿卡片链接还能找到默认值和撤销条件。"],[17,"软件变更会影响哪些结论？","示例中，规避和验证卡引用了这份头文件，巡检会回查具体引用。默认配置卡记录的是配置约束。代码变更后要对照当前实现，不能单凭约束文档断言现行固件的行为。"],[17,"研发团队复用的是什么？","把这些联系铺开，就得到一张跨文档、卡片和代码的图。图上只画实际引用和显式链接。下次换个人开发，可以直接找到当时的依据。复用越多，越有机会省下反复查证的时间。"]]],["查询架构",[[18,"哪些组件在配合？","左边是 OpenFlow 会话。Skill 告诉 Agent 每一步怎么做，Workflow 负责安排顺序和分工。中间的 MCP 让 Agent 可以调用工具，CLI 执行查询和回源。右边的知识仓保存原件和正式卡。"],[18,"同一个型号，怎样避免调错配置？","先确认是 Pilot FPGA 还是 MPW ASIC。Agent 通过 MCP 调用 CLI，读卡片和原文。即使平台对了，还要问，当前版本是否受影响，是否复现了切换故障？缺少依据就先保留默认结论。"]]],["文档入库与治理巡检",[[22,"一份问题记录会改写默认配置吗？","假设前三份约束已经入库，现在收到问题定位记录。单流试验失败和固定 A 路后未再复现都要保留。Agent 对照默认配置和扫描约束，新建规避草稿，关联代码及回归步骤。"],[16,"只写“固定 A 路”，为什么要退回？","这里故意漏掉了触发条件。引用齐全，程序检查可能通过。独立审阅者对照原文发现，照着做会让所有 MPW 板都禁用自动切换，所以要退回。"],[13,"补上适用条件再发布","补上受影响版本和故障触发条件，再做检查和独立复核。通过后发布正式卡、更新来源登记和索引，OpenFlow 才能查到这条规避方法。"],[19,"有了修复版本，老规避怎么处理？","问题定位记录新增修复结论，巡检就重新走入库，核对规避范围和退出条件。代码变更沿已有引用复核。如果只是索引过期，刷新索引即可。每处理完一项，再检查下一项。"],[23,"沿着同一个宏，判断旧改法是否仍然成立","描述符天线数这个宏从四十二行移到五十七行，内容和上下文没变，就更新引用位置。如果改为按帧读取，要按新实现修订卡片再复核。依据不够时保留待办，旧卡仍可能被搜到，回答时还要核对当前分支。"]]],["项目代码仓视图",[[16,"知识库跟着代码仓视图走","工作区上面是 Host 和 Device 源码，下面是配套的 WiFi 知识仓。沿着 MPW 软件规避卡，回到示例头文件 demo_rf.h，再确认这份构建实际用了哪套配置。"],[15,"知识仓里有哪些东西？","展开知识仓。原始资料放在 docs-raw，正式卡放在 knowledge，来源登记记下每条引用对应的文件和版本。config.yml 是用户指定代码仓和模块的文件。"]]],["展开原件目录",[[15,"三份约束和一份问题记录怎么放？","可以把 1108 约束放进芯片资料，Pilot 约束放进验证资料，MPW 约束放进规格目录。第四份则按芯片、天线、排障自己建三级目录。目录方便归档，适用条件还要读正文。"],[18,"哪些目录名有专门用途？","用到这三项功能时，保留对应目录名。sources 接外部资料，agent-notes 放确认过的分析稿。codespec 下的特性名自己定，入库只扫描图中两份增量文档。"]]],["展开知识卡目录",[[14,"同一问题可以写成哪些卡？","这里是七种标准卡型。默认配置和软件规避，可以分别写成有适用条件的规则。怎样复现切换故障、怎样做回归，则整理为排查手册。"],[18,"如何一起找到配置卡和排查卡？","在 runbooks 下加天线子目录，面板仍归为排查手册。把天线放在知识目录顶层，会归入其他。给两类卡加相同的项目、芯片、平台和版次标签，就能跨目录查。现在切到 OpenFlow。"]]],["OpenFlow 现场演示",[[240,"切换到 OpenFlow","预留 4 分钟。"]]]];
+const talk=[["研发知识库",[[10,"拿一个研发问题看 HiMate","今天只追一个问题。把一块板临时改成单天线，Agent 怎么知道该改哪几行？"]]],["1107C 的天线",[[15,"1107C 有几根天线？","我问过这样一个问题。1107C 芯片有几根天线？如果临时只用一根，要改哪些项？接到这个问题，你会先查哪里？"],[16,"为什么会出现三个不同答案？","我的几次问答里出现过四根、两根和一根。接下来用四份模拟资料重现这种混淆。先看单句向量检索怎么工作。"]]],["切片、检索与错答",[[17,"看清这六句话来自哪里","保留左边的文件名和章节。第二句是 MPW FPGA 的验证约束，第六句是软件规避。两句连标点都一样。第三句才是 Pilot ASIC 的默认配置。"],[20,"建库只看右侧这六个片段","把文档切片，给每段文字算一组数，叫向量。模型用 E 表示。向量和原文编号一起存，方便检索大量文档。这里用两维数字演示，第二句和第六句的输入完全相同。"],[21,"同一个问题也转为向量","同一个模型把问题也变成向量。比较方向有多接近，取分数最高的四句。注意右边都是刚才的原句。第二句和第六句并列，记录失败试验的第五句在这个算例里落选了。"],[20,"引用对了句子，仍可能答错","如果 Agent 看到两次一根就回答默认一根、不用改，错在哪里？一条是验证平台的限制，一条是临时规避。即使召回了第三条，仍要查清提问者手里是哪块板。"]]],["读代码仍有歧义",[[18,"明确目标是 1107C Pilot ASIC","现在确认目标是 Pilot ASIC，排除了 MPW FPGA。Agent 可以搜代码。左边 SLAVE_RF_NUM 的 1 代表一路射频，右边 WLAN_DOUBLE_NSS 的 1 却表示双流。光看这些值，仍不知道临时要改哪几项。"],[18,"只限制空间流够吗？","一个看起来合理的猜法是把双流限制成单流。但空间流减少，A 和 B 仍然可以切换。代码能说明程序怎么走，哪种改法试过、哪种失败了，要看当时的定位记录。"]]],["Agent 蒸馏与建图",[[21,"把四份资料整理为七张卡","换成 HiMate，工作从入库时开始。Agent 连同标题、表格和试验条件一起读。把板级默认配置和扫描约束分开，也把失败试验、规避条件和回归要求分别写进卡片，复核后发布。"],[23,"展开单天线软件规避卡","放大中间这张卡。左侧五处引用来自两份资料，能查到默认值、失败试验和规避条件。右侧两段代码能打开宏定义和收发函数。这些引用组成图谱，下一位同事可以沿着同一条线核对。"]]],["同一问题如何选卡",[[18,"从工作区确定适用标签","还是刚才的问题。Agent 先确认工作区里的芯片、版次和平台。用天线检索，七张卡按标签筛到五张。加上 Pilot 时，MPW FPGA 被排除。最后五张本来就都适用于 ASIC。"],[27,"从五张候选里选证据","默认几根，先看默认卡。问临时怎么改，再看规避卡。这两张都是十四分。点开规避卡，沿引用找到零五，里面有一次失败试验。定位卡只有六分，却能解释仅改单流为什么不够。"],[18,"根据失败试验判断规避条件","定位记录里，第一次仅限单流，切换后依然中断。第二次固定 A 路，复测没有再中断。先确认当前版本是否也复现了这个问题，才能决定要不要采用这套规避。"]]],["核对代码与作答",[[24,"跟到收发函数，看输入 B 会走哪一路","示例代码里，收发共用这行判断。开关打开就跟随选择，关闭就固定 A。我们把三种配置分别编译运行，输入都是 B。只限单流仍然走 B，完整规避才走 A。这次程序验证只覆盖选路。"],[24,"核对七个宏和一个开关","先核对蓝色四行。两路射频、从路资源、扫描和板级装配都保留。绿色四行把空间流限为单流，基带和描述符都按一路处理，关掉自动切换。点宏名能查源码，点右侧编号能核对原文。"],[20,"给研发同事的答复","可以答复了。Pilot ASIC 示例板装两根，默认允许切换。只有受影响的版本复现故障时才临时固定 A 路。改完验证扫描、关联、收发和吞吐，修复版本通过切换回归后再撤销。"]]],["从代码反查知识卡",[[21,"如果代码变了，哪些结论要复核？","反过来看，假如收发代码变了，沿绿色连线就能找到直接引用它的四张卡。图上画的是这批样例的真实引用。刚才的查卡、读原文、看代码，由哪些组件完成？"]]],["查询架构",[[18,"哪些组件在配合？","OpenFlow 里的 Agent 做判断。Skill 告诉它怎么查，Workflow 在入库和巡检时安排分工。MCP 让 Agent 调用工具，CLI 执行查询和回源，知识仓保存原件与卡片。"],[18,"同一个型号，怎样避免调错配置？","就拿天线问题走一遍。Agent 确认目标，发起带标签的查询，选中规避卡，再按引用读原文和当前代码。查不到故障依据，就先回答默认配置，追问版本和症状。"]]],["文档入库与治理巡检",[[22,"一份问题记录会改写默认配置吗？","假设前三份约束已经入库，现在收到问题定位记录。单流试验失败和固定 A 路后未再复现都要保留。Agent 对照默认配置和扫描约束，新建规避草稿，关联代码及回归步骤。"],[16,"只写“固定 A 路”，为什么要退回？","这里故意漏掉了触发条件。引用齐全，程序检查可能通过。独立审阅者对照原文发现，照着做会让所有 Pilot 板都禁用自动切换，所以要退回。"],[13,"补上适用条件再发布","补上受影响版本和故障触发条件，再做检查和独立复核。通过后发布正式卡、更新来源登记和索引，OpenFlow 才能查到这条规避方法。"],[19,"有了修复版本，老规避怎么处理？","问题定位记录新增修复结论，巡检就重新走入库，核对规避范围和退出条件。代码变更沿已有引用复核。如果只是索引过期，刷新索引即可。每处理完一项，再检查下一项。"],[23,"沿着同一个宏，判断旧改法是否仍然成立","描述符天线数这个宏从十一行移到二十六行，内容和上下文没变，就更新引用位置。如果改为按帧读取，要按新实现修订卡片再复核。依据不够时保留待办，旧卡仍可能被搜到，回答时还要核对当前分支。"]]],["项目代码仓视图",[[16,"知识库跟着代码仓视图走","工作区上面是 Host 和 Device 源码，下面是配套的 WiFi 知识仓。沿着 Pilot 软件规避卡，回到示例头文件 demo_rf.h，再确认这份构建实际用了哪套配置。"],[15,"知识仓里有哪些东西？","展开知识仓。原始资料放在 docs-raw，正式卡放在 knowledge，来源登记记下每条引用对应的文件和版本。config.yml 是用户指定代码仓和模块的文件。"]]],["展开原件目录",[[15,"三份约束和一份问题记录怎么放？","可以把 1108 约束放进芯片资料，MPW 约束放进验证资料，Pilot 约束放进规格目录。第四份则按芯片、天线、排障自己建三级目录。目录方便归档，适用条件还要读正文。"],[18,"哪些目录名有专门用途？","用到这三项功能时，保留对应目录名。sources 接外部资料，agent-notes 放确认过的分析稿。codespec 下的特性名自己定，入库只扫描图中两份增量文档。"]]],["展开知识卡目录",[[14,"同一问题可以写成哪些卡？","这里是七种标准卡型。默认配置和软件规避，可以分别写成有适用条件的规则。怎样复现切换故障、怎样做回归，则整理为排查手册。"],[18,"如何一起找到配置卡和排查卡？","在 runbooks 下加天线子目录，面板仍归为排查手册。把天线放在知识目录顶层，会归入其他。给两类卡加相同的项目、芯片、平台和版次标签，就能跨目录查。下面看看不同工具各自从哪里入手。"]]],["工具对比与芯片研发",[[15,"先查配置约束，还是先读调用关系？","同样查天线，Dify 检索节点能返回相关段落，DeepWiki 能从仓库解释哪个函数读开关。前面演示的单句向量方案还可以加上下文或元数据过滤。"],[27,"双链、分工、定稿，各解决一个问题","资料越多，团队分工也越重要。Obsidian 配合 Agent，模型写笔记，人沿双链和图谱看谁引用了谁。Crow 可以让一个模型负责归类、判断合并，另一个写正文。OpenKnowledge 的 Wiki 模板给研究稿留出讨论空间，确认后再定稿，还能追溯它替代了哪篇旧稿。"],[22,"选硬件条件和做设计决策","试用 CANNBot 时，我们选了昇腾 A2，查一个接口，结果有两张同名卡。仔细看，一张往片上搬，另一张方向相反。OKL 则把查库放在设计决策前。先核对规则和实现，没查到就换词重试，仍然缺资料就记下来。"],[20,"从 Pilot 的配置约束找到软件规避","HiMate 把平台条件、试验结果、原文和当前代码连到同一张卡。选中 Pilot ASIC，能解释关掉切换的原因，也能看见代码变动后该复查什么。接下来切到 OpenFlow，现场走一遍。"]]],["OpenFlow 现场演示",[[240,"切换到 OpenFlow","预留 4 分钟。"]]]];
 
 
-const scenes=[cover,question,pipeline,similarity,distil,filtering,answer,rivals,graph,architecture,intake,repo,raw,cards,end];
+const codeView=$('#listing');
+let selectedFile='demo_rf.h';
+function viewCode(key='header',ref){
+ if(!sourceBox.hidden||$('#menu').classList.contains('open')||[0,14].includes(scene))return;
+ selectedFile=ref?.file||(['select_ant','body'].includes(key)?'demo_rf.c':'demo_rf.h');
+ const lines=sourceFiles[selectedFile];
+ const active=lines.map((s,i)=>ref?(i+1>=ref.start&&i+1<=ref.end):
+ key==='header'?i>=2:key==='body'?i>=2:key==='select_ant'?i===5||i===7||i===8:s.startsWith('#define '+key+' '));
+ codeView.hidden=false;
+ codeView.querySelector('header button').textContent=viewer.hidden?'返回演示　Esc　×':'返回知识卡　Esc　×';
+ codeView.querySelector('nav').innerHTML=Object.keys(sourceFiles).map(f=>'<button data-file="'+f+'" aria-pressed="'+(selectedFile===f)+'">'+f+'</button>').join('');
+ codeView.querySelector('section').innerHTML=lines.map((v,i)=>'<div class="'+(active[i]?'activeLine':'')+'"><span>'+two(i+1)+'</span>'+esc(v)+'</div>').join('');
+}
+function codeTab(f){
+ const ref=viewer.hidden?null:rankedCards[whichCard].refs.find(r=>r.file===f);
+ viewCode(f==='demo_rf.h'?'header':'body',ref);
+}
+codeView.onclick=e=>{
+ const b=e.target.closest('button');if(!b)return;
+ if(b.dataset.file)codeTab(b.dataset.file);else codeView.hidden=true
+};
+
+
+const scenes=[cover,question,pipeline,ambiguity,distil,lookup,decision,reverseGraph,architecture,intake,repo,raw,cards,rivals,end];
 const list=[];let totalSeconds=0;
 talk.forEach(([title,parts],j)=>parts.forEach(([sec,head,say],i)=>{list.push({title,scene:j,step:i,sec,head,say,at:totalSeconds});totalSeconds+=sec}));
 const startOf=n=>list.findIndex(it=>it.scene===n)
@@ -725,7 +804,7 @@ let selected=0;
 function pickSource(n){
  selected=(n+fileScope.length)%fileScope.length;
  const [name,chapter,scope,section,sentence,extra]=fileScope[selected];
- const label=['1108 FPGA · 四路验证','Pilot FPGA · 单路验证','MPW ASIC · 默认配置','MPW ASIC · 扫描约束','定位试验 · 单流仍复现','临时规避 · 三个宏与开关','保留项 · 硬件与扫描','回归验证 · 撤销条件'];
+ const label=['1108 FPGA · 四路验证','MPW FPGA · 单路验证','Pilot ASIC · 默认配置','Pilot ASIC · 扫描约束','定位试验 · 单流仍复现','临时规避 · 三个宏与开关','保留项 · 硬件与扫描','回归验证 · 撤销条件'];
  sourceBox.querySelector('header button').textContent=viewer.hidden?'返回演示　Esc　×':'返回知识卡　Esc　×';
  sourceBox.querySelector('nav').innerHTML=label.map((q,i)=>`<button data-select="${i}" aria-pressed="${selected===i}"><small>${two(i+1)}</small>${q}</button>`).join('');
  sourceBox.querySelector('article').innerHTML=`<div class="part">${esc(name).replace("-", "-<wbr>")}　${esc(chapter)}</div><h2>${esc(scope)}</h2><div class="sub">${esc(section)}</div><div class="quote">${esc(sentence)}</div><p>${esc(extra)}</p>`;
@@ -735,7 +814,7 @@ function showSource(){
  if(!sourceBox.hidden){closeSource();return}
  if(scene===0||scene===14||$('#menu').classList.contains('open'))return;
  sourceBox.hidden=false;
- pickSource(scene<3?0:scene===3?(step===2?3:1):scene===4?(step?4:2):scene===6?[6,5,4][step]:scene===10?4:scene===5?2:5)
+ pickSource([0,0,0,0,1,1,1,2,4,5,5,2,5,4,5,5,7,5][idx]??(scene===9?4:5))
 }
 sourceOpen.onclick=showSource;
 sourceBox.onclick=e=>{
@@ -748,19 +827,21 @@ sourceBox.onclick=e=>{
 
 const viewer=$('#cardsRead');let whichCard=1;
 function showCard(n=1){
- if(scene!==5||step!==2||!sourceBox.hidden)return;
+ if(scene===0||scene===14||!sourceBox.hidden||!codeView.hidden||$('#menu').classList.contains('open'))return;
  whichCard=(n+rankedCards.length)%rankedCards.length;
  const card=rankedCards[whichCard];
  viewer.hidden=false;
  viewer.querySelector('nav').innerHTML=rankedCards.map(({name,score},i)=>'<button data-card="'+i+'" aria-pressed="'+(i===whichCard)+'"><span>'+esc(name)+'</span><b>'+score+' 分</b></button>').join('');
  const refNames=['四路验证','单路验证','默认配置','扫描约束','定位试验','临时规避','保留项','回归验证'];
  const refs=card.links.map(i=>'<button data-ref="'+i+'">'+two(i+1)+'　'+refNames[i]+'</button>').join('');
- viewer.querySelector('article').innerHTML='<small>'+esc(card.tags.join('　/　'))+'</small><h2>'+esc(card.name)+'</h2><p>'+esc(card.text)+'</p><strong>引用原文</strong><div>'+refs+'</div>';
+ const refsCode=card.refs.map(({file,start,end},j)=>'<button data-coderef="'+j+'">'+file+'  L'+start+(start===end?'':'–'+end)+'</button>').join('');
+ viewer.querySelector('article').innerHTML='<small>'+esc(card.tags.join('　/　'))+'</small><h2>'+esc(card.name)+'</h2><p>'+esc(card.text)+'</p><strong>原文与代码引用</strong><div>'+refs+'</div><div class="codeRefs">'+refsCode+'</div>';
 }
 function closeCards(){viewer.hidden=true;sourceOpen.blur()}
 viewer.onclick=e=>{
  const b=e.target.closest('button'); if(!b)return;
  if(b.dataset.card!=null)showCard(+b.dataset.card);
+ else if(b.dataset.coderef!=null)viewCode('card',rankedCards[whichCard].refs[+b.dataset.coderef]);
  else if(b.dataset.ref!=null){sourceBox.hidden=false;pickSource(+b.dataset.ref)}
  else closeCards()
 };
@@ -780,12 +861,18 @@ function paint(){
 const {title,step:i,scene:j,head}=list[idx];prevScene=scene;scene=j;step=i;
 document.body.classList.toggle('still',still);
 $('#deck').className=scene===0?'opening':scene===1?'intro':scene===14?'end':'';
-closeCards();closeSource();sourceOpen.hidden=scene===0||scene===14;
+codeView.hidden=true;closeCards();closeSource();sourceOpen.hidden=scene===0||scene===14;
 let svg=scenes[scene](step);
 let el=$('#screen');el.innerHTML=`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 900" role="img" aria-label="${esc(title+'　'+head)}" class="art" ${prevScene===scene?'style="animation:none"':''}>${defs}${svg}</svg>`;
-const chapter=scene===10?(step<3?'知识入库':'知识治理'):['','研发问题','向量 RAG','向量 RAG','LLM Wiki','HiMate 检索','配置与验证','工具对比','知识图谱','系统架构','系统架构','项目工作区','原件目录','知识卡目录',''][scene]
+el.querySelectorAll('[data-kb],[data-code],[data-source]').forEach(node=>{
+ const b=node.getBBox();const pad=Math.max(0,(46-b.height)/2);
+ const hit=document.createElementNS('http://www.w3.org/2000/svg','rect');
+ for(const [key,value] of Object.entries({x:b.x-3,y:b.y-pad,width:b.width+6,height:b.height+pad*2,fill:'transparent'}))hit.setAttribute(key,value);
+ node.prepend(hit);
+});
+const chapter=scene===9?(step<3?'知识入库':'知识治理'):['','研发问题','向量 RAG','RAG 与代码仓','LLM Wiki','HiMate 检索','核对实现','知识图谱','系统架构','入库与治理','项目工作区','原件目录','知识卡目录','工具对比',''][scene]
 let m=talk[scene][1].length;
-let cue=scene===5?'模拟卡 · CLI 实测':(scene===7&&step===3||[1,2,3,4,6,8,10,11,12,13].includes(scene))?'情景示意':'';
+let cue=scene===6&&!step?'示例代码实测':(scene===5&&step<2||scene===7)?'模拟卡 · CLI 实测':scene===2&&(step===1||step===2)?'教学算例':scene===13&&step<3?'':'情景示意';
 $('#chrome').innerHTML=scene===0||scene===14?'':mark(108,64,.62)+left(139,73,'HiMate',25,W,640)+left(249,72,'/',24,M)+left(281,72,chapter,22,D,500)+txt(1402,72,cue,20,M,'end',480)+mono(1503,72,two(scene),23,D,'end')+line('M1440 53V74',L,1.3)+(m>1?arr(m,j=>rect(93+j*39,838,32,3,1,j===step?Y:j<step?D:L)):'');
 $('#progress').style.opacity=scene===0||scene===talk.length-1?0:.68;
 $('#progress').querySelectorAll('i').forEach((el,j)=>el.className=j<=idx?'done':'');
@@ -821,7 +908,7 @@ w.document.close();const q=s=>w.document.querySelector(s);
 q('#back').onclick=()=>move(-1);q('#forward').onclick=()=>move(1);
 q('#reset').onclick=()=>{startTime=Date.now();q('#reset').textContent='重新计时'}
 q('#skip').onchange=e=>{go(startOf(+e.target.value));e.target.blur()}
-w.addEventListener('keydown',e=>{if(e.target.tagName==='SELECT')return;if(!sourceBox.hidden||!viewer.hidden||e.key.toLowerCase()==='c'||e.key.toLowerCase()==='s'||[' ','ArrowRight','PageDown','ArrowLeft','PageUp','Home','End'].includes(e.key)){e.preventDefault();key(e)}});
+w.addEventListener('keydown',e=>{if(e.target.tagName==='SELECT')return;if(!sourceBox.hidden||!viewer.hidden||!codeView.hidden||e.key.toLowerCase()==='k'||e.key.toLowerCase()==='c'||e.key.toLowerCase()==='s'||[' ','ArrowRight','PageDown','ArrowLeft','PageUp','Home','End'].includes(e.key)){e.preventDefault();key(e)}});
 updateNotes()
 }
 setInterval(()=>{if(w&&!w.closed&&startTime){let n=Math.floor((Date.now()-startTime)/1000),o=w.document.querySelector('#timer');if(o){o.textContent=clock(n);o.style.color=n>=660?Y:T}}},500);
@@ -829,6 +916,13 @@ function key(e){
 if(e.ctrlKey||e.altKey||e.metaKey)return;
 let k=e.key.toLowerCase();
 if(e.repeat)return;
+if(!codeView.hidden){
+ if(k==='escape'||k==='k')codeView.hidden=true;
+ else if(['arrowright','arrowdown','arrowleft','arrowup','pagedown','pageup',' '].includes(k))codeTab(selectedFile==='demo_rf.h'?'demo_rf.c':'demo_rf.h');
+ else if(k==='enter'&&e.target.tagName==='BUTTON')return;
+ e.preventDefault();return
+}
+if(k==='k'&&sourceBox.hidden){e.preventDefault();if(viewer.hidden)viewCode(scene===6&&!step?'select_ant':'header');else viewCode('card',rankedCards[whichCard].refs[0]);return}
 if(!sourceBox.hidden){
  if(k==='escape'||k==='s')closeSource();
  else if(['arrowright','arrowdown','pagedown',' '].includes(k))pickSource(selected+1);
@@ -857,10 +951,13 @@ else if(k==='arrowdown')go(startOf(Math.min(talk.length-1,scene+1)))
 else if(k==='home')go(0);else if(k==='end')go(list.length-1);
 else if(k==='p')pop();else if(k==='f')full();else if(k==='a'){still=!still;paint();notice(still?'静态模式':'动画模式')}
 }
+// 画面在 pointerup 时已经响应。拦下触摸生成的第二次点击，避免点中新弹出的按钮。
+$('#screen').addEventListener('touchend',e=>{if(e.cancelable)e.preventDefault()},{passive:false});
 let startXY=null;
-window.addEventListener('pointerdown',e=>{if(!sourceBox.hidden||e.target.closest('#nav,#menu,#evidence,#cardsRead,#sourceOpen')||e.button!==0)return;startXY=[e.clientX,e.clientY]})
-window.addEventListener('pointerup',e=>{if(!startXY)return;let [x,y]=startXY;startXY=null;if(e.target.closest('#nav,#menu,#evidence,#cardsRead,#sourceOpen')||$('#menu').classList.contains('open'))return;
+window.addEventListener('pointerdown',e=>{if(!sourceBox.hidden||e.target.closest('#nav,#menu,#listing,#evidence,#cardsRead,#sourceOpen')||e.button!==0)return;startXY=[e.clientX,e.clientY]})
+window.addEventListener('pointerup',e=>{if(!startXY)return;let [x,y]=startXY;startXY=null;if(e.target.closest('#nav,#menu,#listing,#evidence,#cardsRead,#sourceOpen')||$('#menu').classList.contains('open'))return;
 let dx=e.clientX-x,dy=e.clientY-y;
+const codeRow=e.target.closest('[data-code]');if(codeRow&&Math.abs(dx)<14&&Math.abs(dy)<14){viewCode(codeRow.dataset.code);return}
 const row=e.target.closest('[data-kb]');if(row&&Math.abs(dx)<14&&Math.abs(dy)<14){showCard(+row.dataset.kb);return}
 const hit=e.target.closest('[data-source]');if(hit&&Math.abs(dx)<14&&Math.abs(dy)<14){sourceBox.hidden=false;pickSource(+hit.dataset.source);return}
 if(Math.abs(dx)>55&&Math.abs(dx)>Math.abs(dy))move(dx<0?1:-1);else if(Math.abs(dy)<25){if(e.clientY>innerHeight*.9&&e.pointerType==='touch'){peek();return}move(e.clientX<innerWidth*.24?-1:1)}})

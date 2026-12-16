@@ -5,7 +5,9 @@ description: 将独立领域知识仓的改动提交，并按用户要求上传 
 
 # 知识仓上库
 
-沿用用户指定、宿主绑定或本轮已确认的知识根和执行端。上下文没有目标时才询问缺少的知识根或执行端。实际知识根必须是独立 Git 仓根，不能按 Skill 安装位置、其他仓库路径或示例目录推断目标。上库覆盖这个仓的全部变更，执行器使用 `git add .`。
+宿主管理知识库时，只使用本次授权的主库与执行端。未设主库、已停用或目标无法核实时，停止知识操作，请用户在宿主中检查主库和开关。用户路径、历史绑定、工作区候选不能覆盖授权。工具缺失时，只有宿主明确允许才可对同一目标使用 CLI。遇到拒绝、占用或失败时报告原因，不换库、不绕过工具或清锁。
+
+独立使用时，沿用用户指定或本轮已确认的知识根和执行端。上下文没有目标时才询问缺少的知识根或执行端。实际知识根必须是独立 Git 仓根，不能按 Skill 安装位置、其他仓库路径或示例目录推断目标。上库覆盖这个仓的全部变更，执行器使用 `git add .`。
 
 当前会话提供 `knowledge_repo_status` 和 `knowledge_repo_commit` 时，使用同一知识根绑定的 MCP。采用 CLI 时，在已确认的执行端读取目标知识根下的 `AGENTS.md`、`config.yml`，用 `knowledge doctor --knowledge-root "<知识根绝对路径>" --json` 核对目标和版本。从检查变更到提交、上传都显式传入同一个 `--knowledge-root`，用户确认的范围对应同一个根。明确缺少 CLI、启动入口或运行依赖时，用 `hs-knowledge-setup` 修复同一执行端，复查后继续原调用方式。绑定、连接或业务错误按实际回执处理。
 
@@ -17,7 +19,7 @@ description: 将独立领域知识仓的改动提交，并按用户要求上传 
 knowledge repo status --knowledge-root "<知识根绝对路径>" --json
 ```
 
-以 `status=ok`、`phase=ready` 的回执核对 `data.knowledge_root`、`branch`、`pending_commits` 和 `changes`；向用户回显实际变更集。`pending_commits` 按 `origin/master..HEAD` 计算，不能换成其他基线。存在未合入提交时，还要回显 `latest_commit.message` 原正文与 `latest_commit.change_id`，说明本次将修改最新一笔并保留这些内容。
+以 `status=ok`、`phase=ready` 的回执核对 `data.knowledge_root` 与授权知识根一致，向用户回显实际 Git 仓根、执行端、`branch`、`latest_commit.sha`、`pending_commits` 和 `changes`。`pending_commits` 按 `origin/master..HEAD` 计算，不能换成其他基线。存在未合入提交时，还要回显 `latest_commit.message` 原正文与 `latest_commit.change_id`，说明本次将修改最新一笔并保留这些内容。
 
 DTS 只能来自用户本轮提供的值、上下文中已明确确认的值，或经用户确认沿用的 `data.dts` 历史记录。记录不是自动授权：尚未确认时，用中文提供「沿用上次 <DTS>」和「输入新单号」；没有可用值时索取单号，不编造。用户已经明确提供或确认的本次 DTS 不重复询问。
 
@@ -38,6 +40,8 @@ Feature or Bugfix:Feature
 保留 DTS 后的空行。`DOMAIN` 取实际仓目录名中 `himate-knowledge-` 后的首段并转大写：`himate-knowledge-wifi-mp`、`himate-knowledge-wifi-xxx` 都是 `WIFI`，`himate-knowledge-bluetooth-lab-xxx` 是 `BLUETOOTH`；后缀不参与。目录名无法确定 domain 时询问 Team，不固定成 WIFI。摘要和模板由 Skill 生成，CLI 只接收完整 `message` 原文。
 
 `pending_commits > 0` 时，执行器必须使用 `git commit --amend --no-edit`，保留最新提交原正文与 Change-Id。此时不生成或传入新 `message`，也不按本次摘要、DTS 或 Team 重写旧正文；本次确认的 DTS 可作为本地记录单独传入。
+
+提交或提交并上传前，先核对当前授权的知识根、主机和账户仍与确认时一致。跨轮确认、等待或恢复后在同一目标重新取状态，复核分支、HEAD、实际变更集、提交方式和上传范围。任一项变化或无法核实都要停止，旧确认对新旧两库均无效。先展示新的范围并重新取得授权。
 
 调用 `knowledge_repo_commit`，输入仅使用：
 

@@ -14,6 +14,8 @@
 
 ## 提案、调研与历史记录
 
+- **多项目、多知识库**　[总体设计](proposals/multi-library/README.md) · [三阶段交付清单](proposals/multi-library/plan.md) · [场景索引](proposals/multi-library/cases.md)
+
 现行操作以各包的使用手册为准。提案描述计划中的能力，研究记录注明当时的版本和证据范围。
 
 - **待评审的产品方案**　[存量文档提交检查](proposals/document-submission-review.md)

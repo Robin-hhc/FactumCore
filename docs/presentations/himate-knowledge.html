@@ -540,10 +540,10 @@ function engineeringTakeaway(){
   '<text x="831" y="'+y+'" text-anchor="middle" fill="'+W+'" font-size="76" font-weight="620">'+lead+
   '<tspan fill="'+c+'">'+focus+'</tspan>'+mark+'</text>',delay);
  return fade+backdrop+
-  fx(txt(826,244,'芯片研发中，',60,W,'middle',560),.1)+
-  phrase(391,'我们既要知道','代码是怎么写的','，',T,2.8)+
-  phrase(528,'也要知道','当初为什么这样写','，',Y,6.1)+
-  phrase(665,'以及','今天还能不能这样写','。',B,9.4)
+  fx(txt(826,244,'芯片研发中，',60,W,'middle',560),0)+
+  phrase(391,'我们既要知道','代码是怎么写的','，',T,.15)+
+  phrase(528,'也要知道','当初为什么这样写','，',Y,.30)+
+  phrase(665,'以及','今天还能不能这样写','。',B,.45)
 }
 function rivals(k){return k?engineeringTakeaway():wikiOrigins()}
 function architecture(){
@@ -936,7 +936,7 @@ q('#part').textContent=two(idx+1)+' / '+list.length+'　·　'+item.title;
 q('#title').textContent=item.head;
 q('#now').textContent=item.say;
 q('#time').textContent=clock(item.at)+' — '+clock(item.at+item.sec);
-q('#after').textContent=isTakeaway()?'停两秒，再按 → 切换到 OpenFlow':next?next.head:'已到最后一幕';
+q('#after').textContent=next?next.head:'已到最后一幕';
 q('#skip').value=scene;
 }
 function pop(){

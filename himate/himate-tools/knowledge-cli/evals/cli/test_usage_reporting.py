@@ -368,3 +368,234 @@ def test_public_cli_gap_only_ack_and_export(modules):
     code, exported = cli('export', {'knowledge_base_id': 'wifi'}, root=root)
     assert code == 0
     assert exported['data']['snapshots'][0]['coverage']['incomplete'] is True
+
+
+def vote(**changes):
+    return {'feedback_id': 'a' * 32, 'revision': 1, 'card_id': 'demo', 'title': '聚合条件',
+            'content_revision': 'c' * 64, 'verdict': 'issue', 'reason': 'missing_condition',
+            'note': '补充能力协商条件。', 'occurred_at': int(datetime.now(timezone.utc).timestamp() * 1000), **changes}
+
+
+def feedback_summary(receiver):
+    from urllib.request import urlopen
+    with urlopen(receiver[1] + '/api/feedback?days=7&environment=production') as response:
+        return json.load(response)
+
+
+def test_feedback_stays_local_until_manual_upload_and_never_increments_usage(modules, receiver):
+    _, reporting, root = modules
+    assert cli('feedback-sync', {'events': []}, root=root)[1]['data'] == {
+        'reporting': 'disabled', 'destination': None, 'acknowledged': []}
+    configure(reporting, root, receiver)
+    info = cli('feedback-sync', {'events': []}, root=root)[1]['data']
+    assert info['reporting'] == 'manual' and len(info['destination']) == 64
+    event = vote()
+    request = {'destination': info['destination'], 'events': [event]}
+    for _ in range(2):
+        code, received = cli('feedback-sync', request, root=root)
+        assert code == 0 and received['phase'] == 'synced'
+        assert received['data']['acknowledged'] == [{'feedback_id': event['feedback_id'], 'revision': 1}]
+        assert receiver[2] not in str(received) and event['note'] not in str(received)
+    assert feedback_summary(receiver)['totals']['total'] == 0
+    assert cli('upload-status', root=root)[1]['data']['pending_feedback'] == 1
+    assert cli('upload', root=root)[1]['data']['uploaded_feedback'] == 1
+    assert cli('upload', root=root)[1]['data']['uploaded_feedback'] == 0
+    assert feedback_summary(receiver)['cards'][0]['entries'][0]['note'] == event['note']
+    assert reporting.export_snapshots(root, SOURCE, {'knowledge_base_id': 'wifi'})['snapshots'] == []
+    with reporting._db(SOURCE) as db:
+        assert db.execute('SELECT payload FROM feedback_outbox').fetchone()[0] is None
+
+
+def test_daily_feedback_edits_withdrawal_and_late_retries(modules, receiver):
+    _, reporting, root = modules
+    configure_daily(reporting, root, receiver[1], receiver[2])
+    info = reporting.sync_feedback(root, SOURCE, {'events': []})
+    assert info['reporting'] == 'scheduled'
+    now = datetime.now(timezone.utc)
+    issue = vote()
+    accurate = vote(revision=2, verdict='accurate', reason='', note='')
+    withdrawn = vote(revision=3, verdict='withdrawn', reason='', note='')
+    for index, event in enumerate([issue, accurate, withdrawn]):
+        reporting.sync_feedback(root, SOURCE, {'destination': info['destination'], 'events': [event, issue]})
+        result = reporting.run_due(SOURCE, now=now + timedelta(days=index))
+        assert result['uploaded_feedback'] == 1 and result['uploaded_days'] == 0
+        assert reporting.run_due(SOURCE, now=now + timedelta(days=index))['attempted'] == 0
+        assert feedback_summary(receiver)['totals'] == {
+            'total': int(index != 2), 'issue': int(index == 0), 'accurate': int(index == 1)}
+    reporting.sync_feedback(root, SOURCE, {'destination': info['destination'], 'events': [accurate]})
+    assert reporting.upload(root, SOURCE)['uploaded_feedback'] == 0
+
+
+def test_feedback_failures_do_not_replay_usage_and_late_ack_cannot_erase_edit(modules, receiver, monkeypatch):
+    usage, reporting, root = modules
+    configure(reporting, root, receiver)
+    target = reporting.sync_feedback(root, SOURCE, {'events': []})['destination']
+    usage.record(root, SOURCE, 'read', {'card_id': 'demo'})
+    reporting.sync_feedback(root, SOURCE, {'events': [vote()], 'destination': target})
+    real_send = reporting.send_snapshot
+
+    def bad_ack(*args, **kwargs):
+        ack = real_send(*args, **kwargs)
+        if 'feedback' in args[2]:
+            ack['digest'] = '0' * 64
+        return ack
+
+    monkeypatch.setattr(reporting, 'send_snapshot', bad_ack)
+    result = reporting.upload(root, SOURCE)
+    assert result['uploaded_days'] == 1 and result['feedback_error'] == 'FEEDBACK_ACK_INVALID'
+    assert reporting.upload_status(root, SOURCE)['pending_feedback'] == 1
+
+    def edit_during_post(*args, **kwargs):
+        assert 'feedback' in args[2]
+        reporting.sync_feedback(root, SOURCE, {'destination': target, 'events': [vote(revision=2, note='新说明')]})
+        return real_send(*args, **kwargs)
+
+    monkeypatch.setattr(reporting, 'send_snapshot', edit_during_post)
+    assert reporting.upload(root, SOURCE)['uploaded_feedback'] == 1
+    assert reporting.upload_status(root, SOURCE)['pending_feedback'] == 1
+    monkeypatch.setattr(reporting, 'send_snapshot', real_send)
+    assert reporting.upload(root, SOURCE)['uploaded_feedback'] == 1
+    assert feedback_summary(receiver)['cards'][0]['entries'][0]['note'] == '新说明'
+    assert reporting.upload_status(root, SOURCE)['pending_feedback'] == 0
+
+
+def test_feedback_requires_original_profile_and_pins_pending_destination(modules, receiver):
+    _, reporting, root = modules
+    configure(reporting, root, receiver)
+    target = reporting.sync_feedback(root, SOURCE, {'events': []})['destination']
+    request = {'destination': target, 'events': [vote()]}
+    reporting.sync_feedback(root, SOURCE, request)
+    configure(reporting, root, receiver, environment='test')
+    with pytest.raises(reporting.NodeError) as changed:
+        reporting.sync_feedback(root, SOURCE, request)
+    assert changed.value.code == 'FEEDBACK_DESTINATION_CHANGED'
+    assert reporting.upload(root, SOURCE)['uploaded_feedback'] == 0
+    assert reporting.upload_status(root, SOURCE)['held_feedback'] == 1
+    configure(reporting, root, receiver, enabled=False, environment='production')
+    with pytest.raises(reporting.NodeError) as disabled:
+        reporting.sync_feedback(root, SOURCE, request)
+    assert disabled.value.code == 'USAGE_REPORTING_NOT_CONFIGURED'
+    configure(reporting, root, receiver, enabled=True)
+    assert reporting.upload(root, SOURCE)['uploaded_feedback'] == 1
+
+
+def test_feedback_conflict_and_invalid_input_roll_back_batch(modules):
+    _, reporting, root = modules
+    configure(reporting, root, (None, 'http://127.0.0.1:1', 'test'))
+    target = reporting.sync_feedback(root, SOURCE, {'events': []})['destination']
+    original = vote()
+    for changes in ({'revision': True}, {'note': 'x' * 121}, {'reason': ''}, {'reason': ['other']},
+                    {'card_id': 'bad\nid'}, {'question': 'private'}, {'occurred_at': 0}, {'verdict': 'accurate'},
+                    {'note': 'changed'}, {'revision': 2, 'content_revision': 'b' * 64}):
+        with pytest.raises(reporting.NodeError):
+            reporting.sync_feedback(root, SOURCE, {'destination': target, 'events': [original, {**original, **changes}]})
+    assert reporting.upload_status(root, SOURCE)['pending_feedback'] == 0
+
+
+def test_feedback_http_unavailable_keeps_queue_and_usage_failure_does_not_block_retry(modules, receiver, monkeypatch):
+    usage, reporting, root = modules
+    configure_daily(reporting, root, receiver[1], receiver[2])
+    target = reporting.sync_feedback(root, SOURCE, {'events': []})['destination']
+    usage.record(root, SOURCE, 'read', {'card_id': 'demo'})
+    event = vote(note='逐条定位，等待补传。')
+    reporting.sync_feedback(root, SOURCE, {'destination': target, 'events': [event]})
+    real_send = reporting.send_snapshot
+
+    def old_collector(address, token, payload, **kwargs):
+        if kwargs.get('endpoint') == '/api/feedback':
+            raise reporting.HTTPError(address, 404, 'not found', {}, None)
+        return real_send(address, token, payload, **kwargs)
+
+    monkeypatch.setattr(reporting, 'send_snapshot', old_collector)
+    now = datetime.now(timezone.utc)
+    first = reporting.run_due(SOURCE, now=now)
+    assert first['uploaded_days'] == 1 and first['uploaded_feedback'] == 0
+    status = reporting.upload_status(root, SOURCE)
+    assert status['pending_feedback'] == 1 and status['feedback_error'] == 'USAGE_UPLOAD_HTTP_404'
+    assert event['note'] not in json.dumps(status, ensure_ascii=False)
+    assert feedback_summary(receiver)['totals']['total'] == 0
+
+    def fail_usage(address, token, payload, **kwargs):
+        if 'feedback' not in payload:
+            raise OSError('daily counts temporarily unavailable')
+        return real_send(address, token, payload, **kwargs)
+
+    monkeypatch.setattr(reporting, 'send_snapshot', fail_usage)
+    usage.record(root, SOURCE, 'search', {'matches': []})
+    second = reporting.run_due(SOURCE, now=now + timedelta(days=1))
+    assert second['uploaded_days'] == 0 and second['uploaded_feedback'] == 1
+    assert feedback_summary(receiver)['totals']['issue'] == 1
+    monkeypatch.setattr(reporting, 'send_snapshot', real_send)
+    last = reporting.upload(root, SOURCE)
+    assert last['uploaded_days'] == 1 and last['uploaded_feedback'] == 0
+
+
+def test_feedback_before_usage_database_initialization_and_after_legacy_upgrade(modules, receiver):
+    usage, reporting, root = modules
+    configure(reporting, root, receiver)
+    with reporting._db(SOURCE, write=True) as db:
+        db.execute('DROP TABLE feedback_outbox')
+    status = reporting.upload_status(root, SOURCE)
+    assert status['pending_feedback'] == 0 and status['held_feedback'] == 0
+    assert not usage._path(SOURCE).exists()
+    target = reporting.sync_feedback(root, SOURCE, {'events': []})['destination']
+    assert not usage._path(SOURCE).exists()
+    reporting.sync_feedback(root, SOURCE, {'destination': target, 'events': [vote()]})
+    assert reporting.upload(root, SOURCE)['uploaded_feedback'] == 1
+    assert feedback_summary(receiver)['totals']['total'] == 1
+
+
+def test_feedback_same_name_across_checkouts_cannot_reuse_destination(modules, receiver):
+    _, reporting, root = modules
+    other = root.parent / 'other-checkout'
+    (other / 'knowledge').mkdir(parents=True)
+    (other / 'docs-raw').mkdir()
+    (other / 'config.yml').write_text('knowledge: test\n', encoding='utf-8')
+    for directory in (root, other):
+        configure(reporting, directory, receiver)
+    first, second = (reporting.sync_feedback(directory, SOURCE, {'events': []})['destination']
+                     for directory in (root, other))
+    request = {'destination': first, 'events': [vote()]}
+    reporting.sync_feedback(root, SOURCE, request)
+    with pytest.raises(reporting.NodeError) as wrong_root:
+        reporting.sync_feedback(other, SOURCE, request)
+    assert wrong_root.value.code == 'FEEDBACK_DESTINATION_CHANGED'
+    assert reporting.upload(other, SOURCE)['uploaded_feedback'] == 0
+    reporting.sync_feedback(other, SOURCE, {'destination': second, 'events': [
+        vote(verdict='accurate', reason='', note='')]})
+    assert reporting.upload(other, SOURCE)['uploaded_feedback'] == 1
+    assert reporting.upload_status(root, SOURCE)['pending_feedback'] == 1
+    assert reporting.upload(root, SOURCE)['uploaded_feedback'] == 1
+    assert feedback_summary(receiver)['totals'] == {'total': 2, 'issue': 1, 'accurate': 1}
+
+
+def test_feedback_daily_lease_blocks_manual_upload_but_not_new_votes(modules, receiver, monkeypatch):
+    from concurrent.futures import ThreadPoolExecutor
+    _, reporting, root = modules
+    configure_daily(reporting, root, receiver[1], receiver[2])
+    destination = reporting.sync_feedback(root, SOURCE, {'events': []})['destination']
+    reporting.sync_feedback(root, SOURCE, {'destination': destination, 'events': [vote()]})
+    entered, resume = threading.Event(), threading.Event()
+    real_send = reporting.send_snapshot
+
+    def hold_post(*args, **kwargs):
+        entered.set()
+        assert resume.wait(timeout=10)
+        return real_send(*args, **kwargs)
+
+    monkeypatch.setattr(reporting, 'send_snapshot', hold_post)
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        daily = pool.submit(reporting.run_due, SOURCE)
+        try:
+            assert entered.wait(timeout=5)
+            with pytest.raises(reporting.NodeError) as busy:
+                reporting.upload(root, SOURCE)
+            assert busy.value.code == 'USAGE_UPLOAD_BUSY'
+            withdrawn = vote(revision=2, verdict='withdrawn', reason='', note='')
+            reporting.sync_feedback(root, SOURCE, {'destination': destination, 'events': [withdrawn]})
+        finally:
+            resume.set()
+        assert daily.result()['uploaded_feedback'] == 1
+    assert reporting.upload_status(root, SOURCE)['pending_feedback'] == 1
+    assert reporting.upload(root, SOURCE)['uploaded_feedback'] == 1
+    assert feedback_summary(receiver)['totals']['total'] == 0

@@ -188,7 +188,8 @@ def _initial_upload(tool_root, entries):
         root = Path(entry["root"])
         try:
             identity = {key: config[key] for key in ("knowledge_base_id", "knowledge_base_name", "environment")}
-            if not reporting.export_snapshots(root, tool_root, identity)["snapshots"]:
+            if (not reporting.export_snapshots(root, tool_root, identity)["snapshots"]
+                    and not reporting.upload_status(root, tool_root).get("pending_feedback")):
                 results.append({"knowledge_base_id": config["knowledge_base_id"], "status": "no_data"})
                 continue
             uploaded = reporting.upload(root, tool_root)

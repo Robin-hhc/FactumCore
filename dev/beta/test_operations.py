@@ -48,14 +48,15 @@ class CommandsTest(unittest.TestCase):
                   'patrol workflow query panel review lint apply status').split()
         full = operations.declared_cli(runtime, groups)
         for action in ('source resolve-source', 'maintain references', 'maintain audit-references',
-                       'panel raw-save', 'panel intake-save', 'raw preflight', 'ingest check'):
+                       'panel raw-save', 'panel intake-save', 'raw preflight', 'ingest check', 'usage feedback-sync'):
             self.assertIn(action, full)
         self.assertNotIn('usage collector', full)
 
     def test_only_business_calls_receive_the_explicit_target(self):
         root = self.base / 'library A'
         for call in ('read shared', 'doctor', 'query search Aster', 'maintain reindex',
-                     'usage upload', 'usage summary', 'usage configure', 'repo commit', 'raw save', 'workflow status'):
+                     'usage upload', 'usage summary', 'usage configure', 'usage feedback-sync',
+                     'repo commit', 'raw save', 'workflow status'):
             with self.subTest(call=call):
                 self.assertEqual(operations.root_option(tuple(call.split()), root), ['--knowledge-root', str(root)])
         for call in ('--version', 'setup --dependencies-only', 'install-command --bin-dir /bin',
@@ -121,6 +122,29 @@ class CommandsTest(unittest.TestCase):
         commands = operations.cli_commands('  workflow  Control tasks', lambda _:
             'usage: knowledge workflow {status,claim,release,discard,recover} [--run-id ID]')
         self.assertEqual(set(commands), {'--version'} | {'workflow ' + action for action in actions})
+
+    def test_feedback_submission_and_retry_are_scoped_and_receipts_are_minimal(self):
+        source = Path(__file__).resolve().parents[2] / 'himate/himate-tools/knowledge-mcp/src'
+        runner = operations.Matrix(Namespace(run=self.base / 'isolated', deployment='linux'))
+        runner.report.update(advertised_cli=[], command_map={})
+        self.assertIsNone(runner.exercise_feedback(None))
+        runner.report.update(advertised_cli=['usage feedback-sync'], command_map=operations.mcp_definitions(source))
+        self.assertEqual(runner.report['command_map']['feedback-sync'], 'knowledge_feedback_sync')
+        operations.write(runner.library / 'knowledge/rules/shared.md', 'Aster retry')
+        profile = {'reporting': 'scheduled', 'destination': '3' * 64, 'acknowledged': []}
+        ack = {**profile, 'acknowledged': [{'feedback_id': 'a' * 32, 'revision': 1}]}
+        for extra in ({}, {'note': 'leaked'}, {'token': 'leaked'}):
+            with patch.object(runner, 'cli', side_effect=[profile, ack]) as cli, \
+                    patch.object(runner, 'tool', return_value={**ack, **extra}) as tool:
+                if extra:
+                    with self.assertRaisesRegex(AssertionError, 'host feedback acknowledgement'):
+                        runner.exercise_feedback(tool)
+                    continue
+                event = runner.exercise_feedback(tool)
+                request = {'events': [event], 'destination': profile['destination']}
+                tool.assert_called_once_with('feedback_sync', request)
+                cli.assert_called_with('usage', 'feedback-sync', request=request)
+                self.assertNotIn(event['note'], json.dumps(runner.report))
 
     def test_added_tools_and_expected_blocks_cannot_replace_success(self):
         report = {'advertised_cli': ['read'], 'advertised_mcp': ['knowledge_op'], 'steps': [

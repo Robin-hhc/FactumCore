@@ -16,7 +16,7 @@ from urllib.parse import urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 from uuid import uuid4
 
-from . import usage
+from . import usage, usage_feedback
 from .protocol import NodeError
 
 
@@ -54,6 +54,7 @@ def _db(tool_root, *, write=False):
                 db.execute('''CREATE TABLE IF NOT EXISTS attempts(root_key TEXT PRIMARY KEY,
                     last_attempt_at TEXT,last_success_at TEXT,last_daily_attempt TEXT,last_error TEXT)''')
                 db.execute('CREATE TABLE IF NOT EXISTS upload_lock(id INTEGER PRIMARY KEY,owner TEXT NOT NULL,expires REAL NOT NULL)')
+                usage_feedback.initialize(db)
                 db.execute('''CREATE TABLE IF NOT EXISTS deployment_profiles(root_key TEXT PRIMARY KEY,
                     policy_id TEXT NOT NULL,revision INTEGER NOT NULL,digest TEXT NOT NULL,workspace_id TEXT NOT NULL)''')
                 db.execute('''CREATE TABLE IF NOT EXISTS deployment_policies(policy_id TEXT PRIMARY KEY,
@@ -234,7 +235,9 @@ def upload_status(root, tool_root):
         if owned:
             result['deployment'] = {key: owned[key] for key in ('policy_id', 'revision', 'workspace_id')}
         with _db(tool_root) as db:
-            row = db.execute('SELECT * FROM attempts WHERE root_key=?', (usage.root_key(root),)).fetchone()
+            key = usage.root_key(root)
+            result.update(usage_feedback.status(db, key, _target(config, key)))
+            row = db.execute('SELECT * FROM attempts WHERE root_key=?', (key,)).fetchone()
             if row:
                 result.update({k: row[k] for k in result if k in row.keys()})
     return result
@@ -245,8 +248,8 @@ class _NoRedirect(HTTPRedirectHandler):
         return None
 
 
-def send_snapshot(address, token, payload):
-    request = Request(address + '/api/ingest', data=json.dumps(payload, ensure_ascii=False, sort_keys=True,
+def send_snapshot(address, token, payload, *, endpoint='/api/ingest'):
+    request = Request(address + endpoint, data=json.dumps(payload, ensure_ascii=False, sort_keys=True,
                       separators=(',', ':')).encode('utf-8'), method='POST',
                       headers={'Content-Type': 'application/json', 'Authorization': 'Bearer ' + token})
     with build_opener(_NoRedirect).open(request, timeout=8) as response:
@@ -267,6 +270,53 @@ def _target(config, key):
                                     config['environment'], key]).encode('utf-8')).hexdigest()
 
 
+def sync_feedback(root, tool_root, request):
+    key = usage.root_key(_root(root))
+    if not request.get('events'):
+        config = _profile(root, tool_root)
+        return usage_feedback.record(None, tool_root, key, config, _target(config, key) if config else None, request)
+    # Check the destination in the same transaction as the enqueue.
+    with _db(tool_root, write=True) as db:
+        row = db.execute('SELECT config FROM profiles WHERE root_key=?', (key,)).fetchone()
+        config = json.loads(row['config']) if row else None
+        return usage_feedback.record(db, tool_root, key, config, _target(config, key) if config else None, request)
+
+
+def _upload_error(failure):
+    if isinstance(failure, HTTPError):
+        return 'USAGE_UPLOAD_HTTP_' + str(failure.code)
+    if isinstance(failure, (URLError, OSError, TimeoutError)):
+        return 'USAGE_UPLOAD_UNREACHABLE'
+    return getattr(failure, 'code', 'USAGE_UPLOAD_FAILED')
+
+
+def _upload_feedback(tool_root, config, key, owner):
+    target = _target(config, key)
+    with _db(tool_root) as db:
+        rows = db.execute('''SELECT feedback_id,revision,payload FROM feedback_outbox
+            WHERE root_key=? AND target=? AND payload IS NOT NULL ORDER BY rowid''', (key, target)).fetchall()
+    uploaded, error = 0, None
+    for row in rows:
+        issue = None
+        try:
+            payload = json.loads(row['payload'])
+            ack = send_snapshot(config['collector_url'], config['token'], payload, endpoint='/api/feedback')
+            usage_feedback.verify_ack(ack, payload)
+            uploaded += 1
+        except Exception as failure:
+            issue = error = _upload_error(failure)
+        # The user may have edited or withdrawn the vote during the POST.
+        # Retain the revision fence after success, but discard the free text.
+        with _db(tool_root, write=True) as db:
+            db.execute('''UPDATE feedback_outbox SET error=?,payload=?
+                WHERE root_key=? AND target=? AND feedback_id=? AND revision=?''',
+                       (issue, row['payload'] if issue else None, key, target, row['feedback_id'], row['revision']))
+            db.execute('UPDATE upload_lock SET expires=? WHERE owner=?', (time.time() + 120, owner))
+        if issue and issue not in ('USAGE_UPLOAD_HTTP_400', 'USAGE_UPLOAD_HTTP_409'):
+            break  # Offline, unsupported or unauthenticated receivers affect all votes.
+    return uploaded, error
+
+
 def _record_attempt(tool_root, key, timestamp, *, daily=False, error=None, success=False):
     with _db(tool_root, write=True) as db:
         db.execute('INSERT OR IGNORE INTO attempts(root_key) VALUES(?)', (key,))
@@ -282,12 +332,12 @@ def upload(root, tool_root, request=None, *, now=None, sender=None, daily=False)
     if request not in (None, {}):
         raise NodeError('INVALID_USAGE_REQUEST', 'Upload accepts no endpoint or identity overrides; configure first')
     root, timestamp = _root(root), _now(now)
-    config = _profile(root, tool_root)
-    if not config or not config['enabled']:
-        raise NodeError('USAGE_REPORTING_NOT_CONFIGURED', 'Enable usage reporting for this execution account and knowledge root first')
     key, uploaded, skipped, error = usage.root_key(root), 0, 0, None
     from .usage_collection_protocol import snapshot_digest
     with _lease(tool_root) as owner:
+        config = _profile(root, tool_root)
+        if not config or not config['enabled']:
+            raise NodeError('USAGE_REPORTING_NOT_CONFIGURED', 'Enable usage reporting for this execution account and knowledge root first')
         if daily:
             with _db(tool_root) as db:
                 row = db.execute('SELECT last_daily_attempt FROM attempts WHERE root_key=?', (key,)).fetchone()
@@ -331,14 +381,12 @@ def upload(root, tool_root, request=None, *, now=None, sender=None, daily=False)
                     db.execute('UPDATE upload_lock SET expires=? WHERE owner=?', (time.time() + 120, owner))
                 uploaded += 1
         except Exception as failure:
-            if isinstance(failure, HTTPError):
-                error = 'USAGE_UPLOAD_HTTP_' + str(failure.code)
-            elif isinstance(failure, (URLError, OSError, TimeoutError)):
-                error = 'USAGE_UPLOAD_UNREACHABLE'
-            else:
-                error = getattr(failure, 'code', 'USAGE_UPLOAD_FAILED')
+            error = _upload_error(failure)
+        uploaded_feedback, feedback_error = _upload_feedback(tool_root, config, key, owner)
+        error = error or feedback_error
         _record_attempt(tool_root, key, timestamp, daily=daily, error=error, success=error is None)
     return {'status': 'failed' if error else 'uploaded', 'uploaded_days': uploaded, 'skipped_days': skipped,
+            'uploaded_feedback': uploaded_feedback, 'feedback_error': feedback_error,
             'error': error, 'retry': 'next_daily_run_or_manual_upload' if error else None}
 
 
@@ -359,10 +407,13 @@ def run_due(tool_root, *, now=None):
     return {'status': 'failed' if any(r['status'] == 'failed' for r in results) else 'completed',
             'attempted': sum(r['status'] != 'skipped' for r in results),
             'failed': sum(r['status'] == 'failed' for r in results),
+            'uploaded_feedback': sum(r.get('uploaded_feedback', 0) for r in results),
             'uploaded_days': sum(r['uploaded_days'] for r in results), 'results': results}
 
 
 def dispatch(action, root, tool_root, request):
+    if action == 'feedback-sync':
+        return sync_feedback(root, tool_root, request), 'synced'
     if action == 'export':
         return export_snapshots(root, tool_root, request), 'exported'
     if action == 'configure':

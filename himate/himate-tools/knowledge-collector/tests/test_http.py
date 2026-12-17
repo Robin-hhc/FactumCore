@@ -3,6 +3,9 @@
 from copy import deepcopy
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
+import csv
+import io
+import time
 import http.client
 import hashlib
 import importlib
@@ -257,3 +260,131 @@ def test_mixed_citation_coverage_is_partial_until_every_source_is_observed(recei
     complete = request(receiver, "/api/summary", token=False)[1]
     assert complete["state"] == "ready" and complete["coverage"]["citations"] == "observed"
     assert complete["totals"]["citations"] == 3
+
+
+def vote(*, revision=1, verdict="issue", **fields):
+    return {"schema_version": "1.0", "knowledge_base_id": "wifi", "knowledge_base_name": "WiFi",
+            "environment": "production", "source": {"store_id": "a" * 32, "root_key": "b" * 64},
+            "feedback": {"feedback_id": "c" * 32, "revision": revision, "card_id": "amsdu", "title": "发送条件",
+                         "content_revision": "d" * 64, "verdict": verdict,
+                         "reason": "missing_condition" if verdict == "issue" else "", "note": "",
+                         "occurred_at": int(time.time() * 1000), **fields}}
+
+
+def post_vote(receiver, payload, expected="accepted"):
+    status, ack, _ = request(receiver, "/api/feedback", payload)
+    digest = hashlib.sha256(json.dumps(payload, ensure_ascii=False, sort_keys=True,
+                                       separators=(",", ":")).encode()).hexdigest()
+    assert status == 200
+    assert ack == {"status": expected, "feedback_id": payload["feedback"]["feedback_id"],
+                   "revision": payload["feedback"]["revision"], "digest": digest}
+
+
+def test_feedback_replays_withdrawal_and_stale_delivery_do_not_affect_usage(receiver):
+    original = vote(verdict="accurate")
+    correction = vote(revision=2, note="缺少对端能力判断")
+    withdrawn = vote(revision=3, verdict="withdrawn")
+    post_vote(receiver, correction)
+    post_vote(receiver, correction, "duplicate")
+    post_vote(receiver, original, "stale")
+    assert request(receiver, "/api/feedback", vote(revision=2, note="another"))[0] == 409
+    assert request(receiver, "/api/feedback", vote(revision=3, card_id="different"))[0] == 409
+    data = request(receiver, "/api/feedback")[1]
+    assert data["totals"] == {"total": 1, "accurate": 0, "issue": 1}
+    assert data["cards"][0]["entries"][0]["note"] == "缺少对端能力判断"
+    assert request(receiver, "/api/summary")[1]["sources"] == []
+    assert request(receiver, "/api/ingest", snapshot())[0] == 200
+    post_vote(receiver, withdrawn)
+    post_vote(receiver, correction, "stale")
+    assert request(receiver, "/api/feedback")[1]["cards"] == []
+    assert len(request(receiver, "/api/feedback.csv")[1].splitlines()) == 1
+    assert request(receiver, "/api/summary")[1]["totals"] == snapshot()["totals"]
+    post_vote(receiver, vote(verdict="accurate", revision=4))
+    assert request(receiver, "/api/feedback")[1]["totals"]["accurate"] == 1
+
+
+def test_feedback_dashboard_versions_scope_and_window(receiver):
+    old = int((datetime.now(timezone.utc) - timedelta(days=10)).timestamp() * 1000)
+    post_vote(receiver, vote(occurred_at=old, feedback_id="0"*32))
+    post_vote(receiver, vote())
+    post_vote(receiver, vote(verdict="accurate", feedback_id="1"*32, content_revision="1"*64))
+    post_vote(receiver, vote(verdict="accurate", feedback_id="2"*32))
+    post_vote(receiver, dict(vote(), environment="test"))
+    post_vote(receiver, dict(vote(), knowledge_base_id="core"))
+    post_vote(receiver, dict(vote(), source={"store_id": "a"*32, "root_key": "e"*64}))
+    data = request(receiver, "/api/feedback?knowledge_base_id=wifi")[1]
+    assert data["totals"] == {"total": 4, "issue": 2, "accurate": 2}
+    assert len(data["cards"]) == 2
+    assert data["cards"][0]["issue"] == 2 and data["cards"][0]["accurate"] == 1
+    assert request(receiver, "/api/feedback?days=30&environment=all")[1]["totals"]["total"] == 7
+    assert request(receiver, "/api/feedback?environment=test")[1]["totals"]["issue"] == 1
+    assert len(request(receiver, "/api/feedback.csv?environment=test")[1].splitlines()) == 2
+    assert request(receiver, "/api/feedback?days=42")[0] == 400
+
+
+def test_feedback_auth_and_exact_wire_shape(receiver):
+    assert request(receiver, "/api/feedback", vote(), token=False)[0] == 401
+    assert request(receiver, "/api/feedback", vote(), headers={"Origin": "https://attacker.invalid"})[0] == 403
+    for path in ("/api/feedback", "/api/feedback.csv"):
+        assert request(receiver, path, headers={"Host": "attacker.invalid"})[0] == 403
+    for invalid in [dict(vote(), query="user text"), vote(note="x"*121), vote(revision=True),
+                    vote(reason=[]), vote(reason=""), vote(verdict="accurate", note="comment"),
+                    vote(verdict="withdrawn", reason="wrong"), vote(occurred_at=0), vote(occurred_at=2**53-1),
+                    vote(content_revision="../x"), vote(feedback_id="!"), vote(card_id="a\nb"),
+                    vote(note="a\x00b"), vote(card_body="private")]:
+        code, error, _ = request(receiver, "/api/feedback", invalid)
+        assert code == 400 and error["code"] == "INVALID_FEEDBACK"
+    assert request(receiver, "/api/feedback")[1]["totals"]["total"] == 0
+    post_vote(receiver, vote(note="字"*120))
+
+
+def test_feedback_concurrent_revisions_and_tombstones(receiver):
+    payloads = [vote(revision=n, verdict="withdrawn" if n == 8 else "issue") for n in (8, 1, 2, 7, 3, 6, 4, 5)]
+    with ThreadPoolExecutor(max_workers=5) as pool:
+        results = list(pool.map(lambda value: request(receiver, "/api/feedback", value), payloads))
+    assert all(status == 200 for status, _, _ in results)
+    assert request(receiver, "/api/feedback")[1]["cards"] == []
+
+
+def wait_until(check, seconds=8):
+    deadline = time.monotonic() + seconds
+    while not check():
+        assert time.monotonic() < deadline, "Timed out waiting for feedback CSV"
+        time.sleep(.05)
+
+
+def test_feedback_csv_preserves_old_file_when_locked_and_retries(receiver, collector, monkeypatch):
+    path = receiver["directory"] / "knowledge-feedback.csv"
+    path.write_bytes(b"previous")
+    blocked = threading.Event()
+    original = collector.feedback.CsvMirror._replace
+    def locked(self):
+        blocked.set()
+        raise PermissionError("Excel")
+    monkeypatch.setattr(collector.feedback.CsvMirror, "_replace", locked)
+    note = '=公式,"说明"\n下一行'
+    post_vote(receiver, vote(note=note, title="<img onerror=x>"))
+    assert blocked.wait(timeout=3)
+    assert path.read_bytes() == b"previous"
+    assert request(receiver, "/api/feedback")[1]["csv_pending"]
+    csv_body = request(receiver, "/api/feedback.csv")[1]
+    rows = list(csv.reader(io.StringIO(csv_body)))
+    assert rows[1][6:9] == ["有问题", "缺少条件", "'" + note]
+    monkeypatch.setattr(collector.feedback.CsvMirror, "_replace", original)
+    wait_until(lambda: not receiver["server"].mirror.pending)
+    assert path.read_bytes() == csv_body.encode("utf-8")
+    post_vote(receiver, vote(revision=2, verdict="withdrawn"))
+    wait_until(lambda: not receiver["server"].mirror.pending)
+    assert len(path.read_text(encoding="utf-8-sig").splitlines()) == 1
+
+
+def test_feedback_csv_rebuilt_on_restart_and_dashboard_controls(receiver, collector):
+    post_vote(receiver, vote())
+    wait_until(lambda: not receiver["server"].mirror.pending)
+    path = receiver["directory"] / "knowledge-feedback.csv"
+    path.unlink()
+    with collector.create_server(receiver["directory"], port=0) as restarted:
+        wait_until(lambda: not restarted.mirror.pending)
+        assert "发送条件" in path.read_text(encoding="utf-8-sig")
+    page = request(receiver, "/", token=False)[1]
+    assert "知识卡反馈" in page and "使用统计" in page and "/api/feedback.csv" in page

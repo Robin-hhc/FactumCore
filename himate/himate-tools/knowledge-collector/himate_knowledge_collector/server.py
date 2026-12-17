@@ -14,6 +14,7 @@ import sqlite3
 import unicodedata
 from urllib.parse import parse_qs, urlsplit
 
+from . import feedback
 from .errors import CollectorError
 from .protocol import MAX_BODY, METRICS, counts_digest, snapshot_digest, validate_snapshot
 
@@ -92,6 +93,7 @@ def initialize(data_dir):
                 incomplete INTEGER NOT NULL, received_at TEXT NOT NULL,
                 PRIMARY KEY(knowledge_base_id,environment,store_id,root_key));
         """)
+        db.executescript(feedback.SCHEMA)
         db.commit()
     return {"created": created, "data_dir": str(directory),
             "database": str(directory / "collection.sqlite"), "token": token}
@@ -178,6 +180,16 @@ def _selection(knowledge, environment):
     return (" AND ".join(conditions) or "1=1"), args
 
 
+def _catalog(db):
+    rows = db.execute("""SELECT knowledge_base_id, environment, name, MAX(received_at)
+        FROM (SELECT knowledge_base_id, environment, name, received_at FROM sources
+              UNION ALL
+              SELECT knowledge_base_id, environment, name, received_at FROM feedback WHERE occurred_at IS NOT NULL)
+        GROUP BY knowledge_base_id, environment ORDER BY name, knowledge_base_id""")
+    return [{"knowledge_base_id": row[0], "environment": row[1], "name": row[2], "last_received_at": row[3]}
+            for row in rows]
+
+
 def _summary(directory, query):
     days, knowledge, environment = _query(query)
     end = datetime.now(DAY_ZONE).date()
@@ -189,8 +201,7 @@ def _summary(directory, query):
         source_rows = db.execute("SELECT knowledge_base_id,environment,store_id,root_key,revision,name,"
                                  "recorded_since,citations,incomplete,received_at FROM sources WHERE "
                                  + selection + " ORDER BY received_at DESC", args).fetchall()
-        catalog = db.execute("SELECT knowledge_base_id,environment,name,MAX(received_at) FROM sources "
-                             "GROUP BY knowledge_base_id,environment ORDER BY name,knowledge_base_id").fetchall()
+        catalog = _catalog(db)
     sources = [{"knowledge_base_id": row[0], "environment": row[1], "store_id": row[2], "root_key": row[3],
                 "revision": row[4], "knowledge_base_name": row[5], "recorded_since": row[6],
                 "coverage": {"citations": row[7], "incomplete": bool(row[8])}, "last_received_at": row[9]}
@@ -227,8 +238,7 @@ def _summary(directory, query):
             "totals": totals, "daily": list(daily.values()), "rankings": rankings, "sources": sources,
             "coverage": {"citations": citation_coverage, "incomplete": incomplete},
             "last_received_at": sources[0]["last_received_at"] if sources else None,
-            "knowledge_bases": [{"knowledge_base_id": row[0], "environment": row[1],
-                                 "name": row[2], "last_received_at": row[3]} for row in catalog]}
+            "knowledge_bases": catalog}
 
 
 def _csv_field(value):
@@ -258,9 +268,31 @@ def _csv_export(directory, query):
     return "\ufeff" + stream.getvalue()
 
 
+def _feedback_view(directory, query, *, export):
+    days, knowledge, environment = _query(query)
+    today = datetime.now(DAY_ZONE).replace(hour=0, minute=0, second=0, microsecond=0)
+    start, end = today - timedelta(days=days - 1), today + timedelta(days=1)
+    selection, args = _selection(knowledge, environment)
+    selection += " AND occurred_at>=? AND occurred_at<?"
+    args.extend([int(start.timestamp()) * 1000, int(end.timestamp()) * 1000])
+    with closing(_database(directory)) as db:
+        if export:
+            stream = io.StringIO(newline="")
+            feedback.write_csv(db, stream, _csv_field, DAY_ZONE, selection, args)
+            return "\ufeff" + stream.getvalue()
+        return {**feedback.summary(db, selection, args), "knowledge_bases": _catalog(db),
+                "window": {"start_date": start.date().isoformat(), "end_date": today.date().isoformat()}}
+
+
 class CollectorServer(ThreadingHTTPServer):
     daemon_threads = True
     allow_reuse_address = True
+    mirror = None
+
+    def server_close(self):
+        super().server_close()
+        if self.mirror:
+            self.mirror.close()
 
 
 def create_server(data_dir, host="127.0.0.1", port=58980):
@@ -330,6 +362,11 @@ def create_server(data_dir, host="127.0.0.1", port=58980):
                     self._respond(200, _summary(directory, request.query))
                 elif request.path == "/api/export.csv":
                     self._respond(200, _csv_export(directory, request.query), "text/csv; charset=utf-8")
+                elif request.path == "/api/feedback":
+                    value = _feedback_view(directory, request.query, export=False)
+                    self._respond(200, {**value, "csv_pending": self.server.mirror.pending})
+                elif request.path == "/api/feedback.csv":
+                    self._respond(200, _feedback_view(directory, request.query, export=True), "text/csv; charset=utf-8")
                 elif request.path == "/health":
                     self._respond(200, {"status": "ok"})
                 else:
@@ -340,7 +377,8 @@ def create_server(data_dir, host="127.0.0.1", port=58980):
                 self._error(503, "COLLECTOR_UNAVAILABLE", "Local statistics are temporarily unavailable")
 
         def do_POST(self):
-            if self.path != "/api/ingest":
+            is_feedback = self.path == "/api/feedback"
+            if self.path != "/api/ingest" and not is_feedback:
                 self._error(404, "NOT_FOUND", "This resource is not available")
                 return
             if not self._origin_allowed():
@@ -350,20 +388,24 @@ def create_server(data_dir, host="127.0.0.1", port=58980):
             if not secrets.compare_digest(supplied.encode("utf-8"), ("Bearer " + token).encode("utf-8")):
                 self._error(401, "COLLECTOR_UNAUTHORIZED", "A valid upload token is required")
                 return
+            invalid = "INVALID_FEEDBACK" if is_feedback else "INVALID_USAGE_SNAPSHOT"
             try:
                 if self.headers.get("Transfer-Encoding") or not self.headers.get("Content-Length", "").isdigit():
-                    self._error(400, "INVALID_USAGE_SNAPSHOT", "A bounded Content-Length is required")
+                    self._error(400, invalid, "A bounded Content-Length is required")
                     return
                 size = int(self.headers["Content-Length"])
+                if is_feedback and size > 64 * 1024:
+                    self._error(413, "FEEDBACK_TOO_LARGE", "Feedback exceeds the 64 KiB limit")
+                    return
                 if size > MAX_BODY:
                     self._error(413, "USAGE_SNAPSHOT_TOO_LARGE", "Upload exceeds the 16 MiB limit")
                     return
                 if size <= 0 or self.headers.get_content_type() != "application/json":
-                    self._error(400, "INVALID_USAGE_SNAPSHOT", "Expected a JSON snapshot")
+                    self._error(400, invalid, "Expected a JSON payload")
                     return
                 raw = self.rfile.read(size)
                 if len(raw) != size:
-                    self._error(400, "INVALID_USAGE_SNAPSHOT", "Upload body is incomplete")
+                    self._error(400, invalid, "Upload body is incomplete")
                     return
                 def unique(pairs):
                     value = {}
@@ -373,15 +415,29 @@ def create_server(data_dir, host="127.0.0.1", port=58980):
                         value[key] = item
                     return value
                 payload = json.loads(raw.decode("utf-8"), object_pairs_hook=unique)
-                self._respond(200, _ingest(directory, payload))
+                if is_feedback:
+                    with closing(_database(directory)) as db:
+                        ack = feedback.ingest(db, payload)
+                    if ack["status"] == "accepted":
+                        self.server.mirror.request()
+                    self._respond(200, ack)
+                else:
+                    self._respond(200, _ingest(directory, payload))
             except CollectorError as error:
-                self._error(409 if error.code == "USAGE_SNAPSHOT_CONFLICT" else 400, error.code, error.message)
+                conflict = error.code in ("USAGE_SNAPSHOT_CONFLICT", "FEEDBACK_CONFLICT")
+                self._error(409 if conflict else 400, error.code, error.message)
             except (ValueError, UnicodeError, RecursionError):
-                self._error(400, "INVALID_USAGE_SNAPSHOT", "Upload is not a valid JSON snapshot")
+                self._error(400, invalid, "Upload is not valid JSON")
             except (sqlite3.Error, OSError):
                 self._error(503, "COLLECTOR_UNAVAILABLE", "Upload could not be committed; retry it later")
 
-    return CollectorServer((host, port), Handler)
+    server = CollectorServer((host, port), Handler)
+    try:
+        server.mirror = feedback.CsvMirror(directory, _database, _csv_field, DAY_ZONE)
+    except Exception:
+        server.server_close()
+        raise
+    return server
 
 
 DASHBOARD = (Path(__file__).parent / "web" / "index.html").read_text(encoding="utf-8")

@@ -120,6 +120,8 @@ knowledge doctor --knowledge-root "/absolute/native/knowledge-root" --json
 
 - **实际读取。** 工具读卡未命中 MCP 缓存时由 CLI 计数。命中时 MCP 生成 `cache_read` 事件并批量补记。只有宿主自己的缓存直接提供了正文、没有实际调用 MCP 读卡时，才需由宿主补记该次读取。预取和后台浏览不计数。
 - **回答引用。** 可信宿主在回答完成后通过 `knowledge_usage_sync` 补记实际 `citation`，同一回答内按卡去重。每批最多 500 条事件。重试保留原 `event_id`、`occurred_at` 和其他字段。模型不能提交事件。已知采集缺口可单独传 `incomplete: true` 并检查 `acknowledged_incomplete: true`，省略或传 false 不会清除缺口。
+- **知识卡反馈。** MCP 0.4.13 和 CLI 0.26.36 起，只有可信宿主 `profile: "host"` 可调用 `knowledge_feedback_sync`。模型连接即使显式声明也不会获得此工具。先检查 `data.capabilities.feedback_sync`，用 `{"events":[]}` 查询上报方式和目标摘要。非空事件须携带原 `destination`，只允许转发用户手动评价。按 `data.acknowledged` 中的反馈 ID 和修订号逐条核对本地接管结果，接收端上报沿用原每日任务与手动补传。
+- **兼容旧版宿主连接。** 显式授权可在 `allowed_operations` 中加入 `feedback-sync`。宿主自动生成面板权限且需兼容旧 MCP 时，保持原操作目录，另给 `"optional_operations":["feedback-sync"]`。旧版忽略此配置，新版只允许宿主用该字段增加反馈操作。已有管理员指定白名单时须遵守原授权，不自动追加。
 - **本地汇总。** `knowledge_usage_summary` 和 `knowledge_usage_sync` 会先尝试同步内存队列。用 `days` 选择 1、7 或 30 天的窗口，`limit` 控制榜单长度，按需传 `include_card_counts`。只在回执确认的事件 ID 齐全、唯一且与发送集合一致时移除批次。队列最多 1,000 条，溢出记入 `dropped_events`。检查读卡的 `data.usage` 与汇总的 `data.pending_sync`、`data.coverage`，不要将待同步数量再累加到统计值。
 - **团队上报。** 先核对 `data.capabilities.usage_reporting` 和操作目录。`knowledge_usage_export` 导出每日计数，`knowledge_usage_upload` 向已配置的接收端手动上传，`knowledge_usage_upload_status` 只查状态。导出和上传前若有未确认的同步，可能返回 `USAGE_PENDING`。地址和凭据保存在执行端。每日任务由 CLI 的 setup 部署、doctor 核验，无需保持 MCP 会话。
 

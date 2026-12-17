@@ -95,6 +95,48 @@ def test_http_upload_duplicate_and_cumulative_replacement(modules, receiver):
     assert status['last_success_at'] and receiver[2] not in json.dumps(status)
 
 
+def test_two_roots_keep_distinct_counters_and_recover_independently(modules, receiver):
+    from urllib.request import urlopen
+
+    usage, reporting, x = modules
+    _, url, _ = receiver
+    y = x.with_name('second')
+    y.mkdir()
+    (y / 'config.yml').write_text('knowledge: test\n', encoding='utf-8')
+    (y / 'docs-raw').mkdir()
+    (y / 'knowledge').mkdir()
+    now = datetime.now(timezone.utc)
+
+    def summary(name):
+        with urlopen(f'{url}/api/summary?days=7&environment=test&knowledge_base_id={name}', timeout=5) as response:
+            return json.load(response)
+
+    for root, name in ((x, 'X'), (y, 'Y')):
+        reporting.configure(root, SOURCE, {'collector_url': url, 'token': receiver[2],
+                                          'knowledge_base_id': name, 'environment': 'test', 'schedule': True},
+                            scheduler=lambda *args, **kwargs: {'installed': True})
+        # Host receipts can have identical IDs on separate roots. Replaying
+        # each batch must count each real event exactly once in its own root.
+        events = [{'type': kind, 'event_id': kind, 'card_id': 'same', 'title': name,
+                   'occurred_at': int(now.timestamp() * 1000)} for kind in ('cache_read', 'citation')]
+        for _ in range(2):
+            usage.sync(root, SOURCE, {'events': events})
+    unavailable = x.with_name('detached')
+    x.rename(unavailable)
+    first = reporting.run_due(SOURCE, now=now)
+    assert (first['failed'], first['uploaded_days']) == (1, 1)
+    assert summary('X')['sources'] == []
+    assert summary('Y')['totals']['citations'] == 1
+    unavailable.rename(x)
+    recovered = reporting.run_due(SOURCE, now=now + timedelta(days=1))
+    assert (recovered['failed'], recovered['uploaded_days']) == (0, 1)
+    for root, name in ((x, 'X'), (y, 'Y')):
+        report = summary(name)
+        assert report['totals'] == {'reads': 1, 'citations': 1, 'searches': 0, 'empty_searches': 0}
+        assert [row['root_key'] for row in report['sources']] == [usage.root_key(root)]
+        assert report['rankings']['citations'][0]['title'] == name
+
+
 def test_daily_fence_and_offline_backlog_next_day(modules, receiver):
     usage, reporting, root = modules
     _, url, token = receiver

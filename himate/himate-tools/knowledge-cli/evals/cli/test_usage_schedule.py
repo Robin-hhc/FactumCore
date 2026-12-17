@@ -168,6 +168,34 @@ def test_windows_reinstall_updates_one_task_and_remove_only_that_task(schedule, 
     assert schedule.run("remove", tool, runner=tasks, platform="win32")["installed"] is False
 
 
+@pytest.mark.parametrize('platform', ['win32', 'linux'])
+def test_daily_registration_is_shared_until_the_last_library_opts_out(schedule, tool, tmp_path, platform):
+    reporting = importlib.import_module('himate_knowledge.usage_reporting')
+    tasks = WindowsTasks() if platform == 'win32' else CronTasks()
+    command = argv(tool)
+
+    def register(action, root, **kwargs):
+        return schedule.run(action, root, argv=command, platform=platform, runner=tasks, **kwargs)
+
+    def task_count():
+        return len(tasks.tasks) if platform == 'win32' else tasks.current.count('usage run')
+
+    roots = [tmp_path / 'X', tmp_path / 'Y']
+    for root in roots:
+        root.mkdir()
+        (root / 'config.yml').write_text('knowledge: test\n', encoding='utf-8')
+        (root / 'docs-raw').mkdir()
+        (root / 'knowledge').mkdir()
+        reporting.configure(root, tool, {'collector_url': 'http://127.0.0.1:1', 'token': 'a' * 48,
+                                         'knowledge_base_id': root.name, 'environment': 'test', 'schedule': True},
+                            scheduler=register)
+        assert task_count() == 1
+    reporting.configure(roots[0], tool, {'schedule': False}, scheduler=register)
+    assert task_count() == 1
+    reporting.configure(roots[1], tool, {'schedule': False}, scheduler=register)
+    assert task_count() == 0
+
+
 def test_windows_failed_registration_is_not_saved_as_installed(schedule, tool):
     tasks = WindowsTasks()
     tasks.fail_create = True

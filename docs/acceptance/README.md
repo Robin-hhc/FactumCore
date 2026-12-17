@@ -4,6 +4,8 @@
 
 ## 选择测试
 
+涉及切换项目、共享知识根、分屏阅读、跨库任务或执行端时，叠加[多库场景矩阵](../proposals/multi-library/validation.md)与[阅读专项用例](../proposals/multi-library/cases.md)。按[阶段清单](../proposals/multi-library/plan.md)标明实页、受控和未验证范围。
+
 | 套件 | 回答的问题 | 入口及报告 |
 |---|---|---|
 | Beta 周版发布前验收 | 两仓最新 main 叠加指定 PR 后，Linux 本地与 Windows 经 Samba 和 SSH 从零安装、从上周实发版本升级能否完整使用 | [启动与判据](weekly-beta.md)、[环境恢复](../../dev/beta/HOSTS.md)、[用例清单](../../dev/beta/cases.json) |

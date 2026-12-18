@@ -186,8 +186,9 @@ def prepare(args):
             if applies(cell, item):
                 cases[key] = {"title": item["title"], "expect": item["expect"], "status": "NOT_RUN",
                               "evidence": [], "note": ""}
-                if "queryPrompt" in item:
-                    cases[key]["queryPrompt"] = item["queryPrompt"]
+                for prompt in ("queryPrompt", "followUpPrompt"):
+                    if prompt in item:
+                        cases[key][prompt] = item[prompt]
                 if "proofs" in item:
                     cases[key]["proofs"] = dict.fromkeys(item["proofs"], "")
         save(folder / "checks.json", cases)
@@ -494,6 +495,13 @@ def audit_cell(folder, data, used, digests, totals):
     if actual_queries != expected_queries:
         raise ValueError(f"Expected final citations for {expected_queries}, got {actual_queries}")
     for row in proof["sessions"]:
+        if row.get("group") == "query" and cases[row["queryCase"]].get("followUpPrompt"):
+            follow = row["followUp"]
+            if not follow["invocation"] or not any(
+                    c["invocation"] and c["invocation"] != follow["invocation"] and c["uri"]
+                    and c["uri"].partition("&paragraph=")[0] == uri.partition("&paragraph=")[0]
+                    for c in row["citations"] for uri in follow["uris"]):
+                raise ValueError("Missing independent source comparison with the original card citation")
         unique(("session", row["id"]))
     datasets = audit_datasets(folder, data, deployment, passed, unique)
     totals[folder.name] = {**datasets, "recovery": list(recovery_stages(upgrade)), "cases": len(checks),

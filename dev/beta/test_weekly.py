@@ -197,6 +197,8 @@ class ReportTest(unittest.TestCase):
                                              ("cli", "usage collector", "USAGE_COLLECTOR_MOVED")]]})
             sessions = [{"id": cell + key, "group": "query", "queryCase": key, "citations": [{"uri": key}]}
                         for key in ("B08", "B09", "B12")]
+            sessions[0]["citations"][0]["invocation"] = "first"
+            sessions[0]["followUp"] = {"invocation": "second", "uris": ["B08"]}
             self.put(base / "skills.json", {"status": "PASS", "skills": ["skill"], "capturedAt": self.at,
                      "candidateTree": "test", "cell": cell, "missing": [], "sessions": sessions})
             common = {"status": "PASS", "startedAt": self.at, "deployment": deployment, "cli_version": pair["cli"]}
@@ -273,6 +275,13 @@ class ReportTest(unittest.TestCase):
 
     def test_reject_unproven_results(self):
         for file, change in [
+            ("checks.json", lambda d: d["B08"]["proofs"].pop("sourceCheck")),
+            ("checks.json", lambda d: d["B08"]["proofs"].pop("codeCheck")),
+            ("checks.json", lambda d: d["B08"]["proofs"].update(codeCheck="sourceCheck.json")),
+            ("skills.json", lambda d: d["sessions"][0].pop("followUp")),
+            ("skills.json", lambda d: d["sessions"][0]["followUp"].update(invocation="first")),
+            ("skills.json", lambda d: d["sessions"][0]["followUp"].update(uris=[])),
+            ("skills.json", lambda d: d["sessions"][0]["followUp"].update(uris=["another-card"])),
             ("checks.json", lambda d: d["B01"].update(status="NOT_RUN")),
             ("checks.json", lambda d: d["U01"].update(evidence=["../branches.json"])),
             ("checks.json", lambda d: d["U01"].update(evidence=["checks.json"])),

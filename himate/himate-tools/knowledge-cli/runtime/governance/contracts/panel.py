@@ -24,6 +24,7 @@ VERSION = 4
 GRAPH_MAX_NODES = 4000
 GRAPH_MAX_EDGES = 15000
 GRAPH_MAX_BYTES = 4 * 1024 * 1024
+READ_REFERENCE_LIMIT = 32
 
 
 def card_detail(card, sources):
@@ -34,9 +35,42 @@ def card_detail(card, sources):
             "tags": metadata.get("tags", []), "lifecycle": metadata.get("lifecycle", "stable")}
 
 
-def reading_detail(detail):
+def _reading_references(db, identity, *, published):
+    """Read both directions from one snapshot, never by following peers recursively."""
+    result = {}
+    for key, endpoint, peer in (("card_ref", "source", "target"), ("backlinks", "target", "source")):
+        if published:
+            # Old v4 views have these tables but no card_ref edges. Leave them readable.
+            rows = db.execute(f"""
+                SELECT id, title, COUNT(*) OVER() AS total FROM panel_neighbors
+                WHERE root_id=? AND kind='card' AND edge_kind='card_ref' AND {endpoint}=?
+                ORDER BY id LIMIT ?
+            """, (identity, identity, READ_REFERENCE_LIMIT))
+        else:
+            # The working catalog may be ahead of the last published revision.
+            # Sources in card_references already exclude drafts. Only outgoing
+            # lookups need to check a target's lifecycle.
+            visible = "AND COALESCE(json_extract(c.metadata, '$.lifecycle'), '') != 'draft'" if key == "card_ref" else ""
+            rows = db.execute(f"""
+                SELECT c.id, substr(c.title,1,160) AS title, COUNT(*) OVER() AS total
+                FROM card_references r JOIN cards c ON r.{peer}=c.id
+                WHERE r.{endpoint}=? {visible} ORDER BY r.{peer} LIMIT ?
+            """, (identity, READ_REFERENCE_LIMIT))
+        page = list(rows)
+        total = page[0]["total"] if page else 0
+        result[key] = [{"card_id": row["id"], "title": row["title"]} for row in page]
+        result[key + "_total"] = total
+        result[key + "_truncated"] = total > len(page)
+    return result
+
+
+def reading_detail(detail, db, *, published):
     """Project a card for readers without changing its stored governance evidence."""
     result = {**detail, "metadata": {**detail["metadata"]}}
+    result.update(_reading_references(db, detail["card_id"], published=published))
+    if len(result["metadata"].get("card_ref", [])) > READ_REFERENCE_LIMIT:
+        # Respect the same response budget even when returning the authoring projection.
+        result["metadata"]["card_ref"] = [{"card_id": item["card_id"]} for item in result["card_ref"]]
     for container in (result, result["metadata"]):
         if "code_ref" in container:
             container["code_ref"] = [
@@ -81,6 +115,10 @@ def _link_targets(path, structure):
 def _related_cards(card):
     return {item["target_card_id"] for item in card["metadata"].get("relations", [])
             if item.get("type") == "related_to" and item.get("target_card_id") != card["id"]}
+
+
+def _card_targets(card):
+    return {item["card_id"] for item in card["card_ref"]}
 
 
 _PUBLISHED_TABLES = (
@@ -134,6 +172,20 @@ def _create_index(db):
     )
     for statement in statements:
         db.execute(statement)
+
+
+def _upgrade_card_edges(db):
+    """Preserve v4 views. Revisit only sources formerly counted twice for the same directed pair."""
+    if db.execute("SELECT 1 FROM sqlite_master WHERE type='index' AND name='panel_card_refs'").fetchone():
+        return set()
+    db.execute("""CREATE INDEX panel_card_refs ON panel_neighbors(root_id,id)
+                  WHERE kind='card' AND edge_kind='card_ref'""")
+    return {row[0] for row in db.execute("""
+        SELECT DISTINCT a.source FROM panel_neighbors a
+        WHERE a.edge_kind='related_to' AND a.root_id=a.source AND EXISTS (
+            SELECT 1 FROM panel_neighbors b WHERE b.root_id=a.root_id AND b.kind='card'
+            AND b.id=a.id AND b.edge_kind='card_link' AND b.source=a.source AND b.target=a.target)
+    """)}
 
 
 def _card_changes(db):
@@ -256,9 +308,10 @@ def _write_card(db, card, structure, links, graph_targets, files, versions):
                 json.dumps(detail, ensure_ascii=False)))
     db.execute("INSERT INTO panel_graph_nodes VALUES(?,?,?,?,?)",
                ("card/" + identity, "card", identity, summary["title"], path))
+    references = _card_targets(card)
     relations = _related_cards(card)
     dependencies = {("path", destination, identity) for _, destination, _ in links}
-    dependencies.update(("relation", peer, identity) for peer in relations)
+    dependencies.update(("relation", peer, identity) for peer in relations | references)
     db.executemany("INSERT INTO panel_dependencies VALUES(?,?,?)", dependencies)
     neighbors, edges = set(), set()
     for source_id, kind, edge in _references(card):
@@ -273,7 +326,10 @@ def _write_card(db, card, structure, links, graph_targets, files, versions):
             title=excluded.title,path=excluded.path WHERE title IS NOT excluded.title OR path IS NOT excluded.path
         """, (typed, kind, source_id, title, source_path))
     card_links = {link["card_id"] for link in resolved.values()} - {identity}
-    for peers, edge in ((relations & titles.keys(), "related_to"), (card_links, "card_link")):
+    # One directed pair per graph. Preserve all Markdown targets and anchors in card_links.
+    for peers, edge in ((references & titles.keys(), "card_ref"),
+                        (card_links - references, "card_link"),
+                        ((relations - references - card_links) & titles.keys(), "related_to")):
         for peer in peers:
             neighbors.add((identity, "card", peer, titles[peer], identity, peer, edge))
             neighbors.add((peer, "card", identity, summary["title"], identity, peer, edge))
@@ -324,7 +380,7 @@ def publish(catalog, parsed, source_overrides, search_weights, full=False):
         _create_index(db)
     changes = _card_changes(db)
     sources, files = _source_changes(catalog, source_overrides)
-    affected = set(changes)
+    affected = set(changes) | _upgrade_card_edges(db)
     if not full:
         affected.update(_dependents(db, changes, sources))
     if not full and not affected:
@@ -355,7 +411,8 @@ def publish(catalog, parsed, source_overrides, search_weights, full=False):
         for identity, row in changes.items() if identity in cards
     ))
     target_paths = {path for entries in links.values() for _, path, _ in entries}
-    target_ids = set().union(*(_related_cards(cards[identity]) for identity in structures))
+    target_ids = {peer for identity in structures
+                  for peer in _related_cards(cards[identity]) | _card_targets(cards[identity])}
     target_ids.update(source_id for identity in structures for source_id, _, _ in _references(cards[identity]))
     graph_targets = _link_index(db, target_paths, target_ids, full)
     versions = citation_versions.project_index(catalog.registry)
@@ -437,7 +494,8 @@ def read_card(root, card_id, revision):
         row = db.execute("SELECT detail FROM panel_cards WHERE id=?", (card_id,)).fetchone()
         if row is None:
             raise ContractError("CARD_NOT_FOUND", str(card_id))
-        return reading_detail({**json.loads(row["detail"]), "view_revision": overview["view_revision"]})
+        return reading_detail({**json.loads(row["detail"]), "view_revision": overview["view_revision"]},
+                              db, published=True)
 
 
 def _check(request, keys):

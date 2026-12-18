@@ -211,6 +211,11 @@ class Catalog:
                 PRIMARY KEY(card_id,file_id,reference)
             );
             CREATE INDEX IF NOT EXISTS card_files_file ON card_files(file_id,card_id);
+            CREATE TABLE IF NOT EXISTS card_references (
+                source TEXT NOT NULL, target TEXT NOT NULL,
+                PRIMARY KEY(source,target)
+            ) WITHOUT ROWID;
+            CREATE INDEX IF NOT EXISTS card_references_incoming ON card_references(target,source);
             CREATE TABLE IF NOT EXISTS checked_code_references (
                 file_id TEXT PRIMARY KEY, input_sha256 TEXT NOT NULL
             );
@@ -548,22 +553,31 @@ class Catalog:
                 self.connection.execute("DELETE FROM card_files WHERE card_id=?", (card["id"],))
                 self.connection.executemany("INSERT INTO card_files(card_id,file_id,reference) VALUES(?,?,?)",
                                             [(card["id"], identity, _json(reference)) for identity, reference in references])
+                # Card IDs are local to the catalog and never become registered source files.
+                self.connection.execute("DELETE FROM card_references WHERE source=?", (card["id"],))
+                if card["metadata"].get("lifecycle") != "draft":
+                    self.connection.executemany("INSERT INTO card_references VALUES(?,?)",
+                                                ((card["id"], ref["card_id"]) for ref in card["card_ref"]))
 
     def remove_cards(self, card_ids):
         with self.transaction():
             for identity in card_ids:
+                # Keep inbound declarations until their own authors remove or redirect them.
+                self.connection.execute("DELETE FROM card_references WHERE source=?", (identity,))
                 self.connection.execute("DELETE FROM card_files WHERE card_id=?", (identity,))
                 self.connection.execute("DELETE FROM cards WHERE id=?", (identity,))
 
-    def refresh(self):
-        """Refresh files edited or pulled outside this process; read changed cards."""
+    def refresh(self, *, excluding=()):
+        """Refresh changed cards. During publication, omit paths replaced by the reviewed overlay."""
         with self.transaction():
-            self._refresh()
+            self._refresh(excluding=excluding)
 
-    def _refresh(self):
+    def _refresh(self, *, excluding=()):
         known = {row["path"]: row for row in self.connection.execute("SELECT id,path,size,mtime_ns FROM cards")}
         present, changed, scanned_stats = {}, [], {}
         for target, relative, info in self._scan_cards():
+            if relative in excluding:
+                continue
             old = known.get(relative)
             # The same SMB directory can be indexed from Linux and from
             # Windows, where file times have 100 ns resolution.
@@ -634,6 +648,7 @@ class Catalog:
 
     def rebuild(self):
         with self.transaction():
+            self.connection.execute("DELETE FROM card_references")
             self.connection.execute("DELETE FROM card_files")
             self.connection.execute("DELETE FROM cards")
             self.connection.execute("DELETE FROM files")

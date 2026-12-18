@@ -76,6 +76,152 @@ def scan(root, source=None):
     return data
 
 
+@pytest.mark.parametrize("required", ["base", ["new"], ["base", "base"], [{"card_id": "base"}], ["../base"]])
+def test_invalid_required_card_refs_revisit_p2(tmp_path, required):
+    root = library_root(tmp_path)
+    entry = {"id": "new", "path": "knowledge/new.md", "required_card_refs": required}
+    write_plan(root, []).write_text("---\n" + yaml.safe_dump({"cards": [entry]}) + "---\n")
+    checked, phase = module("ingest").check(root, {})
+    assert phase == "failed" and checked["findings"][0]["code"] == "INVALID_PLAN"
+
+
+def test_reserved_navigation_path_cannot_be_a_staged_reference_target(tmp_path):
+    root = library_root(tmp_path)
+    write_plan(root, [("base", "knowledge/protocols/index.md")])
+    result, phase = module("ingest").check(root, {})
+    assert phase == "failed" and result["findings"][0]["code"] == "INVALID_PLAN"
+
+
+def test_p5_requires_review_of_new_plan_targets_for_markdown(tmp_path):
+    root = library_root(tmp_path)
+    put_doc(root)
+    docs = [scan(root)["source"]["doc_id"]]
+    formal(root, "base", docs)
+    draft(root, "new", docs)
+    plan = write_plan(root, [("new", "knowledge/new.md")])
+    ingest = module("ingest")
+    assert ingest.check(root, {})[1] == "passed"
+    entry = {"id": "new", "path": "knowledge/new.md", "required_card_refs": ["base"]}
+    plan.write_text("---\n" + yaml.safe_dump({"cards": [entry]}) + "---\n")
+    with pytest.raises(ingest.ContractError, match="CARD_REFS_NOT_CHECKED"):
+        ingest.commit(root, {})
+    assert ingest.check(root, {})[1] == "failed"
+    with pytest.raises(ingest.ContractError, match="CARD_REFS_NOT_CHECKED"):
+        ingest.commit(root, {})
+    assert not (root / "knowledge/new.md").exists()
+
+
+@pytest.mark.parametrize("change,code", [
+    ("base.md", "WRITE_DELETE_CONFLICT"), ("Base.md", "WRITE_DELETE_CONFLICT"),
+    ("old.md", "CARD_OVERLAY_NOT_CHECKED"), ("rename", "CARD_OVERLAY_NOT_CHECKED"),
+])
+def test_p5_rechecks_final_overlay_of_same_batch_targets(tmp_path, change, code):
+    root = library_root(tmp_path)
+    put_doc(root)
+    docs = [scan(root)["source"]["doc_id"]]
+    old = formal(root, "old", docs)
+    base = draft(root, "base", docs)
+    draft(root, "new", docs, card_ref=[{"card_id": "base"}])
+    write_plan(root, [("new", "knowledge/new.md"), ("base", "knowledge/base.md")])
+    ingest = module("ingest")
+    assert ingest.check(root, {})[1] == "passed"
+    if change == "rename":
+        base.rename(base.with_name("README.md"))
+    else:
+        (root / ".build/changes.json").write_text(json.dumps({"delete": ["knowledge/" + change]}))
+    with pytest.raises(ingest.ContractError, match=code):
+        ingest.commit(root, {})
+    assert old.is_file() and not (root / "knowledge/new.md").exists()
+    assert not (root / "knowledge/README.md").exists()
+
+
+@pytest.mark.parametrize("same_batch", [True, False])
+def test_required_card_refs_resolve_final_overlay_without_rewriting_older_card(tmp_path, same_batch):
+    root = library_root(tmp_path)
+    put_doc(root)
+    docs = [scan(root)["source"]["doc_id"]]
+    base = (draft if same_batch else formal)(root, "base", docs)
+    before = base.read_bytes()
+    cards = [{"id": "new", "path": "knowledge/new.md", "required_card_refs": ["base"]}]
+    if same_batch:
+        cards.append({"id": "base", "path": "knowledge/base.md"})
+    write_plan(root, []).write_text("---\n" + yaml.safe_dump({"cards": cards}) + "---\n")
+    # A body link alone cannot satisfy a structured target promised by P2.
+    draft(root, "new", docs, body="See [base](base.md).")
+    ingest = module("ingest")
+    result, phase = ingest.check(root, {})
+    assert phase == "failed" and [item["code"] for item in result["findings"]] == ["PLANNED_CARD_REF_MISSING"]
+    assert result["findings"][0]["target_card_id"] == "base"
+    draft(root, "new", docs, card_ref=[{"card_id": "base"}])
+    assert ingest.check(root, {})[1] == "passed"
+    assert ingest.commit(root, {})[1] == "completed"
+    assert (root / "knowledge/base.md").read_bytes() == before
+    with module("catalog").Catalog(root) as catalog:
+        assert catalog.get_card("new")["card_ref"] == [{"card_id": "base"}]
+        assert {row["id"] for row in catalog.files_for("new")} == set(docs)
+    assert ingest.check(root, {"formal": True})[1] == "passed"
+
+
+@pytest.mark.parametrize("legacy_draft", [True, False])
+def test_unknown_or_unpublished_card_ref_fails_candidate_and_lint(tmp_path, legacy_draft):
+    root = library_root(tmp_path)
+    put_doc(root)
+    docs = [scan(root)["source"]["doc_id"]]
+    if legacy_draft:
+        formal(root, "base", docs, lifecycle="draft")
+    write_plan(root, [("new", "knowledge/new.md")])
+    candidate = draft(root, "new", docs, card_ref=[{"card_id": "base"}])
+    for lint in (False, True):
+        if lint:
+            (root / "knowledge/new.md").write_bytes(candidate.read_bytes())
+        checked, phase = module("ingest").check(root, {"formal": lint})
+        assert phase == "failed"
+        error = checked["findings"][0]
+        assert error["code"] == ("DRAFT_CARD_REF" if legacy_draft else "UNKNOWN_CARD_REF")
+        assert (error["card_id"], error["target_card_id"]) == ("new", "base")
+
+
+@pytest.mark.parametrize("change", ["delete", "replace", "modify"])
+def test_p5_rechecks_external_card_ref_before_writing(tmp_path, change):
+    root = library_root(tmp_path)
+    put_doc(root)
+    docs = [scan(root)["source"]["doc_id"]]
+    base = formal(root, "base", docs)
+    draft(root, "new", docs, card_ref=[{"card_id": "base"}])
+    write_plan(root, [("new", "knowledge/new.md")])
+    ingest = module("ingest")
+    assert ingest.check(root, {})[1] == "passed"
+    if change == "delete":
+        base.unlink()
+    else:
+        base.write_bytes(card_bytes("other" if change == "replace" else "base", docs, body="Changed."))
+    with pytest.raises(ingest.ContractError, match="CARD_REF_CHANGED"):
+        ingest.commit(root, {})
+    assert not (root / "knowledge/new.md").exists()
+
+
+@pytest.mark.parametrize("operation", ["delete", "replace"])
+def test_p5_rechecks_new_inbound_card_ref_before_removal(tmp_path, operation):
+    root = library_root(tmp_path)
+    put_doc(root)
+    docs = [scan(root)["source"]["doc_id"]]
+    base = formal(root, "base", docs)
+    before = base.read_bytes()
+    if operation == "delete":
+        write_plan(root, [])
+        (root / ".build/changes.json").write_text(json.dumps({"delete": ["knowledge/base.md"]}))
+    else:
+        write_plan(root, [("other", "knowledge/base.md")])
+        (root / ".build/cards/base.md").write_bytes(card_bytes("other", docs))
+    ingest = module("ingest")
+    assert ingest.check(root, {})[1] == "passed"
+    formal(root, "late", docs, card_ref=[{"card_id": "base"}])
+    with pytest.raises(ingest.ContractError, match="UNKNOWN_CARD_REF"):
+        ingest.commit(root, {})
+    assert base.read_bytes() == before
+    assert ingest.check(root, {})[0]["findings"][0]["code"] == "UNKNOWN_CARD_REF"
+
+
 def test_scan_selects_one_document_and_hands_off_its_reverse_references(tmp_path):
     root = library_root(tmp_path)
     put_doc(root, "a.md")

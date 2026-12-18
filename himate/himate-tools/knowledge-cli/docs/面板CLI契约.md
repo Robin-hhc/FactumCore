@@ -144,13 +144,19 @@ OpenFlow 的绑定响应使用 `ETag` 标识所选知识库。浏览器后续以
 
 ## 图谱
 
-带 `scope` 的请求共享由发布事务生成的图。节点包括正式卡、被这些卡引用的原件及代码文件，保留没有关系的正式卡。节点字段为 `{id,kind,ref_id,title,path}`。图 ID 按类型固定为 `card/<ref_id>`、`document/<ref_id>` 或 `code/<ref_id>`。读卡或查来源时传原始 `ref_id`。路径与对应卡片或来源登记一致。边为 `{source,target,kind}`，两端使用图 ID。边类型是 `doc_ref`、`code_ref`、`card_link`、`related_to`。同卡同来源的多个定位聚为一条边。指向同一发布视图内另一张卡的有效 Markdown 链接按方向去重，旧卡显式声明的 `related_to` 保留方向和独立类型。具体引用定位通过读卡获得。
+带 `scope` 的请求共享由发布事务生成的图。节点包括正式卡、被这些卡引用的原件及代码文件，保留没有关系的正式卡。节点字段为 `{id,kind,ref_id,title,path}`。图 ID 按类型固定为 `card/<ref_id>`、`document/<ref_id>` 或 `code/<ref_id>`。读卡或查来源时传原始 `ref_id`。路径与对应卡片或来源登记一致。边为 `{source,target,kind}`，两端使用图 ID。边类型是 `doc_ref`、`code_ref`、`card_ref`、`card_link`、`related_to`。同卡同来源的多个定位聚为一条边。具体引用定位通过读卡获得。
 
 - `global` 提供全库轻量拓扑。响应包含全库节点与关系总数，画布可按类型筛选。最多返回 4,000 个节点、15,000 条边，并限制单次 JSON 为 4 MiB。超过任一上限时稳定地返回部分数据并标记 `truncated: true`，每条已返回的边两端都在节点列表中。
 - `neighbors` 从任意图节点读取传入和传出关系，包括来源到引用卡的反向浏览。逐点调用可继续沿图展开。中心始终返回，`kinds` 只筛选另一端。每页默认 30 条边，最多 50 条边和 51 个节点。下一页使用原节点、筛选条件、同一 `view_revision` 和原样传回的 `next_cursor`。最后一页游标为 `null`。
 - 不传 `scope` 时沿用按 `card_id` 读取一跳的旧接口和节点 ID。历史面板版本可继续用于旧接口。首次使用新图谱时，若发布视图缺少图索引，执行 `maintain reindex` 构建新版本。
 
 其他列表每页最多 100 项，默认每页 30 项。实时原件目录使用名称排序，原件增删会在之后的请求中反映。
+
+## 知识卡间引用
+
+`card_ref` 边表示同一知识根内从引用卡到目标卡的有向引用。声明只存入引用卡的 `metadata.card_ref`，每项仅包含 `card_id`。同一方向的卡对在图中只展示一次，优先顺序为 `card_ref`、`card_link`、`related_to`。正文的有效段落锚点仍在 `card_links` 中。相反方向的独立声明不会互相覆盖。
+
+读卡结果顶层的 `card_ref` 和 `backlinks` 分别列出可读的结构化出链和入链，每项为 `{card_id,title}`，按卡 ID 排序，各取前 32 项。总数和是否截断见 `card_ref_total`、`card_ref_truncated`、`backlinks_total`、`backlinks_truncated`。读卡回执里的 `metadata.card_ref` 同样最多展示 32 项。更多关系可用同一版本的图谱邻居分页获取，修订卡片时须读取原始卡文件以保留全部声明。无版本直读以当前知识根的卡片为准，发布读仅返回该 `view_revision` 的数据。卡片引用不进入文档与代码的来源登记。
 
 ## 正式知识版本
 

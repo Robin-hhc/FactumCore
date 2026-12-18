@@ -73,6 +73,24 @@ def audit_snapshots(before, after, oracle):
           [{"source_id": row.get("source_id"), "status": row.get("version_resolution", {}).get("status")} for row in evidence])
     links = link_checks(after["cards"])
     check("local_card_links", all(row["pass"] for row in links), links)
+    directed = [(identity, item["card_id"]) for identity, card in new.items()
+                for item in card.get("card_ref", card.get("metadata", {}).get("card_ref", []))]
+    check("structured_card_links", len(set(directed)) == len(directed) and
+          all(src != dst and dst in new and new[dst].get("lifecycle") != "draft" for src, dst in directed), directed)
+    seeds = set(oracle.get("seed_ids", []))
+    if oracle.get("require_link_to_seed"):
+        linked = {dst for src, dst in directed if src not in old and dst in seeds}
+        check("increment_references_base", bool(seeds) and linked == seeds, sorted(linked))
+    if oracle.get("exclude_links_to_seed"):
+        # An unrelated card must not appear next to the seed through older graph edges either.
+        ids = {card["path"]: identity for identity, card in new.items()}
+        pairs = set(directed)
+        pairs.update((row["from"], ids[row["target"]]) for row in links if row["target"] in ids)
+        pairs.update((src, relation["target_card_id"]) for src, card in new.items()
+                     for relation in card.get("metadata", {}).get("relations", [])
+                     if relation.get("target_card_id") in new)
+        unexpected = sorted((src, dst) for src, dst in pairs if (src in seeds) != (dst in seeds))
+        check("no_unrelated_seed_refs", bool(seeds) and bool(new.keys() - old.keys()) and not unexpected, unexpected)
     sources = {row["source_id"]: row for row in after.get("registered_sources", [])}
     incoming = []
     for path in oracle.get("inputs", []):

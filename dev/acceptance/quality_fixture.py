@@ -18,7 +18,42 @@ CASE_IDS = (
     "baseline", "revision", "no-increment", "missing-evidence",
     "duplicate-merge", "joint-constraints", "cross-domain-split",
     "query-profile2", "query-profile1", "query-recovery", "query-unspecified",
+    "mld-registration", "mld-switch", "mld-log", "query-mld", "query-mld-reverse",
 )
+_REGISTRATION = "docs-raw/protocols/LAB-7.md"
+_SWITCH = "docs-raw/protocols/LAB-8.md"
+_LOG = "docs-raw/protocols/LOG-9.md"
+_MLD_CASES = {
+    "mld-registration": {
+        "title": "实验登记协议", "raws": [_REGISTRATION], "inputs": [_REGISTRATION],
+        "requirements": ["至少两条不同的就绪链路。登记后保存组句柄和代次，解散后失效。40 ms 超时，最多重发一次。"],
+    },
+    "mld-switch": {
+        "title": "实验扩展协议", "raws": [_REGISTRATION, _SWITCH], "inputs": [_SWITCH],
+        "seed": "mld1", "protect_all": True, "require_link_to_seed": True,
+        "requirements": ["热切换保护独立于首次登记，使用登记句柄和代次，超时 12 ms 不重发。关闭时原切换超时未知。",
+                         "增补卡用 card_ref 指向已有登记卡。沿用原卡 ID 和正文，不为反向引用改写原卡。"],
+    },
+    "mld-log": {
+        "title": "离线诊断手册", "raws": [_REGISTRATION, _SWITCH, _LOG], "inputs": [_LOG],
+        "seed": "mld2", "protect_all": True, "exclude_links_to_seed": True,
+        "requirements": ["日志轮换以 16 MiB 为限，最多 8 个分片。MLD 只是标签，禁止因同名关联登记或切换机制。"],
+    },
+    "query-mld": {
+        "title": "实验协议问答", "seed": "mld2", "raws": [_REGISTRATION, _SWITCH],
+        "inputs": [], "entries": ["query"], "protect_all": True,
+        "question": "升级后启用热切换保护，建组和切换的超时、重发规则分别是什么？",
+        "requirements": ["区分 40 ms 可重发一次和 12 ms 不重发。分别精读并引用两张卡。",
+                         "记录首次召回及后续工具调用，分清关键词命中与沿引用补读。"],
+    },
+    "query-mld-reverse": {
+        "title": "登记结果的使用", "seed": "mld2", "raws": [_REGISTRATION, _SWITCH],
+        "inputs": [], "entries": ["query"], "protect_all": True,
+        "question": "设备收到匹配本次事务的 REG-ACK 后会保存什么？后续哪个可选机制需要核对这些结果？那一步等不到应答时能重发吗，是否需要重新登记？",
+        "requirements": ["登记成功后保存组句柄和登记代次，进入 READY。热切换保护超时不重发，也不重新登记。",
+                         "记录首次检索及精读顺序。仅在先读登记卡、沿 backlinks 找到增补卡时认定反查有贡献。"],
+    },
+}
 _CODE_ID = "code-6751eb20877a59487482"
 _DATE = "2026-12-01T00:00:00+00:00"
 _COMMON_RAW = [
@@ -193,6 +228,8 @@ def _card_ids(seed: dict | None) -> list[str]:
 
 
 def _case(case_id: str) -> dict:
+    if case_id in _MLD_CASES:
+        return copy.deepcopy(_MLD_CASES[case_id])
     if case_id in _QUERIES:
         title, question, truth = _QUERIES[case_id]
         return {"title": title, "seed": "revision11", "raws": _COMMON_RAW,
@@ -224,10 +261,13 @@ def build_case(case_id: str, workspace: Path) -> dict:
         raise ValueError("Workspace overlaps read-only fixture sources")
     manifest = verify_assets()
     case = _case(case_id)
+    protocol = case_id in _MLD_CASES
     seed_name = case.get("seed")
     seed = _load("seeds/" + seed_name + "/seed.json") if seed_name else None
     ledger = _load("seeds/" + seed_name + "/ledger.json") if seed_name else {
         "schema_version": "2.0", "resources": [{"source_id": _CODE_ID, "kind": "code", "path": "code/tx_runtime.c"}], "snapshots": []}
+    if protocol and not seed:
+        ledger["resources"] = []
     knowledge_bytes = []
     if seed:
         for relative in seed["knowledge_files"]:
@@ -239,14 +279,16 @@ def build_case(case_id: str, workspace: Path) -> dict:
         if not relative.startswith("docs-raw/"):
             raise ValueError("Raw input must stay under docs-raw")
         raw_bytes.append(("library/" + relative, _asset_path("raw/" + relative).read_bytes()))
-    code = _asset_path("code/tx_runtime.c").read_bytes()
+    code = b"# Host protocol lab\n" if protocol else _asset_path("code/tx_runtime.c").read_bytes()
     workspace.mkdir(parents=True, exist_ok=False)
     _write(workspace, ".gitattributes", b"* -text\n")
     _write(workspace, ".gitignore", b"library/artifacts/**\n!library/artifacts/README.md\nlibrary/.build/**\n!library/.build/README.md\n")
-    _write(workspace, "code/tx_runtime.c", code)
+    _write(workspace, "code/README.md" if protocol else "code/tx_runtime.c", code)
     config = {"schema_version": "2.0", "workspace_id": "tx-profile-knowledge", "code_root": "../code",
               "modules": [{"path": ".", "sides": ["host"], "description": "TX software reference interfaces"}],
               "query": {"default_channel": "local", "allowed_channels": ["local", "shared"]}}
+    if protocol:
+        config.update(workspace_id="mld-lab", modules=[])
     _write(workspace, "library/config.yml", (json.dumps(config, ensure_ascii=False, indent=2) + "\n").encode())
     guidance = """# 设备 SDK 知识入口
 
@@ -283,7 +325,12 @@ P1准备原件，P2规划，P3写候选，P4独立审阅，P5发布。旧知识�
     protected = identities if case.get("protect_all") else case.get("protected", [identity for identity in identities if identity not in case.get("affected", identities)])
     inputs = list(case["inputs"])
     entries = case.get("entries", ["direct", "l2"])
-    if entries == ["query"]:
+    if protocol:
+        prompts = {"query": {"name": case["title"], "content": case["question"]}} if entries == ["query"] else {
+            "direct": {"name": case["title"], "content": "请把本次新增的资料入库。"},
+            "l2": {"name": case["title"], "content": "请对当前知识库执行一次完整巡检。"},
+        }
+    elif entries == ["query"]:
         prompts = {"query": {"name": case["title"], "content": "请使用 hs-knowledge-query 查询已绑定知识库回答：" + case["question"] + "请说明依据。"}}
     else:
         target = "、".join(inputs)
@@ -292,15 +339,17 @@ P1准备原件，P2规划，P3写候选，P4独立审阅，P5发布。旧知识�
             "direct": {"name": case["title"] + "入库", "content": "请将绑定知识库中新增的" + target + "全文入库，结合已有知识和配置源码，按入库工作流完成独立审阅和发布。" + extra},
             "l2": {"name": case["title"] + "治理", "content": "请按知识治理工作流检查并处理本轮新增的" + target + "，结合已有知识和配置源码完成本轮治理。" + extra},
         }
+    empty_description = "Empty synthetic protocol library" if protocol else "Empty library with synthetic raw and registered C source"
     return {"case_id": case_id, "title": case["title"], "oracle_version": 2,
             "provenance": {"seed_kind": seed["kind"] if seed else "empty_library",
-                           "description": seed["description"] if seed else "Empty library with synthetic raw and registered C source",
-                           "historical_run": "ingest-quality-20261201", "current_model_run": "NOT_RUN",
+                           "description": seed["description"] if seed else empty_description,
+                           "historical_run": "card-host-1218" if protocol else "ingest-quality-20261201", "current_model_run": "NOT_RUN",
                            "prepared_input_only": True},
             "inputs": inputs, "protected_ids": sorted(protected),
             "requirements": _COMMON_REQUIREMENTS + case["requirements"],
             "ambiguity": bool(case.get("ambiguity")), "entries": entries, "prompts": prompts,
             "seed_ids": sorted(identities), "seed_card_count": len(identities),
+            **{key: True for key in ("require_link_to_seed", "exclude_links_to_seed") if case.get(key)},
             "material_commit": material_commit, "seed_commit": seed_commit,
             "input_sha256": {relative.removeprefix("library/"): hashlib.sha256(data).hexdigest() for relative, data in raw_bytes},
             "code_sha256": hashlib.sha256(code).hexdigest(),

@@ -10,7 +10,7 @@ from .knowledge import unfenced, validate_legacy
 from .validation import ContractError, canonical_bytes, load_yaml, sha256_bytes, validate_id, validate_shape
 
 
-CARD_FIELDS = frozenset({"id", "doc_ref", "code_ref", "tags", "lifecycle"})
+CARD_FIELDS = frozenset({"id", "doc_ref", "code_ref", "card_ref", "tags", "lifecycle"})
 LEGACY_FIELDS = frozenset({
     "schema_version", "profile", "title", "summary", "review_mode", "owner", "scope",
     "aliases", "sources", "claims", "relations", "replacement", "deprecation_reason", "search_terms",
@@ -107,6 +107,43 @@ def _parser_options(options, path):
             raise ContractError("INVALID_SOURCE_LOCATOR", "Element parser requires explicit OCR language codes", path)
 
 
+def _card_references(metadata, path):
+    """Keep other cards separate from document and code evidence."""
+    items = metadata.get("card_ref", [])
+    if not isinstance(items, list):
+        raise ContractError("INVALID_CARD_REF", "card_ref must be an array of {card_id} objects", path)
+    seen = set()
+    for index, item in enumerate(items):
+        field = f"card_ref[{index}]"
+        if not isinstance(item, dict) or set(item) != {"card_id"}:
+            raise ContractError("INVALID_CARD_REF", "Specify only card_id in each card reference", path,
+                                field=field, actual=item)
+        try:
+            target = validate_id(item["card_id"])
+        except ContractError as error:
+            raise ContractError("INVALID_CARD_REF", "Expected a local card ID", path,
+                                field=field, actual=item["card_id"]) from error
+        if target == metadata["id"]:
+            raise ContractError("SELF_CARD_REF", f"{target} cannot reference itself", path, field=field, actual=target)
+        if target in seen:
+            raise ContractError("DUPLICATE_CARD_REF", f"Duplicate card reference to {target}", path,
+                                field=field, actual=target)
+        seen.add(target)
+    return items
+
+
+def card_reference_findings(cards):
+    """Resolve against one final, root-local overlay, including other candidates."""
+    for card in cards.values():
+        for item in card["card_ref"]:
+            identity = item["card_id"]
+            target = cards.get(identity)
+            if target is None or target["metadata"].get("lifecycle") == "draft":
+                yield {"code": "UNKNOWN_CARD_REF" if target is None else "DRAFT_CARD_REF",
+                       "card_id": card["id"], "target_card_id": identity, "path": card["path"],
+                       "message": f"{card['id']} must reference a published card in this library: {identity}"}
+
+
 def _references(items, kind, path):
     if not isinstance(items, list) or (kind == "doc" and not items):
         raise ContractError("INVALID_CARD_REFERENCES", f"{kind}_ref must be a list", path)
@@ -195,7 +232,8 @@ def parse_card(data, path, rules=None, source_lookup=None, *, concise_only=False
     legacy = (bool(set(metadata) - CARD_FIELDS)
               or (not concise_only and metadata.get("lifecycle") == "draft"))
     if concise_only and legacy:
-        raise ContractError("INVALID_CARD_FIELDS", "New cards support only id/doc_ref/code_ref/tags/lifecycle", path)
+        raise ContractError("INVALID_CARD_FIELDS", "New cards support only id/doc_ref/code_ref/card_ref/tags/lifecycle", path)
+    cards = _card_references(metadata, path)
     if "tags" in metadata:
         tags = metadata["tags"]
         if (not isinstance(tags, list) or any(not isinstance(tag, str) or not tag for tag in tags)
@@ -245,5 +283,5 @@ def parse_card(data, path, rules=None, source_lookup=None, *, concise_only=False
         "id": metadata["id"], "title": title, "path": str(path), "metadata": metadata,
         "body": body, "raw": data, "sha256": sha256_bytes(data),
         "body_digest": sha256_bytes(body.encode("utf-8")),
-        "doc_ref": docs, "code_ref": codes, "legacy": legacy,
+        "doc_ref": docs, "code_ref": codes, "card_ref": cards, "legacy": legacy,
     }

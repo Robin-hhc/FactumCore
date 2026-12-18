@@ -148,6 +148,23 @@
       "items": {
         "$ref": "#/$defs/code_reference"
       }
+    },
+    "card_ref": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+        "type": "object",
+        "properties": {
+          "card_id": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,159}$"
+          }
+        },
+        "required": [
+          "card_id"
+        ],
+        "additionalProperties": false
+      }
     }
   },
   "required": [
@@ -1000,6 +1017,7 @@
           "id",
           "doc_ref",
           "code_ref",
+          "card_ref",
           "tags",
           "lifecycle"
         ]
@@ -1144,6 +1162,7 @@
           "id",
           "doc_ref",
           "code_ref",
+          "card_ref",
           "tags",
           "lifecycle"
         ]

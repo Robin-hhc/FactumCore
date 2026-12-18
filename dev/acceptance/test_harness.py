@@ -133,6 +133,29 @@ class HarnessTests(unittest.TestCase):
 
 
 class AuditTests(unittest.TestCase):
+    def test_structured_refs_distinguish_cross_version_evidence_from_shared_terms(self):
+        base = {"id": "lgr", "path": "knowledge/base.md"}
+        extra = {"id": "other", "path": "knowledge/other.md", "card_ref": []}
+        before = {"cards": [base], "raw_files": []}
+        after = {"cards": [base, extra], "raw_files": []}
+        def passed(rule):
+            return audit_snapshots(before, after, {"seed_ids": ["lgr"], rule: True})["allMechanicalChecksPassed"]
+        self.assertFalse(passed("require_link_to_seed"))
+        self.assertTrue(passed("exclude_links_to_seed"))
+        extra["body"] = "[登记](base.md)"
+        self.assertFalse(passed("require_link_to_seed"))
+        self.assertFalse(passed("exclude_links_to_seed"))
+        del extra["body"]
+        extra["metadata"] = {"relations": [{"type": "related_to", "target_card_id": "lgr"}]}
+        self.assertFalse(passed("exclude_links_to_seed"))
+        del extra["metadata"]
+        extra["card_ref"] = [{"card_id": "lgr"}]
+        self.assertTrue(passed("require_link_to_seed"))
+        self.assertFalse(passed("exclude_links_to_seed"))
+        for identity in ["missing", "other", "lgr"]:
+            extra["card_ref"] = [{"card_id": "lgr"}, {"card_id": identity}]
+            self.assertFalse(passed("require_link_to_seed"))
+
     def test_changed_protected_card_and_missing_evidence_version_are_not_passed(self):
         before = {"cards": [{"id": "card", "path": "knowledge/card.md", "sha256": "old"}], "raw_files": []}
         after = {"cards": [{"id": "card", "path": "knowledge/card.md", "sha256": "new", "code_evidence": [{"reference": {}}]}], "raw_files": []}

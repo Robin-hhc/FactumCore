@@ -78,6 +78,41 @@ test('strict schemas reject target, usage and limit overrides; CLI errors stay e
   } finally { await session.close(); }
 });
 
+test('structured card links follow the published revision, even for a cached target read by path', async () => {
+  const root = await fixture('card-ref');
+  const session = await connect(root, { allowed_operations: panelOperations });
+  const call = async (name, args = {}) => {
+    const response = await session.client.callTool({ name, arguments: args });
+    assert.ok(!response.isError, JSON.stringify(response.structuredContent.diagnostics));
+    return response.structuredContent.data;
+  };
+  try {
+    const base = await call('knowledge_read', { card_id: 'shared' });
+    assert.deepEqual(base.backlinks, []); // the existing Markdown link is not a structured reference
+    const source = path.join(root, 'knowledge/rules/link.md');
+    const original = await readFile(source, 'utf8');
+    await writeFile(source, original.replace('{"id":"link"', '{"id":"link","card_ref":[{"card_id":"shared"}]'));
+    await call('knowledge_refresh');
+    const readBase = () => call('knowledge_read_path', { path: path.join(root, 'knowledge/rules/shared.md') });
+    const updated = await readBase();
+    assert.notEqual(updated.view_revision, base.view_revision);
+    assert.deepEqual(updated.backlinks, [{ card_id: 'link', title: 'Navigation' }]);
+    assert.deepEqual((await readBase()).backlinks, updated.backlinks);
+    const link = await call('knowledge_read', { card_id: 'link', view_revision: updated.view_revision });
+    assert.deepEqual(link.card_ref, [{ card_id: 'shared', title: 'Aster retry' }]);
+    assert.deepEqual(link.metadata.card_ref, [{ card_id: 'shared' }]);
+    assert.equal(link.card_links[0].card_id, 'shared');
+    assert.match(link.citation_uri, /\/card\/link\?revision=/);
+    const graph = await call('knowledge_graph', { scope: 'global', view_revision: updated.view_revision });
+    assert.deepEqual(graph.edges.filter(e => e.target === 'card/shared'), [
+      { source: 'card/link', target: 'card/shared', kind: 'card_ref' },
+    ]);
+    await writeFile(source, original);
+    await call('knowledge_refresh');
+    assert.deepEqual((await readBase()).backlinks, []);
+  } finally { await session.close(); }
+});
+
 test('same card IDs in different roots and changed revisions never return stale facts', async () => {
   const first = await fixture('root-a');
   const second = await fixture('root-b', 'Aster retries exactly 7 times.');

@@ -11,6 +11,8 @@ description: 发布通过 P4 的文档候选，更新索引并登记本批实际
 
 确认本批已经通过 P4，调用 `knowledge_ingest_commit`。使用 CLI 时运行 `knowledge ingest commit --json`。核对计划、同版材料及候选，写正式卡、执行已审删除并更新索引。code_ref 的 evidence_version 由程序根据本轮实际核验的源码保存，不手工补写；源码已变时按诊断重新核对候选并经 P4，不把发布时的新内容冒充已审版本。PDF、DOCX、XLSX 仅合并本批实际审阅范围，覆盖全文后才登记整份文档完成。
 
+`card_ref` 的反向引用由索引生成，不补写目标卡。若引用目标失效，按下文先确认发布状态，不删除必要引用来强行重试。
+
 本批无产卡时，将 P4 确认的实际不改卡理由作为 `reason`。使用 CLI 时将 `{"reason":"实际不改卡理由"}` 写入 `.build/commit.json`，运行 `knowledge ingest commit --input .build/commit.json --json`。
 
 执行失败时保留 `.build` 和已审稿。批次失效或被其他任务占用时立即停止并报告，不清锁、不自行重试。可用 `knowledge_ingest_status`（CLI 对应 `knowledge ingest status --json`）核对当前任务或最近回执，并确认回执属于本批。修正执行问题后重试原批次。只有确认本批尚未写入正式库且必须修改候选时，才带具体问题交回 P3，再经 P4。已写入或无法确认写入状态时保留现场，完成同批重试或报告失败，不重新扫描。

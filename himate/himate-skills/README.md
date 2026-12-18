@@ -38,6 +38,8 @@ sh ./deploy.sh
 - 指定其他能力包时，给 `-CapabilitiesRoot` 或 `--capabilities-root` 传入同时包含 `skills/` 和 `workflows/` 的目录。指定解释器可用 `-Python`、`--python` 或 Linux 环境变量 `HIMATE_KNOWLEDGE_PYTHON`。
 - 脚本按 `SKILL.md` 和 `workflow.yaml` 识别能力，**完整替换目标目录中的同名包**，保留其他包。完成后重启宿主或重新加载能力，确认能找到上表中的入口。
 
+开始使用 `card_ref` 写卡前，先将所有读写同一知识库的执行端升级到支持该字段的版本（CLI 0.26.36，使用 MCP 时配套 0.4.13），再启用新版 Skill 和工作流。旧版 CLI 会拒绝含新字段的卡头。已有卡可继续读取，无需批量改写。
+
 其他宿主可按各自约定导入独立 Skill，请保留对应子目录中的参考资料、模板和脚本。工作流还需宿主支持其模板格式，并能加载各节点声明的 Skill。
 
 ## 先确定谁负责选库

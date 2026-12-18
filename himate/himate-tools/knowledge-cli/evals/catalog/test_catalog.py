@@ -322,7 +322,34 @@ def test_concise_parser_preserves_raw_header_without_synthetic_semantics(code_re
     assert card["title"] == "Concise title"
     assert card["metadata"].get("tags", []) == []
     assert card["metadata"].get("lifecycle", "stable") == "stable"
+    assert card["card_ref"] == []
     assert not {"claims", "scope", "usage", "profile", "summary"} & set(card)
+
+
+@pytest.mark.parametrize("refs, error", [
+    ([], None), ([{"card_id": "base-7"}], None),
+    (None, "INVALID_CARD_REF"), ("base", "INVALID_CARD_REF"), (["base"], "INVALID_CARD_REF"),
+    ([{"card_id": ""}], "INVALID_CARD_REF"), ([{"card_id": 7}], "INVALID_CARD_REF"),
+    ([{"card_id": "base", "reason": "extra"}], "INVALID_CARD_REF"),
+    ([{"card_id": "../other"}], "INVALID_CARD_REF"), ([{"card_id": "knowledge://other/card"}], "INVALID_CARD_REF"),
+    ([{"card_id": "base"}] * 2, "DUPLICATE_CARD_REF"), ([{"card_id": "self"}], "SELF_CARD_REF"),
+])
+def test_card_ref_parser_and_schema(refs, error):
+    import json
+    import yaml
+    from jsonschema import Draft202012Validator
+
+    metadata = {"id": "self", "doc_ref": [{"doc_id": "doc", "section": "Design"}], "code_ref": [], "card_ref": refs}
+    raw = ("---\n" + yaml.safe_dump(metadata) + "---\n# Card\nAn extension.\n").encode()
+    schema = json.loads((Path(__file__).resolve().parents[2] / "runtime/governance/schemas/frontmatter.schema.json").read_text())
+    # Self-references require comparing values across fields, done by the parser.
+    assert Draft202012Validator(schema).is_valid(metadata) is (error in {None, "SELF_CARD_REF"})
+    if error:
+        with pytest.raises(ValueError, match=error):
+            module("cards_v3").parse_card(raw, "knowledge/self.md", concise_only=True)
+    else:
+        parsed = module("cards_v3").parse_card(raw, "knowledge/self.md", {"schemas": {"card": schema}}, concise_only=True)
+        assert parsed["card_ref"] == refs and parsed["metadata"] == metadata and not parsed["legacy"]
 
 
 def test_legacy_concise_draft_is_readable_without_added_scope_or_claims():
@@ -351,7 +378,7 @@ def test_legacy_concise_draft_cannot_pass_new_candidate_format_check():
     {"aliases": ["old_name"]}, {"claims": []}, {"scope": {"applicability": "unknown", "contexts": []}},
     {"usage": "guidance"}, {"owner": "someone"}, {"unknown_field": "value"},
 ])
-def test_new_candidate_parser_enforces_five_fields_even_without_loaded_rules(extra):
+def test_new_candidate_parser_enforces_allowed_fields_even_without_loaded_rules(extra):
     import yaml
     metadata = {"id": "c", "doc_ref": [{"doc_id": "doc", "section": "Design"}], "code_ref": [], **extra}
     raw = ("---\n" + yaml.safe_dump(metadata) + "---\n# Card\nA requirement.\n").encode()

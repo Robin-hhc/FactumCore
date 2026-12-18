@@ -89,11 +89,11 @@ nodes:
   skill: hs-knowledge-change-plan
   prompt: |-
     操作前核对启动时的知识根、执行端和本次交接。托管授权缺失、目标冲突或其他任务占用时，保留现场，停止操作并报告。
-    使用 hs-knowledge-change-plan，接收本批文档 task 和材料。content_planned 交接 .build/plan.md 与材料入口。deferred 向 L8 交接必要缺口、已完成批次及当前未完成文档。
+    使用 hs-knowledge-change-plan，接收本批文档 task 和材料。普通入库查读同库相关知识卡，判断复用与跨卡引用，撤回按冻结范围修复入链。content_planned 交接 .build/plan.md 与材料入口。deferred 向 L8 交接必要缺口、已完成批次及当前未完成文档。
   exits:
   - id: content_planned
     label: 文档编辑计划已明确
-    condition: plan.md 已列明候选 id、path、required_code_refs，以及实际范围、卡动作、结论、条件、依据和保留部分。
+    condition: plan.md 已列明候选 id、path、required_code_refs 和 required_card_refs，以及实际范围、卡动作、结论、条件、依据和保留部分。
     target: materialize_view
   - id: deferred
     label: 文档处理暂缓
@@ -106,15 +106,15 @@ nodes:
   skill: hs-knowledge-view-materialize
   prompt: |-
     操作前核对启动时的知识根、执行端和本次交接。托管授权缺失、目标冲突或其他任务占用时，保留现场，停止操作并报告。
-    使用 hs-knowledge-view-materialize，接收文档计划、材料及返工意见。ready 交接候选与适用的删除清单，needs_plan 交接需要重新判断的问题。
+    使用 hs-knowledge-view-materialize，接收文档计划、材料及返工意见。按 required_card_refs 逐项写入 card_ref，只保存目标 card_id。ready 交接候选与适用的删除清单，needs_plan 交接需要重新判断的问题。
   exits:
   - id: ready
     label: 文档候选稿已保存
-    condition: cards/ 和适用 changes.json 已完整表达本轮候选，正式知识未修改。
+    condition: cards/ 和适用 changes.json 已完整表达本轮改动并保留有效引用，正式知识未修改。
     target: lint_view
   - id: needs_plan
     label: 调整文档编辑决定
-    condition: 结论、归卡或旧结论去向需要重新判断。
+    condition: 结论、归卡、引用目标或旧结论去向需要重新判断。
     target: plan_change
 - id: lint_view
   title: P4 独立审阅文档候选
@@ -123,7 +123,7 @@ nodes:
   skill: hs-knowledge-review
   prompt: |-
     操作前核对启动时的知识根、执行端和本次交接。托管授权缺失、目标冲突或其他任务占用时，保留现场，停止操作并报告。
-    独立 reviewer 使用 hs-knowledge-review 审阅本批文档计划、来源及候选。passed 交接实际审阅结果，needs_plan 或 needs_revision 交接具体问题和依据，返工稿仍经过 P4。
+    独立 reviewer 使用 hs-knowledge-review 审阅本批文档计划、来源及候选。对照原文独立核实必要的同库关联及 card_ref，查漏与排除误连。passed 交接实际审阅结果，needs_plan 或 needs_revision 交接具体问题和依据，返工稿仍经过 P4。
   exits:
   - id: passed
     label: 文档检查与审阅通过
@@ -131,11 +131,11 @@ nodes:
     target: apply_view
   - id: needs_plan
     label: 重新判断文档内容
-    condition: 事实、条件、依据或归卡决定需要作者重判。
+    condition: 计划漏选或错选关联卡，或事实、条件、依据、归卡决定需要作者重判。
     target: plan_change
   - id: needs_revision
     label: 修订文档候选
-    condition: 决定可保留，但表达、格式、引用或组稿需要修订。
+    condition: 决定可保留，但 card_ref 等引用填写、表达、格式、定位、路径拼写或组稿需要修订。
     target: materialize_view
 - id: apply_view
   title: P5 发布文档批次

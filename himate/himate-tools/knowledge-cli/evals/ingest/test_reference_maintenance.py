@@ -38,10 +38,12 @@ def fixture(tmp_path):
     return root, code
 
 
-def card(identity, *, referenced=False, body="Wait for a reply."):
+def card(identity, *, referenced=False, body="Wait for a reply.", related=()):
     metadata = {"id": identity, "doc_ref": [{"doc_id": "doc-design", "line_start": 1, "line_end": 3}],
                 "code_ref": ([{"code_id": "code-wait", "line_start": 1, "line_end": 3,
                                "symbol": "wait_reply"}] if referenced else [])}
+    if related:
+        metadata["card_ref"] = [{"card_id": target} for target in related]
     return ("---\n" + yaml.safe_dump(metadata) + "---\n# " + identity + "\n\n" + body + "\n").encode()
 
 
@@ -86,6 +88,33 @@ def save_history(root):
     for arguments in (["init"], ["config", "core.autocrlf", "false"], ["add", "."],
                       ["-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", "commit", "-m", "Synthetic retained history"]):
         subprocess.run(["git", "-c", "commit.gpgsign=false", "-C", str(project), *arguments], check=True, capture_output=True)
+
+
+def test_semantic_and_mechanical_maintenance_preserve_card_refs_and_recheck_targets(tmp_path):
+    root, code = fixture(tmp_path)
+    ingest = module("ingest")
+    target = root / "knowledge/independent.md"
+    original = target.read_bytes()
+    prepare(root)
+    write_plan(root, [("waiting", "knowledge/waiting.md")])
+    (root / ".build/cards/waiting.md").write_bytes(card("waiting", referenced=True, related=["independent"]))
+    assert ingest.maintenance_check(root, {})[1] == "passed"
+    target.unlink()
+    with pytest.raises(ingest.ContractError, match="CARD_REF_CHANGED"):
+        ingest.maintenance_commit(root, {})
+    target.write_bytes(original)
+    assert ingest.maintenance_commit(root, {})[1] == "completed"
+    code.write_bytes(b"// inserted\n" + code.read_bytes())
+    assert ingest.maintenance_prepare(root, {"source": "code-wait"})[1] == "mechanical_prepared"
+    target.unlink()
+    with pytest.raises(ingest.ContractError, match="CARD_REF_CHANGED"):
+        ingest.maintenance_commit(root, {})
+    target.write_bytes(original)
+    assert ingest.maintenance_commit(root, {})[1] == "completed"
+    with module("catalog").Catalog(root) as catalog:
+        final = catalog.get_card("waiting")
+        assert final["code_ref"][0]["line_start"] == 2
+        assert final["card_ref"] == [{"card_id": "independent"}]
 
 
 def test_legacy_processed_code_requires_reference_baseline_and_uses_l_chain(tmp_path):

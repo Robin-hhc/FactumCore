@@ -789,7 +789,67 @@
       "sha256": "ba2fe4c787a6c62ad740f149d9bc08ab8aa7a450cf0f70ecccc937eb7e1cfc02",
       "bytes": 1828,
       "origin": "curated seed provenance"
+    },
+    {
+      "path": "raw/docs-raw/protocols/LAB-7.md",
+      "sha256": "c2c05f2a23369587ab0cc15cd720e9f44861ca932b27bfa7588dadcaf1415ee0",
+      "bytes": 1200,
+      "origin": "Synthetic MLD protocol, card-host-1218"
+    },
+    {
+      "path": "raw/docs-raw/protocols/LAB-8.md",
+      "sha256": "dd7228a47f0a161ef5418e319d56d33248186052c301613bec758df6d369da47",
+      "bytes": 1051,
+      "origin": "Synthetic MLD protocol, card-host-1218"
+    },
+    {
+      "path": "raw/docs-raw/protocols/LOG-9.md",
+      "sha256": "505f4376ebca3b0dc548770f2ff33fe9bff19c81928d542f609f0131e16ad444",
+      "bytes": 657,
+      "origin": "Synthetic MLD protocol, card-host-1218"
+    },
+    {
+      "path": "seeds/mld1/knowledge/concepts/protocols/lab-7-mld-link-group-registration.md",
+      "sha256": "b620972080879c59991c80547e6be8b8b767e9d3fb24fd7307d2f4cea12e9632",
+      "bytes": 1569,
+      "origin": "Terra frozen input, card-host-1218"
+    },
+    {
+      "path": "seeds/mld1/ledger.json",
+      "sha256": "3e27a140445d23df88bb8ea19471aa8e82bebb3243cc4f7197dfbe8c5899dd63",
+      "bytes": 444,
+      "origin": "Terra frozen input, card-host-1218"
+    },
+    {
+      "path": "seeds/mld1/seed.json",
+      "sha256": "5a9f1cf90253b7d699cd9a203d5a850e257b02174fecbb2bd853e3e8a631851a",
+      "bytes": 290,
+      "origin": "Terra frozen input, card-host-1218"
+    },
+    {
+      "path": "seeds/mld2/knowledge/concepts/protocols/lab-7-mld-link-group-registration.md",
+      "sha256": "b620972080879c59991c80547e6be8b8b767e9d3fb24fd7307d2f4cea12e9632",
+      "bytes": 1569,
+      "origin": "Terra frozen input, card-host-1218"
+    },
+    {
+      "path": "seeds/mld2/knowledge/concepts/protocols/lab-8-mld-hot-switch-guard.md",
+      "sha256": "a0fa18ef2842179c78b06b02aad8470f3522a0100b463242b86a899915c29343",
+      "bytes": 1722,
+      "origin": "Terra frozen input, card-host-1218"
+    },
+    {
+      "path": "seeds/mld2/ledger.json",
+      "sha256": "b07641e4de3dd65312df79ecdf0f19ab5e2a50695ce7624273df0791dc240d66",
+      "bytes": 818,
+      "origin": "Terra frozen input, card-host-1218"
+    },
+    {
+      "path": "seeds/mld2/seed.json",
+      "sha256": "ead2c1fcda9dc2100c9dd1e20706d0b6770117c6fb719665909599b5ff3cc3ff",
+      "bytes": 388,
+      "origin": "Terra frozen input, card-host-1218"
     }
   ],
-  "total_asset_bytes": 538812
+  "total_asset_bytes": 548520
 }

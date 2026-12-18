@@ -18,7 +18,7 @@ from urllib.parse import unquote, urlsplit
 import yaml
 
 from .catalog import Catalog, atomic_write, normalize_page_ranges, pdf_review_result, remaining_page_ranges
-from .cards_v3 import parse_card
+from .cards_v3 import card_reference_findings, parse_card
 from .runtime import native_path
 from .validation import (ContractError, _workspace_no_links, canonical_bytes, load_yaml, markdown_structure,
                          safe_path, validate_id, workspace_configuration, workspace_layout)
@@ -28,6 +28,7 @@ from . import citation_versions, document_material, document_parser, document_re
 
 FORMATS = document_parser.SUPPORTED_FORMATS
 IGNORED = {"AGENTS.md", "index.md", "README.md", ".gitkeep", "dbox.local.yml", "dbox.local.yml.example"}
+RESERVED_CARD_NAMES = {name.casefold() for name in IGNORED}
 CODESPEC_DOCUMENTS = {"delta-design.md", "delta-spec.md"}
 DOCUMENT_CHECK = ".build/document-review-check.json"
 
@@ -530,12 +531,16 @@ def _finding(error, path=""):
 def _drafts(root, catalog, rules=None, *, concise_only=False, findings=None):
     directory = safe_path(root, ".build/cards")
     lookup = {row["id"]: row for row in catalog.list_files()}
+    # Only frozen incoming-link repairs may retain legacy fields. The deletion
+    # validator compares every unchanged declaration with its original bytes.
+    fixed = catalog.maintenance_input() if concise_only and safe_path(root, ".build/task.json").is_file() else None
+    retained = {item["path"] for item in (fixed or {}).get("document_deletion", {}).get("link_cards", [])}
     drafts = []
     for path in sorted(directory.rglob("*.md")) if directory.exists() else []:
         reference = "knowledge/" + path.relative_to(directory).as_posix()
         try:
             drafts.append(parse_card(path.read_bytes(), reference, rules,
-                                     source_lookup=lookup, concise_only=concise_only))
+                                     source_lookup=lookup, concise_only=concise_only and reference not in retained))
         except (ValueError, OSError, ContractError, yaml.YAMLError) as error:
             if findings is None:
                 raise
@@ -572,7 +577,7 @@ def _required_code_refs(item):
 
 
 def _planned_cards(root):
-    """Read P2's targets and required code locations."""
+    """Read P2's targets, required code locations and related card IDs."""
     metadata = _plan_metadata(root)
     try:
         targets, paths = {}, set()
@@ -582,11 +587,18 @@ def _planned_cards(root):
             identity = validate_id(item.get("id"))
             reference = item.get("path")
             safe_path(root, reference, ["knowledge"])
-            if not reference.endswith(".md"):
-                raise ValueError("Planned paths must name knowledge Markdown files")
+            if not reference.endswith(".md") or PurePosixPath(reference).name.casefold() in RESERVED_CARD_NAMES:
+                raise ValueError("Planned paths must name knowledge cards, not navigation files")
             if identity in targets or reference.casefold() in paths:
                 raise ValueError("Planned card IDs and paths must be unique")
-            targets[identity] = {"path": reference, "required_code_refs": _required_code_refs(item)}
+            required = item.get("required_card_refs", [])
+            if not isinstance(required, list):
+                raise ValueError("required_card_refs must be an array of card IDs")
+            ids = {validate_id(value) for value in required}
+            if identity in ids or len(ids) != len(required):
+                raise ValueError(f"required_card_refs for {identity} must be distinct IDs of other cards")
+            targets[identity] = {"path": reference, "required_code_refs": _required_code_refs(item),
+                                 "required_card_refs": required}
             paths.add(reference.casefold())
         return targets
     except (OSError, UnicodeError, ValueError, yaml.YAMLError) as error:
@@ -599,6 +611,10 @@ def _matches_required_code_ref(required, path, symbols):
             and ("symbol" not in required or required["symbol"] in symbols))
 
 
+def _card_ref_requirements(planned):
+    return {key: entry["required_card_refs"] for key, entry in planned.items() if entry["required_card_refs"]}
+
+
 def _deletes(root):
     path = safe_path(root, ".build/changes.json")
     value = read_json(path).get("delete", []) if path.exists() else []
@@ -606,9 +622,19 @@ def _deletes(root):
         raise ContractError("INVALID_DELETE_LIST", "changes.json delete must be a list of knowledge paths")
     for reference in value:
         safe_path(root, reference, ["knowledge"])
-        if not reference.endswith(".md") or reference == "knowledge/AGENTS.md":
+        if not reference.endswith(".md") or PurePosixPath(reference).name.casefold() in RESERVED_CARD_NAMES:
             raise ContractError("INVALID_DELETE_PATH", reference)
     return value
+
+
+def _card_overlay(drafts, deletes):
+    """Bind placement and removal to the exact overlay whose references P4 resolved."""
+    paths = {card["id"]: card["path"] for card in drafts}
+    removed = sorted(set(deletes))
+    overlap = {path.casefold() for path in removed} & {path.casefold() for path in paths.values()}
+    if overlap:
+        raise ContractError("WRITE_DELETE_CONFLICT", "A candidate cannot also be deleted", ", ".join(sorted(overlap)))
+    return {"paths": paths, "delete": removed}
 
 
 def _parsed_document(root, source, data, context, *, options=None):
@@ -858,9 +884,7 @@ def check(root, request, rules=None):
             if findings:
                 return {"findings": findings}, "failed"
             deletes = set() if request.get("formal") else set(_deletes(root))
-            overlap = deletes & {card["path"] for card in drafts}
-            if overlap:
-                raise ContractError("WRITE_DELETE_CONFLICT", "A candidate cannot also be deleted", ", ".join(sorted(overlap)))
+            overlay = _card_overlay(drafts, deletes)
             staged_sources = {}
             task_bytes = None
             document_batch = None
@@ -916,7 +940,14 @@ def check(root, request, rules=None):
         registry = catalog.registry
     code_paths = {}
     for card in drafts:
-        required = (planned or {}).get(card["id"], {}).get("required_code_refs", [])
+        plan = (planned or {}).get(card["id"], {})
+        declared = {entry["card_id"] for entry in card["card_ref"]}
+        for target in plan.get("required_card_refs", []):
+            if target not in declared:
+                findings.append({"code": "PLANNED_CARD_REF_MISSING", "card_id": card["id"], "path": card["path"],
+                                 "target_card_id": target,
+                                 "message": f"Add card_ref to {target} in P3, or revisit the target in P2."})
+        required = plan.get("required_code_refs", [])
         checked_code_refs = []
         for kind in ("doc", "code"):
             for reference in card[kind + "_ref"]:
@@ -948,6 +979,7 @@ def check(root, request, rules=None):
     structures = {card["path"]: markdown_structure(card["raw"]) for card in candidates.values()}
     # Check final relationships, including retained cards that link to a
     # removed card. Their source material does not need to be re-read.
+    findings.extend(card_reference_findings(candidates))
     for card in candidates.values():
         for relation in card["metadata"].get("relations", []):
             if relation.get("target_card_id") not in candidates:
@@ -978,8 +1010,16 @@ def check(root, request, rules=None):
                     findings.append({"code": "BROKEN_CARD_ANCHOR", "path": card["path"], "message": target})
     if not findings and not formal:
         from . import evidence_review
-        atomic_write(safe_path(root, evidence_review.CHECK, [".build"]),
-                     canonical_bytes(evidence_review.receipt(task_bytes, drafts, context)))
+        receipt = evidence_review.receipt(task_bytes, drafts, context)
+        receipt["card_overlay"] = overlay
+        receipt["required_card_refs"] = _card_ref_requirements(planned)
+        # Internal targets are bound by the draft signatures or the frozen
+        # maintenance scope, including unchanged cards receiving system stamps.
+        reviewed = ([candidates[item["id"]] for item in maintenance_fixed["affected_cards"]]
+                    if maintenance_fixed is not None else drafts)
+        receipt["card_targets"] = {key: {"path": candidates[key]["path"], "sha256": candidates[key]["sha256"]}
+                                   for key in _external_card_targets(reviewed)}
+        atomic_write(safe_path(root, evidence_review.CHECK, [".build"]), canonical_bytes(receipt))
     if not findings and document_batch is not None:
         try:
             checked = {"task_sha256": sha(task_bytes),
@@ -999,6 +1039,39 @@ def check(root, request, rules=None):
     return {"findings": findings, "card_ids": [card["id"] for card in drafts],
             "parsed_sources": context["descriptors"],
             "review_required": True}, "failed" if findings else "passed"
+
+
+def _external_card_targets(drafts):
+    return {item["card_id"] for card in drafts for item in card["card_ref"]} - {card["id"] for card in drafts}
+
+
+def _verify_card_targets(root, drafts, checked):
+    """Do not publish a newly linked card against a stale reviewed target."""
+    targets = checked.get("card_targets", {})
+    if set(targets) != _external_card_targets(drafts):
+        raise ContractError("CARD_REFS_NOT_CHECKED", "Check the linked cards again before publication")
+    for identity, target in targets.items():
+        path = safe_path(root, target["path"], ["knowledge"])
+        data = path.read_bytes() if path.is_file() else None
+        current = parse_card(data, target["path"]) if data is not None and sha(data) == target["sha256"] else None
+        if current is None or current["id"] != identity or current["metadata"].get("lifecycle") == "draft":
+            raise ContractError("CARD_REF_CHANGED", f"Recheck the linked card {identity} before publication", target["path"])
+
+
+def _check_removals(catalog, drafts, deletes):
+    """A new incoming link may have appeared since P4, even outside its batch."""
+    db = catalog.connection
+    if not deletes and not any(db.execute("SELECT 1 FROM cards WHERE path=? AND id<>?",
+                                         (card["path"], card["id"])).fetchone() for card in drafts):
+        return
+    # A retry of a move may leave two physical paths for the same ID. Refresh
+    # the retained files first, then overlay only the reviewed replacements.
+    catalog.refresh(excluding=set(deletes) | {card["path"] for card in drafts})
+    catalog.refresh_cards(drafts)
+    broken = db.execute("""SELECT r.source,r.target FROM card_references r
+                           LEFT JOIN cards target ON target.id=r.target WHERE target.id IS NULL LIMIT 1""").fetchone()
+    if broken:
+        raise ContractError("UNKNOWN_CARD_REF", f"{broken['source']} still references removed card {broken['target']}")
 
 
 def commit(root, request):
@@ -1049,12 +1122,27 @@ def commit(root, request):
                 raise ContractError("DOCUMENT_REVIEW_NOT_CHECKED", "Run P4 again for the current document range, plan and candidates")
         from . import evidence_review
         evidence_path = safe_path(root, evidence_review.CHECK, [".build"])
+        # Plain Markdown does not use the converted-document plan digest.
+        requirements = (_card_ref_requirements(_planned_cards(root))
+                        if safe_path(root, ".build/plan.md").is_file() else {})
+        overlay = _card_overlay(drafts, deletes)
         if evidence_path.is_file():
-            versions = evidence_review.verify(root, catalog, read_json(evidence_path), task_bytes, drafts)
+            checked = read_json(evidence_path)
+            if checked.get("required_card_refs", {}) != requirements:
+                raise ContractError("CARD_REFS_NOT_CHECKED", "Check the current P2 card requirements again")
+            versions = evidence_review.verify(root, catalog, checked, task_bytes, drafts)
+            if checked.get("card_overlay") != overlay:
+                raise ContractError("CARD_OVERLAY_NOT_CHECKED", "Recheck the final card paths and deletion list")
+            _verify_card_targets(root, drafts, checked)
             drafts = evidence_review.stamp(drafts, versions)
+        elif requirements or any(card["card_ref"] for card in drafts):
+            raise ContractError("CARD_REFS_NOT_CHECKED", "Check the linked cards again before publication")
+        elif deletes:
+            raise ContractError("CARD_OVERLAY_NOT_CHECKED", "Recheck the deletion list before publication")
         elif any(ref for card in drafts for ref in card["code_ref"]
                  if not evidence_review.historical(ref, catalog.registry)):
             raise ContractError("CODE_EVIDENCE_NOT_CHECKED", "Run independent reference checks before publishing code references")
+        _check_removals(catalog, drafts, deletes)
         from .workflow import begin_publication
         begin_publication(catalog, drafts, deletes)
         for card in drafts:

@@ -4,7 +4,9 @@ from datetime import datetime, timezone
 import hashlib
 import json
 import math
+import ntpath
 from pathlib import Path
+import posixpath
 import re
 import subprocess
 import sys
@@ -24,14 +26,16 @@ RECOVERY_PATHS = {
     "factumcore": ["himate/himate-skills/skills/hs-knowledge-setup",
                    "himate/himate-tools/knowledge-cli/distribution/npm",
                    "himate/himate-tools/knowledge-mcp/src/installation-policy.cjs"],
-    "openflow": ["public/js/knowledge-" + name + ".js" for name in ("environment", "workspace", "recovery")]
+    "openflow": ["public/js/knowledge-" + name + ".js" for name in ("environment", "workspace", "recovery", "projects")]
                 + ["src/master/knowledge-binding-setup.js", "src/master/routes/knowledge-routes.js",
+                   "src/services/knowledge-projects.js", "src/services/knowledge-project-scan.js",
                    "src/services/knowledge-cli-update*.js", "src/services/knowledge-mcp-service.js",
-                   "src/services/knowledge-service.js", "scripts/knowledge-cli-update.cjs",
+                   "src/services/knowledge-service.js", "src/services/knowledge-ssh.js", "scripts/knowledge-cli-update.cjs",
                    "src/mcp/knowledge-installation-policy.js"],
 }
 CONTROLS = tuple("beta/" + item for item in (
-    "weekly.py", "branches.cjs", "routes.json", "cases.json", "browser.cjs", "fixture.py",
+    "weekly.py", "branches.cjs", "routes.json", "cases.json", "browser.cjs", "projects.cjs", "project-smoke.cjs",
+    "project-races.cjs", "fixture.py",
     "skills.cjs", "registry.py", "operations.py", "samples.py", "storage.py"
 )) + ("lab.py", "performance/check.py", "performance/generate.py", "performance/fixtures.json")
 LIBRARY = "himate/himate-knowledge-wifi-mp"
@@ -142,6 +146,15 @@ def recovery_stages(upgrade):
     return ("recover-fresh", "recover-saved") if upgrade else ("recover-fresh",)
 
 
+def project_binding(repo, ref):
+    # Inspect the actual host release. The old CLI can run on both kinds of host.
+    return "js/knowledge-projects.js" in git(repo, "show", ref + ":public/index.html")
+
+
+def proof_names(item, project_binding):
+    return [*item.get("proofs", []), *(item.get("projectProofs", []) if project_binding else [])]
+
+
 def prepare(args):
     prev = read(args.previous)
     root = args.out.absolute()
@@ -171,10 +184,15 @@ def prepare(args):
             raise ValueError(f"{k} changed during preparation")
     skills = inventory(kb, pinned["factumcore"]["candidate"])
     matrix = read(HERE / "cases.json")
-    hub = {key: "data-mcp-bind-knowledge" in git(repos["openflow"], "show",
-            pinned["openflow"][key] + ":public/js/mcp-hub.js") for key in ("previous", "candidate")}
+    projects = {key: project_binding(repos["openflow"], pinned["openflow"][key])
+                for key in ("previous", "candidate")}
+    hub = {key: not projects[key] and "data-mcp-bind-knowledge" in git(repos["openflow"], "show",
+           pinned["openflow"][key] + ":public/js/mcp-hub.js") for key in ("previous", "candidate")}
+    if legacy:
+        projects["legacy"] = project_binding(repos["openflow"], legacy["openflow"])
     root.mkdir(parents=True)
     data = {"prepared": datetime.now(timezone.utc).isoformat(), "sources": pinned, "hubBinding": hub,
+            "projectBinding": projects,
             "previous": before, "candidate": after, "skills": skills, "cases": matrix, "legacy": legacy,
             "controls": controls()}
     save(root / "sources.json", data)
@@ -189,23 +207,34 @@ def prepare(args):
                 for prompt in ("queryPrompt", "followUpPrompt"):
                     if prompt in item:
                         cases[key][prompt] = item[prompt]
-                if "proofs" in item:
-                    cases[key]["proofs"] = dict.fromkeys(item["proofs"], "")
+                proofs = proof_names(item, projects["candidate"])
+                if proofs:
+                    cases[key]["proofs"] = dict.fromkeys(proofs, "")
         save(folder / "checks.json", cases)
         save(folder / "sessions.json", {g: [] for g in ("setup", "query", "capture", "maintain", "commit", "ingest", "lint")})
         deployment, scenario = cell.rsplit("-", 1)
         template = {"baseUrl": "", "deployment": deployment, "root": "", "otherRoot": "", "playwright": ""}
         if deployment == "windows-ssh":
             template.update(remoteRoot="", otherRemoteRoot="")
-        if scenario == "upgrade":
-            save(folder / "previous.json", {**template, "cliVersion": before["cli"], "mcpVersion": before["mcp"],
-                                             "hubBinding": hub["previous"]})
-            template.update(previousCliVersion=before["cli"], previousMcpVersion=before["mcp"])
-        template.update(cliVersion=after["cli"], mcpVersion=after["mcp"], hubBinding=hub["candidate"])
-        save(folder / "candidate.json", template)
-        template.pop("previousMcpVersion", None)
-        for stage in recovery_stages(scenario == "upgrade"):
-            save(folder / (stage + ".json"), {**template, "previousCliVersion": recovery_cli(data, scenario == "upgrade")})
+        def browser(version):
+            return {**template, "cliVersion": data[version]["cli"], "mcpVersion": data[version]["mcp"],
+                    "hubBinding": hub[version], "projectBinding": projects[version],
+                    **({"workspacePath": ""} if projects[version] else {})}
+
+        upgrade = scenario == "upgrade"
+        candidate = browser("candidate")
+        if projects["candidate"]:
+            candidate.update(otherWorkspacePath="", sharedWorkspacePath="")
+        if upgrade:
+            save(folder / "previous.json", browser("previous"))
+            candidate.update(previousCliVersion=before["cli"], previousMcpVersion=before["mcp"],
+                             previousProjectBinding=projects["previous"])
+        save(folder / "candidate.json", candidate)
+        for stage in recovery_stages(upgrade):
+            recovery = {**browser("candidate"), "previousCliVersion": recovery_cli(data, upgrade)}
+            if stage == "recover-saved":
+                recovery["previousProjectBinding"] = projects["legacy" if legacy else "previous"]
+            save(folder / (stage + ".json"), recovery)
     print(json.dumps({"root": str(root), "sources": pinned, "previous": before, "candidate": after,
                       "legacy": legacy, "skills": len(skills), "state": "PREPARED_ONLY"}, ensure_ascii=False, indent=2))
 
@@ -331,21 +360,161 @@ def audit_datasets(folder, data, deployment, passed, unique):
     return {"sampleCards": samples["cards"], "sampleQueries": samples["queries"], "performanceMs": elapsed}
 
 
-def audit_recovery(data, deployment, upgrade, passed, unique, earliest):
+def audit_project(data, record, version, previous=None):
+    stage = record["stage"]
+    enabled = data["projectBinding"][version]
+    if type(enabled) is not bool or record.get("projectBinding") is not enabled:
+        raise ValueError("Wrong host binding mode: " + stage)
+    if not enabled:
+        return None
+    proof = record["projectProof"]
+    source = "legacy" if stage == "recover-saved" and data.get("legacy") else "previous"
+    migrated = stage in ("update", "recover-saved") and not data["projectBinding"][source]
+    if proof["assignedLegacy"] is not migrated:
+        raise ValueError("Unexpected legacy library assignment: " + stage)
+
+    def identity(item):
+        ids = (item["libraryId"], item["rootId"])
+        if not all(isinstance(k, str) and k.strip() for k in ids):
+            raise ValueError("Missing project library identity: " + stage)
+        return ids
+
+    project = proof["projectId"]
+    if not isinstance(project, str) or not project.strip():
+        raise ValueError("Missing project identity: " + stage)
+    current = identity(proof)
+    visits = proof["visits"] if stage == "rebind" else [proof]
+    # Cross-check the declared visits against actual scoped binding reads.
+    # On Windows the host path can be a mapped drive or UNC; compare Linux roots.
+    ssh = record["mode"] == "ssh_mcp"
+    primary = posixpath.normpath(record["remoteRoot" if ssh else "root"])
+    observations = [step for step in record["steps"] if step["event"] == "binding"]
+    if stage == "verify" and version == "candidate":
+        hub = [step for step in record["steps"] if step["event"] == "hub-availability"]
+        if (len(hub) != 1 or hub[0].get("bindingScope") != "project" or hub[0]["count"] is not None
+                or "按项目启用" not in hub[0]["state"] or hub[0]["readContextRootId"] != current[1]
+                or hub[0]["executionMode"] != record["mode"]):
+            raise ValueError("Missing project-scoped Hub status or mismatched live knowledge read")
+    expected = [(current[1], primary)] * len(observations)
+    if stage == "rebind":
+        if not isinstance(visits, list) or len(visits) != 4:
+            raise ValueError("Expected project A/B/A/A visit evidence")
+        a, b, back, same = map(identity, visits)
+        if (not a == back == same == current or a[0] == b[0] or a[1] == b[1]
+                or any(v.get("projectId", project) != project for v in visits)):
+            raise ValueError("Wrong project or library after A/B/A/A")
+        other = posixpath.normpath(record["otherRemoteRoot" if ssh else "otherRoot"])
+        if not other.startswith("/") or other == primary:
+            raise ValueError("Expected a distinct execution root for library B")
+        expected = [(v["rootId"], path) for v, path in zip(visits, (primary, other, primary, primary))]
+    if (not observations or any(s["mode"] != record["mode"] for s in observations)
+            or [(s["rootId"], posixpath.normpath(s["execution"])) for s in observations] != expected):
+        raise ValueError("Missing or mismatched project binding reads: " + stage)
+    # Older project hosts do not issue revisions. On newer hosts a genuine
+    # switch rotates the revision, but re-selecting the same main must not.
+    revision = proof.get("mainRevision")
+    if any("mainRevision" in item for item in [proof, *visits]):
+        versions = [v["mainRevision"] for v in visits]
+        if (not all(isinstance(v, str) and v.strip() for v in versions)
+                or revision != versions[-1] or stage == "rebind"
+                and (len(set(versions[:3])) != 3 or versions[2] != versions[3])):
+            raise ValueError("Invalid project main revision: " + stage)
+    if previous:
+        # U04 can include manual A/B/A switches before automated rebind.
+        prior = previous.get("mainRevision")
+        if (project != previous["projectId"] or current != identity(previous)
+                or stage != "rebind" and prior and prior != revision):
+            raise ValueError("Project binding changed across stages: " + stage)
+    return proof
+
+
+def audit_timing(record, timings):
+    # jobMs uses the host's completedAt - startedAt. readyMs uses the browser's
+    # own clock from click to ready. Never subtract one host's clock from another.
+    if not record["projectBinding"] or record["stage"] not in ("update", "recover-fresh", "recover-saved"):
+        return
+    if not record["installs"]:
+        if "updateTiming" in record:
+            raise ValueError("Unexpected update timing without an install")
+        return
+    timing = record["updateTiming"]
+    job, ready = timing["jobMs"], timing["readyMs"]
+    if (not all(type(ms) in (int, float) and math.isfinite(ms) for ms in (job, ready))
+            or not 0 <= job <= ready):
+        raise ValueError("Invalid update timing: " + record["stage"])
+    timings[record["stage"]] = {"jobMs": job, "readyMs": ready}
+
+
+def audit_project_smoke(data, passed, rebind, verify):
+    record = passed("project-smoke/project-smoke.json")
+    start = fresh(data, record["startedAt"])
+    if (record["deployment"] != verify["deployment"] or start < fresh(data, verify["finishedAt"])
+            or fresh(data, record["finishedAt"]) < start or record["cardId"] != "tx-profile1-peer-busy"):
+        raise ValueError("B07 smoke needs the verified host and original fixture")
+    paths = ntpath if verify["deployment"] == "windows-ssh" else posixpath
+
+    def workspace(row):
+        value = paths.normcase(paths.normpath(row["workspacePath"]))
+        if not paths.isabs(value) or paths.dirname(value) == value:
+            raise ValueError("Expected an absolute project workspace path")
+        return value
+
+    projects = record["projects"]
+    main = verify["projectProof"]
+    other = rebind["projectProof"]["visits"][1]
+    if (set(projects) != {"P", "Q", "R"} or projects["P"]["projectId"] != main["projectId"]
+            or not workspace(projects["P"]) == workspace(rebind) == workspace(verify)
+            or len({workspace(row) for row in projects.values()}) != 3
+            or len({row["projectId"] for row in projects.values() if row["projectId"]}) != 3
+            or record.get("initializedIndex") not in (None, "Q-B")
+            or not set(record["added"]) <= {"Q", "R"} or len(set(record["added"])) != len(record["added"])):
+        raise ValueError("B07 smoke projects or workspaces do not match")
+    # Both libraries publish the same card ID and title. Exact document types
+    # and inline links distinguish a genuine read from a stale reader cache.
+    expected = [
+        ("P-A", main), ("Q-B", other), ("P-preview-B", other), ("R-A", main),
+        ("P-restored-A", main), ("P-preview-B-again", other), ("Q-still-B", other),
+        ("R-still-A", main), ("P-final-A", main),
+    ]
+    if len(record["visits"]) != len(expected):
+        raise ValueError("Incomplete B07 project visits")
+    revisions = {"P": main.get("mainRevision")}
+    for visit, (phase, target) in zip(record["visits"], expected):
+        key = phase[0]
+        preview = phase.startswith("P-preview-")
+        revision = visit.get("mainRevision")
+        docs = ["baseline-handbook.md", "profile2-change.md"] if target is main else [
+            "baseline-handbook.docx", "profile2-change.pdf"]
+        links = [] if target is main else ["tx-profile1-queue-admission", "tx-profile2-queue-watermark"]
+        if (visit["phase"] != phase or visit["projectId"] != projects[key]["projectId"]
+                or visit["libraryId"] != target["libraryId"] or visit["rootId"] != target["rootId"]
+                or revisions.setdefault(key, revision) != revision or bool(revision) != bool(revisions["P"])
+                or visit["preview"] is not preview or visit["docs"] != docs or visit["links"] != links
+                or visit.get("blocked") != ("KNOWLEDGE_READ_ONLY" if preview else None)):
+            raise ValueError("Wrong B07 binding, preview guard or card content at " + phase)
+    return {"projects": len(projects), "visits": len(expected), "readOnlyPreviews": 2}
+
+
+def audit_recovery(data, deployment, upgrade, passed, unique, earliest, timings):
     expected = {"cli": recovery_cli(data, upgrade), "mcp": None}
     after = earliest
     for stage in recovery_stages(upgrade):
         record = passed(stage + "/browser.json")
-        job = record.get("jobId" if stage == "recover-saved" else "setupId")
+        # A project host saves the main first. Both recovery scenarios then use
+        # the environment update endpoint. Older hosts update an unbound candidate.
+        saved = stage == "recover-saved" or data["projectBinding"]["candidate"]
+        job = record.get("jobId" if saved else "setupId")
         if (record["stage"] != stage or record["previous"] != expected or record["installs"] != 1
                 or not job or record.get("conversationId") or record["automaticRecovery"] is not True):
             raise ValueError("Expected a single automatic recovery from missing MCP: " + stage)
-        saved = stage == "recover-saved"
         counts = {"reloads": 0, "setup": 0, "checks": 0 if saved else 2, "candidate": int(not saved), "saved": int(saved)}
-        if not any(s["event"] == "recovery-requests" and counts.items() <= s.items() for s in record["steps"]):
+        receipts = [s for s in record["steps"] if s["event"] == "recovery-requests"]
+        if (len(receipts) != 1 or any(type(receipts[0][k]) is not int or receipts[0][k] != v
+                                     for k, v in counts.items())):
             raise ValueError("Missing evidence of automatic recovery without manual refresh")
         unique(("recovery", job))
         root = None
+        proof = None
         for step in ([record, passed(stage + "/restart/browser.json")] if upgrade else [record]):
             actual = step["remoteRoot"] if deployment == "windows-ssh" else step["root"]
             started = fresh(data, step["startedAt"])
@@ -360,7 +529,9 @@ def audit_recovery(data, deployment, upgrade, passed, unique, earliest):
                 unique(("library", deployment, root))
             elif step["stage"] != "verify" or step["installs"] or root != actual or step["root"] != record["root"]:
                 raise ValueError("Binding or installation changed on restart: " + stage)
+            proof = audit_project(data, step, "candidate", proof)
             after = finished
+        audit_timing(record, timings)
 
 
 def audit_cell(folder, data, used, digests, totals):
@@ -381,10 +552,10 @@ def audit_cell(folder, data, used, digests, totals):
                 raise ValueError("PASS requires the observed result and evidence")
             for name in row["evidence"]:
                 document(folder, name)
-            if "proofs" in cases[key]:
-                proofs = [document(folder, row["proofs"][name]) for name in cases[key]["proofs"]]
-                if len(set(proofs)) != len(proofs):
-                    raise ValueError("Provide separate observations for each recovery step")
+            proofs = [document(folder, row["proofs"][name])
+                      for name in proof_names(cases[key], data["projectBinding"]["candidate"])]
+            if len(set(proofs)) != len(proofs):
+                raise ValueError("Provide separate observations for each proof")
         except (OSError, ValueError, TypeError, KeyError) as e:
             errors.append(f"{key} {e}")
     if errors:
@@ -426,7 +597,8 @@ def audit_cell(folder, data, used, digests, totals):
             key = (p["name"], p["version"])
             if digests.setdefault(key, p["sha256"]) != p["sha256"]:
                 raise ValueError("Different package bytes for " + str(key))
-    original = None
+    original = project_proof = rebind = None
+    timings = {}
     for stage in phases:
         browser = passed(stage + "/browser.json")
         which = "previous" if upgrade and stage == "cold" else "candidate"
@@ -436,6 +608,10 @@ def audit_cell(folder, data, used, digests, totals):
         if stage == "update" and (browser["previous"] != data["previous"]
                                   or browser["installs"] != int(data["previous"] != data["candidate"])):
             raise ValueError("Wrong starting pair or update count")
+        project_proof = audit_project(data, browser, which, project_proof)
+        if stage == "rebind":
+            rebind = browser
+        audit_timing(browser, timings)
         started = fresh(data, browser["startedAt"])
         if started < previous_time or fresh(data, browser["finishedAt"]) < started:
             raise ValueError("Old or out-of-order browser evidence")
@@ -449,7 +625,8 @@ def audit_cell(folder, data, used, digests, totals):
             unique(("install", browser["conversationId"]))
         if actual != original:
             raise ValueError("Changed execution root across stages")
-    audit_recovery(data, deployment, upgrade, passed, unique, previous_time)
+    smoke = audit_project_smoke(data, passed, rebind, browser) if project_proof else None
+    audit_recovery(data, deployment, upgrade, passed, unique, previous_time, timings)
     commands = passed("commands.json")
     fresh(data, commands["startedAt"])
     unique(("commands", deployment, commands["fixture"]))
@@ -494,6 +671,12 @@ def audit_cell(folder, data, used, digests, totals):
                             if row.get("group") == "query" and row.get("citations"))
     if actual_queries != expected_queries:
         raise ValueError(f"Expected final citations for {expected_queries}, got {actual_queries}")
+    if project_proof:
+        root_id = project_proof["rootId"]
+        if (proof.get("queryRootId") != root_id or not re.fullmatch("[a-f0-9]{32}", root_id)
+                or any(not any(c["uri"].startswith(f"knowledge://{root_id}/card/") for c in row["citations"])
+                       for row in proof["sessions"] if row["group"] == "query")):
+            raise ValueError("Query citations do not match the verified project main")
     for row in proof["sessions"]:
         if row.get("group") == "query" and cases[row["queryCase"]].get("followUpPrompt"):
             follow = row["followUp"]
@@ -505,6 +688,8 @@ def audit_cell(folder, data, used, digests, totals):
         unique(("session", row["id"]))
     datasets = audit_datasets(folder, data, deployment, passed, unique)
     totals[folder.name] = {**datasets, "recovery": list(recovery_stages(upgrade)), "cases": len(checks),
+                           "projectBinding": data["projectBinding"]["candidate"], "updateTiming": timings,
+                           **({"projectSmoke": smoke} if smoke else {}),
                            "skills": len(proof["skills"]), "sessions": len(proof["sessions"]),
                            "cli": len(commands["cli"]), "mcp": len(commands["mcp"]),
                            "calls": len(commands["steps"]), "expectedBlocks": len(negatives)}

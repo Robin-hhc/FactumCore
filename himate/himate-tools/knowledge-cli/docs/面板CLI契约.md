@@ -37,6 +37,22 @@ CLI 在实际执行端自动统计成功的检索和读卡。`search`、`read`�
 
 `usage sync` 仅向当前本机或SSH执行端保存补充事件。两个命令均不连接汇总平台、不创建上传任务，不保存查询文本、回答正文或源码内容。
 
+### 知识卡反馈（CLI 0.26.36）
+
+`usage feedback-sync` 只接受可信宿主转交的用户评价，固定执行端实际知识根。首次传 `{"events":[]}`，读取 `data.reporting`（`scheduled`、`manual` 或 `disabled`）与不含凭据的 `data.destination`。禁用时目标为 null，不能保存新反馈。
+
+提交时传 `{destination,events}`，沿用原目标摘要。每批最多 500 项。每项严格限定以下字段。
+
+| 字段 | 约束 |
+| --- | --- |
+| `feedback_id`、`revision` | 单次评价随机生成的 32 位小写十六进制 ID，修改或撤销沿用 ID，修订号从正整数递增 |
+| `card_id`、`title`、`content_revision` | 展示的卡 ID、标题与单卡内容 SHA-256 小写摘要。全库发布版本不能作为单卡版本 |
+| `verdict` | `accurate`、`issue` 或 `withdrawn` |
+| `reason`、`note` | 问题评价须选 `wrong`、`outdated`、`missing_condition`、`evidence` 或 `other`，说明最多 120 字。其余评价两字段均为空字符串 |
+| `occurred_at` | 用户操作时间，UTC Unix 毫秒正整数 |
+
+成功 `phase: "synced"`。仅当 `data.acknowledged` 包含对应 `{feedback_id,revision}` 时，宿主可移除对应修订的待发记录。此回执仅确认执行端已接管。过期修订不会覆盖较新记录。目标变化返回 `FEEDBACK_DESTINATION_CHANGED`，同版本不同内容或跨卡复用返回 `FEEDBACK_CONFLICT`，批次整体回滚。详见[知识卡反馈](USAGE-COLLECTION.md#知识卡反馈)。
+
 ### 显式团队上报（CLI 0.26.22）
 
 `sync` 可选 `incomplete` 必须是布尔值。`true` 将宿主已知漏采单调保存在同一 CLI 来源，事件为空也可补报。持久成功才返回 `acknowledged_incomplete: true`。`false` 不清除历史缺口。宿主只在收到该确认后停止当前执行目标的空队列缺口重报，重启或目标变化可幂等续办。

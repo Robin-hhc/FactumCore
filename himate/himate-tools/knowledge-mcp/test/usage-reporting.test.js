@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import { connect, testRoot } from '../test-support/stdio.js';
+import { connect, testRoot, fixture, invoke } from '../test-support/stdio.js';
 
 async function session(name, version = '0.26.22', extra = {}) {
   await mkdir(testRoot, { recursive: true });
@@ -23,6 +23,51 @@ console.log(JSON.stringify({schema_version:'2.0',record_kind:'result',status:'ok
     return value.trim() ? value.trim().split('\n').map(JSON.parse) : [];
   } };
 }
+
+test('feedback is available only to trusted hosts and requires a new enough CLI', async () => {
+  const model = await session('feedback-model', '0.26.36', { allowed_operations: ['feedback-sync'] });
+  const old = await session('feedback-old', '0.26.35', { profile: 'host', allowed_operations: ['feedback-sync'] });
+  try {
+    for (const s of [model, old]) {
+      const info = await s.client.callTool({ name: 'knowledge_system_info', arguments: {} });
+      assert.equal(info.structuredContent.data.capabilities.feedback_sync, false);
+    }
+    assert.equal((await model.client.listTools()).tools.some(tool => tool.name === 'knowledge_feedback_sync'), false);
+    const result = await old.client.callTool({ name: 'knowledge_feedback_sync', arguments: { events: [] } });
+    assert.equal(result.structuredContent.diagnostics[0].code, 'KNOWLEDGE_CLI_UPDATE_REQUIRED');
+    assert.equal((await old.rows()).some(row => row.words[0] === 'usage'), false);
+  } finally { await model.close(); await old.close(); }
+  await assert.rejects(session('feedback-optional-model', '0.26.36', { optional_operations: ['feedback-sync'] }));
+  await assert.rejects(session('feedback-optional-write', '0.26.36', { profile: 'host', optional_operations: ['ingest-commit'] }));
+});
+
+test('host optional feedback uses a real CLI, including replay, destination pinning and withdrawal', async () => {
+  const root = await fixture('feedback-host');
+  const host = await connect(root, { profile: 'host', allowed_operations: ['usage-summary'], optional_operations: ['feedback-sync'] });
+  const call = async args => (await host.client.callTool({ name: 'knowledge_feedback_sync', arguments: args }));
+  try {
+    const info = await host.client.callTool({ name: 'knowledge_system_info', arguments: {} });
+    assert.equal(info.structuredContent.data.capabilities.feedback_sync, true);
+    const tools = (await host.client.listTools()).tools;
+    assert.equal(tools.find(tool => tool.name === 'knowledge_feedback_sync').annotations.readOnlyHint, false);
+    assert.equal((await call({ events: [] })).structuredContent.data.reporting, 'disabled');
+    invoke(root, ['usage', 'configure'], { knowledge_base_id: 'fixture', collector_url: 'http://127.0.0.1:1', token: 'isolated', schedule: false });
+    const { destination, reporting } = (await call({ events: [] })).structuredContent.data;
+    assert.equal(reporting, 'manual');
+    const event = { feedback_id: 'f'.repeat(32), revision: 1, card_id: 'shared', title: 'Aster retry',
+      content_revision: 'c'.repeat(64), verdict: 'issue', reason: 'evidence', note: '请复核来源', occurred_at: Date.now() };
+    const invalid = await call({ events: [event], destination: '0'.repeat(64) });
+    assert.equal(invalid.structuredContent.diagnostics[0].code, 'FEEDBACK_DESTINATION_CHANGED');
+    assert.equal((await call({ events: [{ ...event, content: 'private' }], destination })).isError, true);
+    for (const entry of [event, event, { ...event, revision: 2, verdict: 'withdrawn', reason: '', note: '' }]) {
+      const result = await call({ events: [entry], destination });
+      assert.equal(result.structuredContent.status, 'ok');
+      assert.deepEqual(result.structuredContent.data.acknowledged, [{ feedback_id: event.feedback_id, revision: entry.revision }]);
+      assert.equal(JSON.stringify(result).includes(event.note), false);
+    }
+    assert.equal(invoke(root, ['usage', 'upload-status']).data.pending_feedback, 1);
+  } finally { await host.close(); }
+});
 
 test('manual reporting tools use the same scoped CLI input and mark uploads as external writes', async () => {
   const connected = await session('reporting-forward');

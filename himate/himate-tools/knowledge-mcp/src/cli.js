@@ -101,6 +101,15 @@ export async function loadConfiguration(argv) {
   if (config.allowed_operations !== undefined && (!Array.isArray(config.allowed_operations)
       || config.allowed_operations.some(item => typeof item !== 'string'))) throw new Error('allowed_operations must be an array of operation names.');
   const profile = config.profile ?? 'model';
+  // Older servers ignore this separate opt-in, but reject unknown names in
+  // allowed_operations. Only trusted UI connections can request feedback.
+  if (config.optional_operations !== undefined) {
+    if (profile !== 'host' || !Array.isArray(config.optional_operations)
+      || config.optional_operations.some(name => name !== 'feedback-sync')) {
+      throw new Error('optional_operations accepts only feedback-sync from a trusted host.');
+    }
+    if (config.allowed_operations) config.allowed_operations.push(...config.optional_operations);
+  }
   const workflow_run_id = config.workflow_run_id;
   if (workflow_run_id !== undefined && (profile !== 'host' || typeof workflow_run_id !== 'string'
       || !/^[a-zA-Z0-9_.:-]{1,192}$/u.test(workflow_run_id))) {

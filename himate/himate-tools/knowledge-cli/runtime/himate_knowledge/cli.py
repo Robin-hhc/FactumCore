@@ -57,9 +57,10 @@ COMMAND_HELP = {
     "query": ("[TEXT | search TEXT | read CARD_ID]", "Search the knowledge base or read a card."),
     "search": ("[TEXT]", "Search knowledge cards by text and optional tags."),
     "read": ("[CARD_ID]", "Read a full knowledge card."),
-    "usage": ("{summary,sync,export,configure,upload,upload-status,run,schedule}", "Read, supplement or explicitly report knowledge usage counts.\n\n"
+    "usage": ("{summary,sync,feedback-sync,export,configure,upload,upload-status,run,schedule}", "Read, supplement or explicitly report knowledge usage counts and feedback.\n\n"
               "JSON accepts days (1, 7 or 30), limit (1..100) and include_card_counts.\n"
               "sync also accepts up to 500 cache_read/citation events with stable IDs.\n"
+              "feedback-sync saves explicit user feedback locally. Trusted hosts probe with events:[] and pin destination.\n"
               "summary/sync stay local. Configure an optional receiver before upload.\n"
               "run executes saved daily reporting profiles; schedule manages the account's daily task.\n"
               "The receiver/dashboard is the standalone knowledge-collector application."),

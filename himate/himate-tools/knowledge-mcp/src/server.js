@@ -25,6 +25,13 @@ const graphFields = { scope: z.enum(['global', 'neighbors']).optional(), card_id
 const usageFields = { days: z.union([z.literal(1), z.literal(7), z.literal(30)]).optional(), limit: z.int().min(1).max(100).optional(), include_card_counts: z.boolean().optional() };
 const event = z.strictObject({ event_id: z.string().regex(/^[A-Za-z0-9_.:-]{1,160}$/), type: z.enum(['cache_read', 'citation']),
   card_id: text(256).min(1).refine(value => Boolean(value.trim())), title: text(512).optional(), occurred_at: z.int() });
+const feedback = z.strictObject({
+  feedback_id: z.string().regex(/^[0-9a-f]{32}$/), revision: z.int().positive(),
+  card_id: text(256).min(1), title: text(512).min(1), content_revision: z.string().regex(/^[0-9a-f]{64}$/),
+  verdict: z.enum(['accurate', 'issue', 'withdrawn']), reason: z.enum(['', 'wrong', 'outdated', 'missing_condition', 'evidence', 'other']),
+  note: z.string().refine(value => [...value].length <= 120), occurred_at: z.int().positive(),
+});
+const supportsFeedback = version => supportsCliVersion(version) && Number(version.split('.')[2]) >= 36;
 const definitions = [
   ['system-info', 'knowledge_system_info', {}, 'Return package, CLI compatibility, knowledge/1 capabilities and target identity.'],
   ['read-context', 'knowledge_read_context', {}, 'Return the canonical root, execution identity, published view revision and reader projection.'],
@@ -38,6 +45,8 @@ const definitions = [
   ['doctor', 'knowledge_doctor', {}, 'Check the actual CLI, locked rules, dependencies and knowledge-root configuration.'],
   ['usage-summary', 'knowledge_usage_summary', usageFields, 'Read account-local usage counts. Tool reads and completed-answer citations are counted separately.'],
   ['usage-sync', 'knowledge_usage_sync', { ...usageFields, events: z.array(event).max(500).optional(), incomplete: z.boolean().optional() }, 'Trusted host only: synchronize stable cache-read and completed-answer citation events. Retry with the same event_id and occurred_at. incomplete=true durably reports a known host collection gap and requires CLI 0.26.22+.'],
+  ['feedback-sync', 'knowledge_feedback_sync', { events: z.array(feedback).max(500), destination: z.string().regex(/^[0-9a-f]{64}$/).optional() },
+    'Trusted host only. Check reporting with events:[], then submit explicit user ratings to that destination. Saves locally for the existing reporting task. Requires CLI 0.26.36+.'],
   ['environment-check', 'knowledge_environment_check', { capability: z.enum(['documents', 'libreoffice']).optional() }, 'Check CLI environment readiness and optional document capabilities without modifying the environment.'],
   ['environment-install', 'knowledge_environment_install', { capability: z.enum(['documents', 'libreoffice']).optional() }, 'Explicitly authorized trusted host only: prepare locked Python dependencies through CLI setup. Does not install or replace the CLI package.'],
   ['prepare-update', 'knowledge_prepare_update', {}, 'Trusted managed host only: stop new business calls and durably drain all usage before replacing this MCP instance. A successful preparation requires this instance to be replaced before further business calls.'],
@@ -89,7 +98,7 @@ export function createKnowledgeServer(config, runner, packageVersion, { timeouts
     ? [...definitions.map(([operation]) => operation).filter(operation => !['environment-install', 'prepare-update'].includes(operation)), ...ordinaryOperations]
     : [...ordinaryOperations]));
   for (const operation of allowed) if (!allDefinitions.some(([known]) => known === operation)) throw new Error(`Unsupported allowed operation: ${operation}`);
-  if (config.profile !== 'host') { allowed.delete('environment-install'); allowed.delete('prepare-update'); }
+  if (config.profile !== 'host') { allowed.delete('environment-install'); allowed.delete('prepare-update'); allowed.delete('feedback-sync'); }
   if (config.profile !== 'host' || !config.workflow_run_id) {
     for (const name of workflowControls) allowed.delete(name);
   }
@@ -222,7 +231,7 @@ export function createKnowledgeServer(config, runner, packageVersion, { timeouts
     if (!allowed.has(operation)) continue;
     const visibleFields = operation === 'usage-sync' && config.profile !== 'host' ? usageFields : fields;
     server.registerTool(name, { description: operation === 'usage-sync' && config.profile !== 'host' ? 'Flush pending adapter reads and return usage counts. Caller-supplied events are unavailable in this profile.' : description, inputSchema: z.strictObject(visibleFields), outputSchema,
-      annotations: { readOnlyHint: !writers.has(operation) && !['source-resolve', 'source-extract', 'source-renew', 'source-release', 'refresh', 'usage-sync', 'usage-upload', 'environment-install', 'prepare-update'].includes(operation), destructiveHint: false, openWorldHint: operation === 'usage-upload' } }, async (args, ctx) => {
+      annotations: { readOnlyHint: !writers.has(operation) && !['source-resolve', 'source-extract', 'source-renew', 'source-release', 'refresh', 'usage-sync', 'feedback-sync', 'usage-upload', 'environment-install', 'prepare-update'].includes(operation), destructiveHint: false, openWorldHint: operation === 'usage-upload' } }, async (args, ctx) => {
       return toolResponse(operation, await withinRequestBudget(operation, ctx.mcpReq.signal, async signal => {
       if (operation === 'prepare-update') return prepareUpdate(signal);
       if ((preparing || prepared || shuttingDown) && operation !== 'system-info') {
@@ -258,7 +267,9 @@ export function createKnowledgeServer(config, runner, packageVersion, { timeouts
             cli: { runtime_version: health.data.runtime_version ?? null, rules_digest: health.data.rules_digest ?? null, supported_range: CLI_RANGE },
             context: current, operations, profile: config.profile, cache: cache.summary(), usage: usage.status(),
             update_state: prepared ? 'prepared' : preparing ? 'preparing' : shuttingDown ? 'closing' : 'active',
-            capabilities: { published_reads: true, workflow_control: supportsCliVersion(health.data.runtime_version) && Number(health.data.runtime_version.split('.')[2]) >= 35, generic_citations: true, read_cache: true, usage_sync: allowed.has('usage-sync'), usage_reporting: supportsUsageReporting(health.data.runtime_version) && [...reportingOperations].some(value => allowed.has(value)), environment_check: allowed.has('environment-check'), environment_install: allowed.has('environment-install'), prepare_update: allowed.has('prepare-update') }, timeouts: { ...timeouts, operations_ms: Object.fromEntries(Object.keys(operations).map(operation => [operation, mainTimeout(operation)])), request_budget_version: requestBudgets.REQUEST_BUDGET_VERSION, requests_ms } } };
+            capabilities: { published_reads: true, workflow_control: supportsCliVersion(health.data.runtime_version) && Number(health.data.runtime_version.split('.')[2]) >= 35, generic_citations: true, read_cache: true, usage_sync: allowed.has('usage-sync'), usage_reporting: supportsUsageReporting(health.data.runtime_version) && [...reportingOperations].some(value => allowed.has(value)),
+              feedback_sync: allowed.has('feedback-sync') && supportsFeedback(health.data.runtime_version),
+              environment_check: allowed.has('environment-check'), environment_install: allowed.has('environment-install'), prepare_update: allowed.has('prepare-update') }, timeouts: { ...timeouts, operations_ms: Object.fromEntries(Object.keys(operations).map(operation => [operation, mainTimeout(operation)])), request_budget_version: requestBudgets.REQUEST_BUDGET_VERSION, requests_ms } } };
         } else if (isFailure(health)) result = health;
         else if (config.workflow_run_id && Number(health.data.runtime_version.split('.')[2]) < 35) {
           result = failure('KNOWLEDGE_CLI_UPDATE_REQUIRED', '工作流保护需要 CLI 0.26.35 或更新版本，请先更新知识环境。', 'blocked');
@@ -270,6 +281,11 @@ export function createKnowledgeServer(config, runner, packageVersion, { timeouts
         else if ((reportingOperations.has(operation) || operation === 'usage-sync' && args.incomplete === true)
           && !supportsUsageReporting(health.data.runtime_version)) {
           result = failure('KNOWLEDGE_CLI_UPDATE_REQUIRED', 'Usage reporting requires CLI 0.26.22 or newer in the supported 0.26 release line.', 'blocked');
+        }
+        else if (operation === 'feedback-sync') {
+          result = supportsFeedback(health.data.runtime_version)
+            ? await runner.run(['usage', 'feedback-sync'], args, signal, timeouts.read_ms)
+            : failure('KNOWLEDGE_CLI_UPDATE_REQUIRED', '知识卡反馈需要 CLI 0.26.36 或更新版本，请先更新知识环境。', 'blocked');
         }
         else if (operation === 'read-context') {
           const overview = await cache.publication(signal);

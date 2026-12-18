@@ -565,6 +565,24 @@ class Matrix:
         tool('repo_commit', {'approved': True, 'upload': False, 'message': 'test: isolated comprehensive acceptance fixture'})
         tool('prepare_update')
 
+    def exercise_feedback(self, tool):
+        """Submit through the host, then retry through the CLI before restoring the receiver."""
+        if 'usage feedback-sync' not in self.report['advertised_cli'] and 'feedback-sync' not in self.report['command_map']:
+            return None  # A matched pair of older packages has no feedback interface.
+        profile = self.cli('usage', 'feedback-sync', request={'events': []})
+        destination = profile['destination']
+        assert re.fullmatch('[0-9a-f]{64}', destination)
+        assert profile == {'reporting': 'scheduled', 'destination': destination, 'acknowledged': []}
+        event = {'feedback_id': 'a' * 32, 'revision': 1, 'card_id': 'shared', 'title': 'Aster retry',
+                 'content_revision': digest(self.library / 'knowledge/rules/shared.md'),
+                 'verdict': 'issue', 'reason': 'missing_condition', 'note': 'Synthetic retry condition',
+                 'occurred_at': int(time.time() * 1000)}
+        request = {'events': [event], 'destination': destination}
+        expected = {**profile, 'acknowledged': [{'feedback_id': event['feedback_id'], 'revision': 1}]}
+        assert tool('feedback_sync', request) == expected, 'Unexpected host feedback acknowledgement'
+        assert self.cli('usage', 'feedback-sync', request=request) == expected, 'Unexpected CLI retry acknowledgement'
+        return event
+
     def collector(self, tool):
         data_dir = self.work / 'collector-data'
         command = [sys.executable, self.args.collector]
@@ -579,8 +597,12 @@ class Matrix:
             self.cli('usage', 'configure', request={'collector_url': address, 'token': token,
                      'knowledge_base_id': 'isolated-acceptance', 'environment': 'test', 'schedule': True})
             assert self.cli('usage', 'schedule').get('installed') is True
+            feedback = self.exercise_feedback(tool)
             offline = self.cli('usage', 'upload', expected='USAGE_UPLOAD_UNREACHABLE')
             assert offline.get('error') == 'USAGE_UPLOAD_UNREACHABLE', offline
+            if feedback:
+                assert offline['feedback_error'] == 'USAGE_UPLOAD_UNREACHABLE'
+                assert tool('usage_upload_status')['pending_feedback'] == 1
         with (self.work / 'collector.log').open('w', encoding='utf-8') as log:
             process = subprocess.Popen([*command, 'serve', '--data-dir', str(data_dir),
                                         '--host', '127.0.0.1', '--port', str(port), '--json'], stdout=log, stderr=log,
@@ -603,6 +625,17 @@ class Matrix:
                     summary = json.load(response)
                 self.report['collector'] = {'first_upload': first['uploaded_days'], 'repeated_upload': 0,
                                             'dashboard_reachable': bool(summary)}
+                if feedback:
+                    assert first['uploaded_feedback'] == 1 and repeated['uploaded_feedback'] == 0
+                    assert tool('usage_upload_status')['pending_feedback'] == 0
+                    with urlopen(address + '/api/feedback?knowledge_base_id=isolated-acceptance&environment=test',
+                                 timeout=5) as response:
+                        votes = json.load(response)
+                    assert votes['totals'] == {'total': 1, 'accurate': 0, 'issue': 1}
+                    card, = votes['cards']
+                    assert card['card_id'] == feedback['card_id'] and card['content_revision'] == feedback['content_revision']
+                    assert card['entries'] == [{k: feedback[k] for k in ('verdict', 'reason', 'note', 'occurred_at')}]
+                    self.report['collector']['feedback'] = votes['totals']
                 self.save()
             finally:
                 process.terminate()

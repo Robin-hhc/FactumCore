@@ -8,7 +8,7 @@ import shutil
 import pytest
 import yaml
 
-from support.contracts import CAPABILITIES_ROOT, TOOL_ROOT
+from support.contracts import CAPABILITIES_ROOT, TOOL_ROOT, module
 
 
 def validator_module():
@@ -62,6 +62,8 @@ def test_nested_cli_distribution_finds_default_capabilities(distribution):
 
 @pytest.mark.parametrize("skill,operation", [
     ("source", "ingest_scan"),
+    ("change-plan", "search"),
+    ("change-plan", "read"),
     ("review", "ingest_check"),
     ("apply", "ingest_commit"),
     ("view-materialize", "source_register"),
@@ -146,6 +148,50 @@ def test_five_steps_keep_decision_writing_and_independent_review_separate():
     assert {row["id"]: row["target"] for row in nodes["lint_view"]["exits"]} == {
         "passed": "apply_view", "needs_plan": "plan_change", "needs_revision": "materialize_view",
     }
+
+
+@pytest.mark.parametrize("workflow", ["hs-knowledge-ingest", "hs-knowledge-lint"])
+def test_card_reference_planning_and_review_share_both_ingest_paths(workflow):
+    nodes = workflow_nodes(workflow)
+    planned = next(edge for edge in nodes["plan_change"]["exits"] if edge["id"] == "content_planned")
+    assert "required_code_refs" in planned["condition"] and "required_card_refs" in planned["condition"]
+    materialize = nodes["materialize_view"]["prompt"]
+    assert "required_card_refs" in materialize and "card_ref" in materialize and "card_id" in materialize
+    assert "card_ref" in nodes["lint_view"]["prompt"]
+    assert nodes["lint_view"]["owner"] == "reviewer"
+    for fix, next_steps in (("needs_plan", ["content_planned", "ready"]), ("needs_revision", ["ready"])):
+        trace, target = follow(nodes, "lint_view", [fix, *next_steps, "passed"])
+        assert trace[-2:] == ["materialize_view", "lint_view"]
+        assert ("plan_change" in trace) == (fix == "needs_plan")
+        assert target == "apply_view"
+
+
+@pytest.mark.parametrize("kind", ["entity", "flow", "protocol", "rule", "command", "runbook", "glossary"])
+def test_authoring_template_accepts_the_documented_card_reference_shape(kind):
+    folder = CAPABILITIES_ROOT / "skills/hs-knowledge-view-materialize/references"
+    template = (folder / "templates" / f"{kind}.md").read_text(encoding="utf-8")
+    candidate = (template.replace("{{card_id}}", "radio-flow")
+                 .replace("{{doc_id}}", "doc-radio").replace("{{title}}", "Radio flow"))
+    parse = module("cards_v3").parse_card
+    path = f"knowledge/{kind}/radio-flow.md"
+    assert parse(candidate, path, concise_only=True)["metadata"]["card_ref"] == []
+    example = (folder / "card-authoring.md").read_text(encoding="utf-8")
+    block = next(block for block in example.split("```yaml\n") if block.startswith("card_ref:"))
+    candidate = candidate.replace("card_ref: []", block.split("```", 1)[0].strip())
+    assert parse(candidate, path, concise_only=True)["card_ref"] == [{"card_id": "radio-init"}]
+
+
+def test_documented_plan_keeps_card_targets_separate_from_code_positions(tmp_path):
+    reference = CAPABILITIES_ROOT / "skills/hs-knowledge-change-plan/references/request.md"
+    blocks = reference.read_text(encoding="utf-8").split("```markdown\n")
+    plans = [block.split("```", 1)[0] for block in blocks if block.startswith("---")]
+    example = next(plan for plan in plans if "required_card_refs:" in plan)
+    plan = tmp_path / ".build" / "plan.md"
+    plan.parent.mkdir()
+    plan.write_text(example, encoding="utf-8")
+    target = module("ingest")._planned_cards(tmp_path)["radio-flow"]
+    assert target["required_card_refs"] == ["radio-init"]
+    assert target["required_code_refs"][0]["symbol"] == "start_rx"
 
 
 def test_ingest_completed_batch_returns_to_scan_before_normal_completion():

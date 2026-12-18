@@ -18,7 +18,7 @@ P1 只读原件，固定本批输入。P2 至 P4 沿用同一材料，P5 发布�
 
 ## 文档撤回和恢复
 
-已登记文档确认删除后，P1 返回 `prepared`，来源的 `change` 为 `deleted`、`exists` 为 `false`、`hash` 为 `null`。任务通过 `affected_cards` 和 `document_deletion` 固定原卡、剩余文档及指向这些卡的入链，不为已删除原件生成阅读稿。
+已登记文档确认删除后，P1 返回 `prepared`，来源的 `change` 为 `deleted`、`exists` 为 `false`、`hash` 为 `null`。任务通过 `affected_cards` 和 `document_deletion` 固定原卡、剩余文档及指向这些卡的入链（含 `card_ref`），不为已删除原件生成阅读稿。
 
 - 原卡不再有任何原文档依据时必须列入删除清单。不能仅靠代码保卡、临时新增来源或仅退役该卡。
 - 多来源卡限用其固定的剩余原文档，去掉失效引用和失去依据的结论。没有可保留内容时说明原因并规划删除。

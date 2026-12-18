@@ -23,16 +23,18 @@ def _content(root, source):
         return None
 
 
-def _links_to(card, targets):
+def _links_to(card, ids, paths):
+    if any(item["card_id"] in ids for item in card["metadata"].get("card_ref", [])):
+        return True
     for relation in card["metadata"].get("relations", []):
-        if relation.get("target_card_id") in {item["id"] for item in targets}:
+        if relation.get("target_card_id") in ids:
             return True
     for link in ingest.markdown_structure(card["raw"])["links"]:
         parsed = urlsplit(link["target"] or "")
         if parsed.scheme or parsed.netloc or not parsed.path:
             continue
         target = os.path.normpath((PurePosixPath(card["path"]).parent / unquote(parsed.path)).as_posix())
-        if target.replace("\\", "/") in {item["path"] for item in targets}:
+        if target.replace("\\", "/") in paths:
             return True
     return False
 
@@ -42,8 +44,10 @@ def prepare(root, task):
         if not safe_path(root, "docs-raw").is_dir():
             raise ContractError("SOURCE_INPUT_UNAVAILABLE", "The raw document directory is unavailable")
         direct = [catalog.get_card(row["id"]) for row in catalog.cards_for(task["source"]["source_id"])]
+        direct_ids = {item["id"] for item in direct}
+        direct_paths = {item["path"] for item in direct}
         inbound = [card for card in catalog.all_cards()
-                   if card["id"] not in {item["id"] for item in direct} and _links_to(card, direct)]
+                   if card["id"] not in direct_ids and _links_to(card, direct_ids, direct_paths)]
         frozen = []
         for card in direct + inbound:
             reference = ".build/materials/cards/" + ingest.sha(card["id"].encode()) + ".md"
@@ -108,7 +112,7 @@ def validate(root, catalog, task, drafts, deletes, *, published=False):
     for identity, remaining in event["remaining_doc_ids"].items():
         if not remaining and direct[identity]["path"] not in deletes:
             raise ContractError("DOCUMENT_DELETION_REQUIRED", "A card without any remaining original document source must be deleted", direct[identity]["path"])
-    deleted_targets = [item for item in direct.values() if item["path"] in deletes]
+    deleted_ids = {item["id"] for item in direct.values() if item["path"] in deletes}
     for candidate in drafts:
         if candidate["id"] not in permitted or candidate["path"] != permitted[candidate["id"]]["path"]:
             raise ContractError("DOCUMENT_DELETION_SCOPE", "Only fixed associated cards and incoming links may be changed", candidate["path"])
@@ -116,18 +120,19 @@ def validate(root, catalog, task, drafts, deletes, *, published=False):
             raise ContractError("DOCUMENT_DELETION_SCOPE", "Use only the card's fixed remaining original document sources", candidate["path"])
         if candidate["id"] not in direct:
             original = ingest.parse_card(safe_path(root, permitted[candidate["id"]]["original_ref"], [".build/materials"]).read_bytes(), candidate["path"])
-            if ({key: value for key, value in original["metadata"].items() if key != "relations"}
-                    != {key: value for key, value in candidate["metadata"].items() if key != "relations"}):
+            link_fields = {"relations", "card_ref"}
+            if ({key: value for key, value in original["metadata"].items() if key not in link_fields}
+                    != {key: value for key, value in candidate["metadata"].items() if key not in link_fields}):
                 raise ContractError("DOCUMENT_DELETION_SCOPE", "Incoming-link repair must preserve the card's other metadata", candidate["path"])
-            expected_relations = [item for item in original["metadata"].get("relations", [])
-                                  if item.get("target_card_id") not in {target["id"] for target in deleted_targets}]
-            if candidate["metadata"].get("relations", []) != expected_relations:
-                raise ContractError("DOCUMENT_DELETION_SCOPE", "Only relations to deleted cards may be removed", candidate["path"])
+            for key, field in (("relations", "target_card_id"), ("card_ref", "card_id")):
+                expected = [item for item in original["metadata"].get(key, []) if item.get(field) not in deleted_ids]
+                if candidate["metadata"].get(key, []) != expected:
+                    raise ContractError("DOCUMENT_DELETION_SCOPE", "Only relations to deleted cards may be removed", candidate["path"])
             before = re.split(r"\n[ \t]*\n", original["body"].replace("\r\n", "\n").strip())
             after = re.split(r"\n[ \t]*\n", candidate["body"].replace("\r\n", "\n").strip())
             for operation, first, last, new_first, new_last in SequenceMatcher(a=before, b=after, autojunk=False).get_opcodes():
                 if operation != "equal" and (new_last - new_first > last - first or first == last or any(not _links_to(
-                        {"path": original["path"], "metadata": {}, "raw": block.encode()}, deleted_targets)
+                        {"path": original["path"], "metadata": {}, "raw": block.encode()}, deleted_ids, deletes)
                         for block in before[first:last])):
                     raise ContractError("DOCUMENT_DELETION_SCOPE", "Incoming-link repair may change only paragraphs containing deleted-card links", candidate["path"])
     for identity, item in permitted.items():
@@ -148,11 +153,12 @@ def validate(root, catalog, task, drafts, deletes, *, published=False):
     actual_direct = {row["id"] for row in catalog.cards_for(fixed["source"]["source_id"])}
     if actual_direct - direct.keys():
         raise ContractError("DOCUMENT_CARD_CHANGED", "New associated cards require a new deletion task")
-    if any(card["id"] not in permitted and _links_to(card, list(direct.values()))
-           for card in catalog.all_cards()):
+    direct_paths = {item["path"] for item in direct.values()}
+    current = catalog.all_cards()
+    if any(card["id"] not in permitted and _links_to(card, direct, direct_paths) for card in current):
         raise ContractError("DOCUMENT_CARD_CHANGED", "New incoming links require a new deletion task")
     missing = {identity for identity, source in event["sources"].items() if not source["exists"]}
-    final = {card["id"]: card for card in catalog.all_cards() if card["path"] not in deletes}
+    final = {card["id"]: card for card in current if card["path"] not in deletes}
     final.update(replacements)
     for card in final.values():
         if any(ref["doc_id"] == fixed["source"]["source_id"]

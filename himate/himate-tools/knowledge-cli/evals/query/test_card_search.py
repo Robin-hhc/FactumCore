@@ -34,6 +34,130 @@ def search(root, text, **extra):
     return result
 
 
+def test_card_refs_are_revision_scoped_and_do_not_duplicate_links_or_sources(tmp_path):
+    root = library_at(tmp_path)
+    library, panel = module("library"), module("panel")
+    base, _ = write_card(root, "lgr", "# Registration\n\n## READY\n\nWait 40 ms.\n")
+    guard, _ = write_card(root, "hsg", "# Guard\n\n[Precondition](lgr.md#ready). Wait 12 ms.\n",
+                          card_ref=[{"card_id": "lgr"}])
+    library.patrol(root, "reindex", {})
+    original = panel.run(root, "overview", {})[0]["view_revision"]
+    read = lambda identity: library.query(root, {"card_id": identity}, read=True)[0]
+    for data in [read("hsg"), panel.read_card(root, "hsg", original)]:
+        assert data["card_ref"] == [{"card_id": "lgr", "title": "Registration"}]
+        assert data["metadata"]["card_ref"] == [{"card_id": "lgr"}]
+        assert data["backlinks"] == [] and data["card_ref_total"] == 1
+        assert {item["id"] for item in data["sources"]} == {"doc-design"}
+    assert panel.read_card(root, "hsg", original)["card_links"] == [
+        {"target": "lgr.md#ready", "card_id": "lgr", "anchor": "ready"}]
+    edge = {"source": "card/hsg", "target": "card/lgr", "kind": "card_ref"}
+    for identity in ("lgr", "hsg"):
+        local = panel.run(root, "graph", {"scope": "neighbors", "node_id": "card/" + identity,
+                                          "kinds": ["card"], "limit": 1})[0]
+        assert local["edges"] == [edge] and not local["next_cursor"]
+    graph = panel.run(root, "graph", {"scope": "global"})[0]
+    assert [e for e in graph["edges"] if e["target"].startswith("card/")] == [edge]
+    assert [m["card_id"] for m in search(root, "Guard")["matches"]] == ["hsg"]
+
+    # A working-copy read must not pick up stale published titles, or contaminate the old view.
+    moved = base.rename(base.with_name("moved.md"))
+    moved.write_text(moved.read_text(encoding="utf-8").replace("# Registration", "# Group registration"),
+                     encoding="utf-8")
+    assert read("hsg")["card_ref"][0]["title"] == "Group registration"
+    assert panel.read_card(root, "hsg", original)["card_ref"][0]["title"] == "Registration"
+    assert library.patrol(root, "reindex", {})[0]["mode"] == "incremental"
+    updated = panel.read_card(root, "hsg", None)
+    assert updated["card_ref"] == read("hsg")["card_ref"] and not updated["card_links"]
+    with pytest.raises(panel.ContractError, match="PANEL_REVISION_MISMATCH"):
+        panel.read_card(root, "hsg", original)
+    prior = panel.read_card(root, "lgr", updated["view_revision"])
+    assert prior["backlinks"] == [{"card_id": "hsg", "title": "Guard"}]
+    assert "card_ref" not in prior["metadata"]
+    guard.unlink()
+    assert not read("lgr")["backlinks"]
+    assert panel.read_card(root, "lgr", updated["view_revision"])["backlinks"] == prior["backlinks"]
+    for full in (False, True):
+        library.patrol(root, "reindex", {"full": full})
+        assert panel.read_card(root, "lgr", None)["backlinks_total"] == 0
+
+
+def test_card_ref_direction_and_titles_are_local_to_the_selected_library(tmp_path):
+    library, panel = module("library"), module("panel")
+    first, second = library_at(tmp_path / "one"), library_at(tmp_path / "two")
+    for root, source, target, label in ((first, "extension", "base", "First"),
+                                         (second, "base", "extension", "Second")):
+        write_card(root, source, f"# {label} source\n", card_ref=[{"card_id": target}])
+        write_card(root, target, f"# {label} target\n")
+        library.patrol(root, "reindex", {})
+    for root in (first, second, first):
+        revision = panel.run(root, "overview", {})[0]["view_revision"]
+        for base in (library.query(root, {"card_id": "base"}, read=True)[0],
+                     panel.read_card(root, "base", revision)):
+            if root == first:
+                assert base["backlinks"] == [{"card_id": "extension", "title": "First source"}]
+                assert not base["card_ref"]
+            else:
+                assert base["card_ref"] == [{"card_id": "extension", "title": "Second target"}]
+                assert not base["backlinks"]
+    # A same-ID card in the other library cannot repair a dangling reference here.
+    (first / "knowledge/base.md").unlink()
+    audit, phase = module("ingest").check(first, {"formal": True})
+    assert phase == "failed" and any(row["code"] == "UNKNOWN_CARD_REF" for row in audit["findings"])
+    assert panel.read_card(second, "base", None)["card_ref"][0]["title"] == "Second target"
+
+
+def test_card_ref_read_limit_cycles_and_rebuild(tmp_path):
+    root = library_at(tmp_path)
+    library, panel = module("library"), module("panel")
+    peers = [f"peer-{i:02}" for i in range(panel.READ_REFERENCE_LIMIT + 3)]
+    write_card(root, "center", "# Center\n", card_ref=[{"card_id": i} for i in reversed(peers)])
+    for identity in peers:
+        write_card(root, identity, "# Peer\n", card_ref=[{"card_id": "center"}])
+    expected = [{"card_id": identity, "title": "Peer"} for identity in peers[:panel.READ_REFERENCE_LIMIT]]
+    for full in (False, True):
+        library.patrol(root, "reindex", {"full": full})
+        for data in [library.query(root, {"card_id": "center"}, read=True)[0],
+                     panel.read_card(root, "center", None)]:
+            assert data["metadata"]["card_ref"] == [{"card_id": peer["card_id"]} for peer in expected]
+            for key in ("backlinks", "card_ref"):
+                assert data[key] == expected
+                assert data[key + "_total"] == len(peers)
+                assert data[key + "_truncated"] is True
+    request = {"scope": "neighbors", "node_id": "card/center", "kinds": ["card"], "limit": 1}
+    edges = []
+    while True:
+        page = panel.run(root, "graph", request)[0]
+        edges.extend((edge["source"], edge["target"]) for edge in page["edges"])
+        if not page["next_cursor"]:
+            break
+        request.update(cursor=page["next_cursor"], view_revision=page["view_revision"])
+    assert len(set(edges)) == len(edges) == len(peers) * 2
+
+
+def test_legacy_published_duplicate_edge_migrates_without_rescanning_unrelated_cards(tmp_path):
+    root = library_at(tmp_path)
+    library, panel = module("library"), module("panel")
+    write_card(root, "other", "# Unrelated\n")
+    write_card(root, "base", "# Registration\n")
+    write_card(root, "link", "# Guard\n\n[Base](base.md)\n",
+               relations=[{"type": "related_to", "target_card_id": "base"}])
+    library.patrol(root, "reindex", {})
+    with sqlite3.connect(root / "artifacts/knowledge.sqlite") as db:
+        db.execute("DROP INDEX panel_card_refs")
+        db.execute("""INSERT INTO panel_neighbors
+                      SELECT root_id,kind,id,title,source,target,'related_to' FROM panel_neighbors
+                      WHERE edge_kind='card_link'""")
+        db.execute("INSERT INTO panel_graph_edges VALUES('card/link', 'card/base', 'related_to')")
+    assert panel.read_card(root, "base", None)["backlinks"] == []
+    result = library.patrol(root, "reindex", {})[0]
+    assert result["mode"] == "incremental" and result["updated_cards"] == 1
+    edges = panel.run(root, "graph", {"scope": "global"})[0]["edges"]
+    assert [e["kind"] for e in edges if e["target"] == "card/base"] == ["card_link"]
+    assert library.patrol(root, "reindex", {})[0]["mode"] == "unchanged"
+    library.patrol(root, "reindex", {"full": True})
+    assert panel.run(root, "graph", {"scope": "global"})[0]["edges"] == edges
+
+
 def test_three_field_card_is_searchable_and_read_returns_only_declared_metadata(tmp_path):
     root = library_at(tmp_path)
     path, metadata = write_card(root, "rx", "# RX flow\n\nrx_validate_frame checks the length.\n\n"

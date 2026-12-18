@@ -1,0 +1,24 @@
+{
+  "schema_version": "2.0",
+  "resources": [
+    {
+      "source_id": "doc-86e8afc995d504e078ca",
+      "kind": "raw",
+      "path": "docs-raw/protocols/LAB-7.md",
+      "processed_hash": "c2c05f2a23369587ab0cc15cd720e9f44861ca932b27bfa7588dadcaf1415ee0",
+      "processed_exists": true,
+      "processed_at": "2026-12-18T09:04:58.972381+00:00",
+      "source_commit": "66b830f2681e4e12f54a75136894226191096e3e"
+    },
+    {
+      "source_id": "doc-dc2527b78e617d990728",
+      "kind": "raw",
+      "path": "docs-raw/protocols/LAB-8.md",
+      "processed_hash": "dd7228a47f0a161ef5418e319d56d33248186052c301613bec758df6d369da47",
+      "processed_exists": true,
+      "processed_at": "2026-12-18T09:13:03.964628+00:00",
+      "source_commit": "62629b1fb57b587da1f539fc68157e3a0faa40f6"
+    }
+  ],
+  "snapshots": []
+}

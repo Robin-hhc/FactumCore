@@ -402,6 +402,10 @@ def commit(root, request):
         mechanical = fixed.get("mode") == "mechanical"
         if mechanical:
             _verify_mechanical(root, catalog, fixed, drafts, deletes)
+            for identity in ingest._external_card_targets(drafts):
+                target = catalog.get_card(identity)
+                if target is None or target["metadata"].get("lifecycle") == "draft":
+                    raise ContractError("CARD_REF_CHANGED", "Repair the missing linked card first", identity)
             published = drafts
         else:
             problems = findings(root, catalog, task, drafts, deletes)
@@ -421,6 +425,7 @@ def commit(root, request):
             versions = evidence_review.verify(root, catalog, observed,
                                               safe_path(root, ".build/task.json").read_bytes(), drafts,
                                               reviewed_cards=final if source["kind"] == "code" else drafts)
+            ingest._verify_card_targets(root, final, observed)
             published = evidence_review.stamp(final, versions)
         from .workflow import begin_publication
         begin_publication(catalog, published)

@@ -127,7 +127,8 @@ def query(root, request, *, read=False):
             card = catalog.get_card(request.get("card_id"))
             if card is None:
                 raise ContractError("CARD_NOT_FOUND", str(request.get("card_id")))
-            return panel.reading_detail(panel.card_detail(card, catalog.files_for(card["id"]))), "read"
+            detail = panel.card_detail(card, catalog.files_for(card["id"]))
+            return panel.reading_detail(detail, catalog.connection, published=False), "read"
         text = request.get("query", "")
         groups = indexing.term_groups(text)
         if not groups:

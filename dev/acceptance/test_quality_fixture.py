@@ -39,7 +39,9 @@ class QualityFixtureTests(unittest.TestCase):
                            "missing-evidence": 11, "duplicate-merge": 13,
                            "joint-constraints": 10, "cross-domain-split": 11,
                            "query-profile2": 11, "query-profile1": 11,
-                           "query-recovery": 11, "query-unspecified": 11}
+                           "query-recovery": 11, "query-unspecified": 11,
+                           "mld-registration": 0, "mld-switch": 1, "mld-log": 2,
+                           "query-mld": 2, "query-mld-reverse": 2}
         for case in fixture.CASE_IDS:
             with self.subTest(case=case):
                 left, right = self.root / (case + "-a"), self.root / (case + "-b")

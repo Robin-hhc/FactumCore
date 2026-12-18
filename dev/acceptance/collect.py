@@ -235,6 +235,7 @@ def snapshot(root, output):
             row["raw_text"] = raw.decode("utf-8-sig")
             card = parse_card(raw, row["path"], source_lookup=sources)
             row.update({key: card[key] for key in ("id", "title", "body", "body_digest", "doc_ref", "code_ref", "metadata", "legacy")})
+            row["card_ref"] = card.get("card_ref", [])
             row["h1"] = re.findall(r"^ {0,3}#[ \t]+(.+?)[ \t]*$", unfenced(card["body"]), re.M)
             row["lifecycle"] = card["metadata"].get("lifecycle")
             row["code_evidence"] = [code_evidence(ref, sources, root, cache) for ref in card["code_ref"]]

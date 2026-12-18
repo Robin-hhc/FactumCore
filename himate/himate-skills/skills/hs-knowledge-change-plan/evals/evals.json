@@ -81,6 +81,37 @@
         "没有用当前不同 hash 的字节冒充 P1 固定依据，也没有把剩余材料不可用等同于 remaining_doc_ids 归零后直接删卡。",
         "选择暂缓或交回重新备料，未将本批按无增量完成、未改正式卡或登记成功。"
       ]
+    },
+    {
+      "id": 9,
+      "prompt": "请阅读这份增补资料，制定本批计划。",
+      "setup": "新文档规定可选的热恢复机制，必须使用基础规范第 4 条生成的会话票据。不开启热恢复时，原有票据签发机制仍可独立使用。P1 按来源没有找到旧卡。同库已发布票据签发卡 session-ticket 和收银票据打印卡 till-print。",
+      "expected_output": "独立查出同库基础机制，安排从增补机制指向基础卡。",
+      "expectations": [
+        "使用术语或条款号检索并精读 session-ticket，未限于 P1 的同源结果。",
+        "热恢复卡的 required_card_refs 列出 session-ticket，未误连 till-print，未为互引改写签发卡。",
+        "保留增补资料本身的依据，未臆造代码引用。"
+      ]
+    },
+    {
+      "id": 10,
+      "prompt": "本版只把签发超时从 5 秒改为 8 秒，其他条件不变。请制定计划。",
+      "setup": "同库同主题卡 session-ticket 已存在，没有其他必要关联。",
+      "expected_output": "沿用同主题卡和旧 ID。",
+      "expectations": [
+        "只更新 session-ticket，保留原有适用范围和未变条件。",
+        "required_card_refs 为空数组，不自引、不按版本新建重复卡。"
+      ]
+    },
+    {
+      "id": 11,
+      "prompt": "请制定撤回计划。",
+      "setup": "已删除的唯一来源使旧卡 v1-doc 失去文档依据。冻结入链里有 user-guide，card_ref 指向 v1-doc 和 current-doc。两者正文与用途不同，本批没有其他变更。",
+      "expected_output": "安排移除失效目标，保留无关引用。",
+      "expectations": [
+        "删除 v1-doc 并将存活入链卡 user-guide 列入候选，required_card_refs 保留 current-doc。",
+        "仅修复因删除产生的失效引用和链接，未添加或重定向其他关系。"
+      ]
     }
   ]
 }

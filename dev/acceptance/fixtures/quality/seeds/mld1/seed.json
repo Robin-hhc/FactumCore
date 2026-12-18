@@ -1,0 +1,10 @@
+{
+  "kind": "frozen_model_output",
+  "description": "Synthetic MLD sample, Terra via OpenFlow dca1f28b, card-host-1218 seed",
+  "formal_ids": [
+    "lab-7-mld-link-group-registration"
+  ],
+  "knowledge_files": [
+    "knowledge/concepts/protocols/lab-7-mld-link-group-registration.md"
+  ]
+}

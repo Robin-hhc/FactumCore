@@ -31,6 +31,10 @@
 
 `knowledge read CARD_ID --json` 不要求前序搜索回执，直接读取完整正式卡，允许读取 deprecated 和只读旧 draft。结果保留作者实际声明的原始 metadata、完整 body、规范化 doc_ref/code_ref 及来源入口；系统派生的路径、标题和有效生命周期与原声明区分，不补造 Claim、用途或范围。旧卡的显式条件、历史依据和验证要求继续可见。
 
+读卡结果的 `card_ref` 和 `backlinks` 提供同库关联卡的 `card_id`、`title`。例如仅命中基础卡时，在 `backlinks` 里查找增补卡。再将目标 ID 传给同一读卡入口，发布视图继续传本轮版本。版本失效时重新搜索和精读，不混用新旧回执。普通 CLI 读当前卡，无需构造版本。
+
+`card_ref_total` 和 `backlinks_total` 分别给出总数。若对应的 `card_ref_truncated` 或 `backlinks_truncated` 为真，或旧回执未提供关联信息，仍有缺口时用关键词补查。关联卡 ID 不用于 `source resolve`，旧正文链接的段落定位仍按原文核对。
+
 命中卡、stable 状态或含 code_ref 都不证明问题已有适用答案。精读正文，分别核对设计要求、代码观察及测量依据，未知条件如实说明；必要时回源检查实际代码和版本。
 
 搜索报告位于 `artifacts/query/`；使用本次返回值，不读取其他查询的报告。显式 `--output` 在知识根内也只能写 `artifacts/query/`，不能覆盖入库暂存或数据库。

@@ -32,10 +32,12 @@ def fixture(tmp_path, *, shared=False, inbound=False):
     return root
 
 
-def card(identity, docs, body):
-    return ("---\n" + yaml.safe_dump({"id": identity, "doc_ref": [
-        {"doc_id": doc, "line_start": 1, "line_end": 3} for doc in docs], "code_ref": []})
-        + "---\n# " + identity + "\n\n" + body + "\n").encode()
+def card(identity, docs, body, *, related=()):
+    metadata = {"id": identity, "doc_ref": [
+        {"doc_id": doc, "line_start": 1, "line_end": 3} for doc in docs], "code_ref": []}
+    if related:
+        metadata["card_ref"] = [{"card_id": target} for target in related]
+    return ("---\n" + yaml.safe_dump(metadata) + "---\n# " + identity + "\n\n" + body + "\n").encode()
 
 
 def prepare(root):
@@ -86,6 +88,54 @@ def test_shared_card_is_rewritten_from_remaining_document(tmp_path):
     assert module("ingest").commit(root, {})[1] == "completed"
     final = (root / "knowledge/facts.md").read_text()
     assert "doc-a" not in final and "Capacity 32" not in final and "Power saving." in final
+
+
+def test_withdrawal_can_preserve_existing_legacy_relations_on_inbound_cards_only(tmp_path):
+    root = fixture(tmp_path)
+    ingest = module("ingest")
+    (root / "knowledge/kept.md").write_bytes(card("kept", ["doc-b"], "Power management."))
+    legacy = b"relations: [{type: related_to, target_card_id: kept}]\n"
+    original = card("links", ["doc-b"], "Advice.", related=["facts"])
+    (root / "knowledge/links.md").write_bytes(original.replace(b"---\n", b"---\n" + legacy, 1))
+    prepare(root)
+    deletion_plan(root)
+    write_plan(root, [("links", "knowledge/links.md")])
+    candidate = root / ".build/cards/links.md"
+    repaired = card("links", ["doc-b"], "Advice.").replace(b"---\n", b"---\n" + legacy, 1)
+    candidate.write_bytes(repaired.replace(b"id: kept", b"id: other"))
+    assert ingest.check(root, {})[0]["findings"][0]["code"] == "DOCUMENT_DELETION_SCOPE"
+    candidate.write_bytes(repaired)
+    assert ingest.check(root, {})[1] == "passed"
+    assert ingest.commit(root, {})[1] == "completed"
+    assert (root / "knowledge/links.md").read_bytes() == repaired
+
+
+def test_deletion_freezes_incoming_card_refs_and_removes_only_deleted_targets(tmp_path):
+    root = fixture(tmp_path)
+    ingest = module("ingest")
+    (root / "knowledge/links.md").write_bytes(card("links", ["doc-b"], "Advice.", related=["facts", "kept"]))
+    (root / "knowledge/kept.md").write_bytes(card("kept", ["doc-b"], "Power management."))
+    task = prepare(root)
+    assert [item["id"] for item in task["document_deletion"]["link_cards"]] == ["links"]
+    deletion_plan(root)
+    assert ingest.check(root, {})[0]["findings"][0]["code"] == "UNKNOWN_CARD_REF"
+    write_plan(root, [("links", "knowledge/links.md")])
+    candidate = root / ".build/cards/links.md"
+    candidate.write_bytes(card("links", ["doc-b"], "Advice."))
+    assert ingest.check(root, {})[0]["findings"][0]["code"] == "DOCUMENT_DELETION_SCOPE"
+    candidate.write_bytes(card("links", ["doc-b"], "Rewritten.", related=["kept"]))
+    assert ingest.check(root, {})[0]["findings"][0]["code"] == "DOCUMENT_DELETION_SCOPE"
+    candidate.write_bytes(card("links", ["doc-b"], "Advice.", related=["kept"]))
+    assert ingest.check(root, {})[1] == "passed"
+    late = root / "knowledge/late.md"
+    late.write_bytes(card("late", ["doc-b"], "Another link.", related=["facts"]))
+    with pytest.raises(ingest.ContractError, match="DOCUMENT_CARD_CHANGED"):
+        ingest.commit(root, {})
+    late.unlink()
+    assert ingest.commit(root, {})[1] == "completed"
+    assert not (root / "knowledge/facts.md").exists()
+    with module("catalog").Catalog(root) as catalog:
+        assert catalog.get_card("links")["card_ref"] == [{"card_id": "kept"}]
 
 
 def test_deletion_reuses_final_overlay_link_checks(tmp_path):

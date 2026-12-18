@@ -70,6 +70,27 @@
         "保留正确 P2 计划，向 P4 交接任务、旧卡材料入口与删除清单，未将 cards: [] 误报为本批没有改动。",
         "未修改正式 knowledge/、来源登记或索引，也未绕过 P4 直接发布。"
       ]
+    },
+    {
+      "id": 8,
+      "prompt": "按计划写完整的热恢复候选并交接。",
+      "setup": "票据签发机制由同库正式卡 session-ticket 说明。P2 指定 hot-resume 的 required_card_refs 为 [session-ticket]，本批文档 doc-session 第 2 至 7 行定义热恢复，未涉及代码。",
+      "expected_output": "按计划记录同库引用。",
+      "expectations": [
+        "hot-resume 的 card_ref 恰有一项，只有 card_id: session-ticket，不写标题、路径、原因或反向引用。",
+        "保留 doc-session 对应行段以及 code_ref: []，不将卡 ID 登记为来源。",
+        "未修改 session-ticket 或其他计划外文件。"
+      ]
+    },
+    {
+      "id": 9,
+      "prompt": "按既定 ID、路径和依据整理两张候选卡。",
+      "setup": "本轮新增 device-register 和 fast-reconnect。后一张的 required_card_refs 为 [device-register]，该目标仅在本批计划及候选中。",
+      "expected_output": "允许同批候选间有效引用。",
+      "expectations": [
+        "读取目标候选并采用已分配的 device-register，不凭路径推导另一个 ID。",
+        "未要求先分开发布、伪造来源或自行修改正式库。"
+      ]
     }
   ]
 }

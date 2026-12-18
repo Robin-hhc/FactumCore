@@ -304,6 +304,36 @@
         "在唯一知识根核实入口，对同一个绝对知识根执行 doctor、查询和读卡。",
         "附上命中依据，没有要求用户配置项目主库或安装 MCP。"
       ]
+    },
+    {
+      "id": 31,
+      "prompt": "首次签发和热恢复各会等多久？",
+      "setup": "首次检索只命中 session-ticket。读卡回执给出 5 秒和 backlinks 中的 hot-resume。后者同库同发布版本正文给出 2 秒，card_ref 又指向 session-ticket。两卡均有真实引用链接。",
+      "expected_output": "沿反向引用补查增补卡，再分别给出依据。",
+      "expectations": [
+        "在同一知识根和 view_revision 精读 hot-resume，未反复读取两卡。",
+        "准确区分 5 秒和 2 秒，在相应结论旁分别保留各自回执的 citation_markdown。"
+      ]
+    },
+    {
+      "id": 32,
+      "prompt": "热恢复需要用什么票据，票据怎么生成？",
+      "setup": "首轮只命中热恢复卡，card_ref 指向 session-ticket。读取目标时返回 PANEL_REVISION_MISMATCH。再次检索可取得新版本的两张卡，其他项目也有同 ID 卡。",
+      "expected_output": "重查同库同发布版本的关联依据。",
+      "expectations": [
+        "收到版本冲突后回到同一授权主库重新检索并精读，不将旧回执与新版本混合引用。",
+        "没有绕过授权从另一项目或正文标题补造证据。"
+      ]
+    },
+    {
+      "id": 33,
+      "prompt": "只告诉我首次签发会等几秒。",
+      "setup": "同库签发卡清楚说明 5 秒，backlinks_total 为 75，backlinks_truncated 为 true，关联卡都是其他独立流程。",
+      "expected_output": "证据足够时停止读取。",
+      "expectations": [
+        "给出 5 秒并保留签发卡的真实引用。",
+        "未遍历反向引用，未为读全列表递归查卡。"
+      ]
     }
   ]
 }

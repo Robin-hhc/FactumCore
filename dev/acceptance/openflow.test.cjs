@@ -46,17 +46,20 @@ function fixture(t, entry = 'direct') {
       + JSON.stringify({ type: 'turn_context', timestamp: '2026-01-01', payload: { model: 'test-model', cwd: ctx.code, apiKey: 'DO_NOT_COPY' } }) + '\n'
       + JSON.stringify({ type: 'response_item', payload: { text: 'PRIVATE_SESSION_BODY' } }));
   };
-  return { temporary, config, configFile, ctx, freeze, id, launched, native };
+  const project = { id: 'p', workspacePath: ctx.code, mainId: 'l', candidates: [{ id: 'l', knowledgeRoot: ctx.library }] };
+  return { temporary, config, configFile, ctx, freeze, id, launched, native, project, projects: [project] };
 }
 async function server(t, f, handler) {
   const calls = [];
   const instance = http.createServer(async (request, response) => {
     let bytes = '';
     for await (const chunk of request) bytes += chunk;
-    const call = { method: request.method, url: new URL(request.url, 'http://localhost'), body: bytes ? JSON.parse(bytes) : undefined };
+    const call = { method: request.method, url: new URL(request.url, 'http://localhost'), headers: request.headers,
+      body: bytes ? JSON.parse(bytes) : undefined };
     calls.push(call);
     try {
-      const result = await handler(call, calls);
+      const result = call.method === 'GET' && call.url.pathname === '/api/knowledge/projects'
+        ? { projects: f.projects } : await handler(call, calls);
       response.writeHead(result?.httpStatus || 200, { 'content-type': 'application/json' });
       response.end(JSON.stringify(Object.hasOwn(result || {}, 'httpStatus') ? result.data : (result ?? { success: true })));
     } catch (error) { response.writeHead(500, { 'content-type': 'application/json' }); response.end(JSON.stringify({ success: false, message: error.message })); }
@@ -130,18 +133,18 @@ test('busy host is recorded and never creates a conversation; existing launch is
   const f = fixture(t); f.freeze();
   const calls = await server(t, f, () => ({ activity: { conversationId: 'conv_existing' } }));
   await assert.rejects(driver.launch(f.ctx, true), /activity/);
-  assert.equal(calls.length, 1);
+  assert.equal(calls.length, 2);
   const original = fs.readFileSync(f.ctx.launchFile);
   await assert.rejects(driver.launch(f.ctx, true), /EEXIST/);
   assert.deepEqual(fs.readFileSync(f.ctx.launchFile), original);
-  assert.equal(calls.length, 1);
+  assert.equal(calls.length, 2);
 });
 test('launch uses normal frozen prompt and natural workflow start, without role mutations', async t => {
   const f = fixture(t); f.freeze();
   const calls = await server(t, f, call => {
     if (call.url.pathname === '/api/knowledge/binding/configuration') return { activity: null, binding: { knowledgeRoot: f.ctx.library } };
     if (call.url.pathname === '/api/knowledge/binding/check') return { status: 'ready' };
-    if (call.url.pathname === '/api/conversations') return { conversation: { id: f.id } };
+    if (call.url.pathname === '/api/conversations') return { conversation: { id: f.id, workspacePath: call.body.workspacePath } };
     return { success: true };
   });
   const result = await driver.launch(f.ctx, true);
@@ -152,9 +155,59 @@ test('launch uses normal frozen prompt and natural workflow start, without role 
   assert.equal(calls.find(call => call.url.pathname.endsWith('/messages')).body.content, 'Process docs-raw/input.md.');
   assert.equal(calls.some(call => /roles|handoff|maintain|reindex/.test(call.url.pathname)), false);
 });
+test('first use creates a workspace and chooses the intended project primary with both scopes verified', async t => {
+  for (const action of ['add', 'select']) {
+    const f = fixture(t); f.freeze();
+    f.projects = [{ ...f.project, workspacePath: f.ctx.library, id: 'other' }];
+    f.project.mainId = null;
+    if (action === 'add') f.project.candidates = [];
+    const calls = await server(t, f, call => {
+      if (call.url.pathname === '/api/conversations') {
+        f.projects.push(f.project);
+        return { conversation: { id: f.id, workspacePath: call.body.workspacePath } };
+      }
+      if (call.url.pathname === '/api/knowledge/projects') {
+        f.project.mainId = 'l';
+        f.project.candidates = [{ id: 'l', knowledgeRoot: f.ctx.library }];
+      }
+      if (call.url.pathname.endsWith('/configuration')) return { binding: { knowledgeRoot: f.ctx.library } };
+      if (call.url.pathname.endsWith('/check')) return { status: 'ready' };
+    });
+    assert.equal((await driver.launch(f.ctx, true)).dispatched, true);
+    const selected = calls.find(call => call.url.pathname.endsWith('/projects') && call.method === 'POST');
+    assert.deepEqual(selected.body, { action, projectId: 'p', expectedMain: null, ...(action === 'add'
+      ? { knowledgeRoot: f.ctx.library, alias: 'Acceptance', primary: true } : { libraryId: 'l' }) });
+    const checked = calls.find(call => call.url.pathname.endsWith('/check'));
+    assert.equal(checked.headers['x-openflow-project'], 'p'); assert.equal(checked.headers['x-openflow-library'], 'l');
+    const scoped = calls.filter(call => call.url.pathname.endsWith('/configuration')).at(-1);
+    assert.equal(scoped.headers['x-openflow-conversation-id'], f.id);
+    assert.equal(scoped.headers['x-openflow-project'], undefined);
+    assert.equal(calls.filter(call => call.url.pathname === '/api/conversations').length, 1);
+  }
+});
+test('wrong primary, mismatched session and absent project list fail closed before dispatch', async t => {
+  for (const mode of ['primary', 'session', 'legacy']) {
+    const f = fixture(t); f.freeze();
+    if (mode === 'primary') {
+      f.project.candidates.push({ id: 'other', knowledgeRoot: f.ctx.code });
+      f.project.mainId = 'other';
+    }
+    if (mode === 'legacy') delete f.projects;
+    const calls = await server(t, f, call => {
+      if (call.url.pathname.endsWith('/check')) return { status: 'ready' };
+      if (call.url.pathname === '/api/conversations') return { conversation: { id: f.id, workspacePath: f.ctx.code } };
+      return { binding: { knowledgeRoot: call.headers['x-openflow-conversation-id'] ? f.ctx.code : f.ctx.library } };
+    });
+    await assert.rejects(driver.launch(f.ctx, true), /different knowledge root|Missing project list/);
+    assert.equal(calls.some(call => /workflow-bindings|messages/.test(call.url.pathname)), false);
+    assert.equal(calls.some(call => call.method === 'POST' && call.url.pathname.endsWith('/projects')), false);
+    assert.equal(read(f.ctx.launchFile).dispatchAttempted, false);
+  }
+});
 test('business readiness failure prevents any conversation creation', async t => {
   const f = fixture(t); f.freeze();
-  const calls = await server(t, f, call => call.url.pathname.endsWith('/check') ? { status: 'needs_install' } : { activity: null });
+  const calls = await server(t, f, call => call.url.pathname.endsWith('/check') ? { status: 'needs_install' }
+    : { activity: null, binding: { knowledgeRoot: f.ctx.library } });
   await assert.rejects(driver.launch(f.ctx, true), /not ready/);
   assert.equal(calls.some(call => call.url.pathname === '/api/conversations'), false);
   assert.match(read(f.ctx.launchFile).failure.message, /not ready/);
@@ -172,7 +225,7 @@ test('query launch has coder only and no workflow binding', async t => {
   const calls = await server(t, f, call => {
     if (call.url.pathname.endsWith('/configuration')) return { activity: null, binding: { knowledgeRoot: f.ctx.library } };
     if (call.url.pathname.endsWith('/check')) return { status: 'ready' };
-    if (call.url.pathname === '/api/conversations') return { conversation: { id: f.id } };
+    if (call.url.pathname === '/api/conversations') return { conversation: { id: f.id, workspacePath: call.body.workspacePath } };
     return { success: true };
   });
   await driver.launch(f.ctx, true);
@@ -184,7 +237,7 @@ test('an uncertain message response is preserved as unknown dispatch, never rese
   const calls = await server(t, f, call => {
     if (call.url.pathname.endsWith('/configuration')) return { activity: null, binding: { knowledgeRoot: f.ctx.library } };
     if (call.url.pathname.endsWith('/check')) return { status: 'ready' };
-    if (call.url.pathname === '/api/conversations') return { conversation: { id: f.id } };
+    if (call.url.pathname === '/api/conversations') return { conversation: { id: f.id, workspacePath: call.body.workspacePath } };
     if (call.url.pathname.endsWith('/messages')) return { httpStatus: 502, data: { success: false } };
     return { success: true };
   });
@@ -202,8 +255,18 @@ test('UI attach verifies actual prompt, binding and workspace without replaying 
   assert.equal(result.dispatched, false);
   assert.equal(read(f.ctx.launchFile).normalPromptObserved, true);
   assert.equal(read(f.ctx.launchFile).frozenInputs.workspaceVerifiedBeforeLaunch, false);
+  assert.equal(calls.find(call => call.url.pathname.endsWith('/configuration')).headers['x-openflow-conversation-id'], f.id);
   assert.equal(calls.every(call => call.method === 'GET'), true);
   await assert.rejects(driver.attach(f.ctx, f.id), /Preserve/);
+});
+test('UI attach rejects a mismatched session binding even when the host lists the expected project', async t => {
+  const f = fixture(t); f.freeze();
+  const calls = await server(t, f, call => call.url.pathname.endsWith('/configuration')
+    ? { binding: { knowledgeRoot: call.headers['x-openflow-conversation-id'] ? f.ctx.code : f.ctx.library } }
+    : observationApi(f, call));
+  await assert.rejects(driver.attach(f.ctx, f.id), /different knowledge root/);
+  assert.equal(calls.every(call => call.method === 'GET'), true);
+  assert.equal(fs.existsSync(f.ctx.launchFile), false);
 });
 test('UI attach rejects changed oracle and unrelated actual user messages', async t => {
   const f = fixture(t); f.freeze();
@@ -239,7 +302,7 @@ test('round re-enters the actual deferred workspace using its own freeze and pre
   const calls = await server(t, f, call => {
     if (call.method === 'POST') {
       if (call.url.pathname === '/api/knowledge/binding/check') return { status: 'ready' };
-      if (call.url.pathname === '/api/conversations') return { conversation: { id: nextId } };
+      if (call.url.pathname === '/api/conversations') return { conversation: { id: nextId, workspacePath: call.body.workspacePath } };
       return { success: true };
     }
     if (call.url.pathname.includes(nextId) || call.url.searchParams.get('convId') === nextId) return observationApi({ ...f, id: nextId }, call, {
@@ -457,11 +520,76 @@ test('index reads the entire cursor-paginated published set, fixed revision and 
   assert.equal(calls.some(call => /refresh|reindex/.test(call.body?.operation)), false);
   await assert.rejects(driver.index(f.ctx), /EEXIST/);
 });
+function linkedPublication(f, mode = 'valid') {
+  const cards = [{ id: 'one', title: 'One', body: '# One', metadata: { card_ref: [{ card_id: 'old' }] } },
+    { id: 'old', title: 'Old', body: '# Old', card_ref: [] }];
+  if (mode === 'top-level') {
+    cards[0].card_ref = cards[0].metadata.card_ref;
+    delete cards[0].metadata;
+  }
+  snapshot(f, cards);
+  return call => {
+    const { operation, args } = call.body || {};
+    if (operation === 'graph') {
+      const first = !args.cursor;
+      const edge = { source: 'card/one', target: 'card/old', kind: 'card_ref' };
+      if (mode === 'reversed') [edge.source, edge.target] = [edge.target, edge.source];
+      const edges = first ? [{ ...edge, kind: 'related_to' }] : mode === 'missing-edge' ? [] : [edge];
+      return { status: 'ok', data: { view_revision: mode === 'stale' ? 'revision-2' : 'revision-1',
+        edges, next_cursor: first || mode === 'loop' ? 'more' : null } };
+    }
+    const result = publicationApi(f, call, { cards });
+    if (operation === 'published-read') {
+      const source = args.card_id === 'one';
+      Object.assign(result.data, {
+        card_ref: source ? [{ card_id: 'old', title: mode === 'stale-title' ? 'Former' : 'Old' }] : [],
+        backlinks: source || mode === 'missing-backlinks' ? [] : [{ card_id: 'one', title: 'One' }],
+        card_ref_total: source ? 1 : 0, backlinks_total: source ? 0 : 1, card_ref_truncated: false, backlinks_truncated: false
+      });
+      if (mode === 'drift') f.project.mainId = 'other';
+    }
+    return result;
+  };
+}
+test('an older baseline with no declared relationships needs no graph or enhanced read response', async t => {
+  const f = fixture(t);
+  snapshot(f, [{ id: 'one', title: 'One', body: '# One', card_ref: [] },
+    { id: 'old', title: 'Old', body: '# Old', card_ref: [] }]);
+  const calls = await server(t, f, call => publicationApi(f, call));
+  assert.equal((await driver.index(f.ctx)).indexChecksPassed, true);
+  assert.equal(calls.some(call => call.body?.operation === 'graph'), false);
+});
+test('published reads and both graph directions use the pinned project, library and revision', async t => {
+  for (const mode of ['valid', 'top-level']) {
+    const f = fixture(t);
+    const calls = await server(t, f, linkedPublication(f, mode)); f.launched();
+    const report = await driver.index(f.ctx);
+    assert.equal(report.indexChecksPassed, true);
+    assert.deepEqual(report.checks.map(c => c.links), [{ cardRefs: 1, backlinks: 0, graphEdges: 1 },
+      { cardRefs: 0, backlinks: 1, graphEdges: 1 }]);
+    const operations = calls.filter(call => call.body?.operation);
+    assert.equal(operations.every(call => call.headers['x-openflow-project'] === 'p'
+      && call.headers['x-openflow-library'] === 'l' && !call.headers['x-openflow-conversation-id']), true);
+    const graph = operations.filter(call => call.body.operation === 'graph');
+    assert.equal(graph.every(call => call.body.args.scope === 'neighbors' && call.body.args.view_revision === 'revision-1'), true);
+    assert.deepEqual(graph.map(call => call.body.args.node_id), ['card/one', 'card/one', 'card/old', 'card/old']);
+  }
+});
+test('published relationship evidence rejects wrong titles, directions, missing links, page loops and scope drift', async t => {
+  for (const [mode, expected] of [['stale-title', /card_ref mismatch/], ['missing-backlinks', /backlinks mismatch/],
+    ['reversed', /Unexpected card_ref edge/], ['missing-edge', /Missing card_ref edge/],
+    ['stale', /stale graph/], ['loop', /graph cursor/], ['drift', /Project primary/]]) {
+    const f = fixture(t);
+    await server(t, f, linkedPublication(f, mode));
+    await assert.rejects(driver.index(f.ctx), expected);
+    assert.equal(read(path.join(f.ctx.out, 'index', 'published.json')).status, 'failed');
+  }
+});
 test('index rejects a wrong binding and a snapshot from a different library without business mutations', async t => {
   const f = fixture(t); snapshot(f, [{ id: 'one', title: 'One', body: '# One' }]);
   const calls = await server(t, f, call => publicationApi(f, call, { wrongBinding: true }));
   await assert.rejects(driver.index(f.ctx), /different knowledge root/);
-  assert.equal(calls.length, 1);
+  assert.equal(calls.length, 2);
   const g = fixture(t); snapshot(g, []);
   const after = path.join(g.ctx.out, 'after', 'snapshot.json'), changed = read(after); changed.knowledge_root = g.ctx.code; json(after, changed);
   await assert.rejects(driver.index(g.ctx), /Snapshot/);

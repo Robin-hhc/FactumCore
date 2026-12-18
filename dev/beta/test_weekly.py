@@ -69,12 +69,23 @@ class SourceTest(unittest.TestCase):
             return w.legacy_needed(dict.fromkeys(w.RECOVERY_PATHS, self.repo),
                                    dict.fromkeys(w.RECOVERY_PATHS, {"previous": self.start, "candidate": self.current}))
         self.assertFalse(needed())
-        for change in ("src/services/knowledge-cli-update-service.js",
+        for change in ("src/services/knowledge-cli-update-service.js", "src/services/knowledge-ssh.js",
+                       "public/js/knowledge-projects.js", "src/services/knowledge-projects.js",
                        "himate/himate-skills/skills/hs-knowledge-setup/scripts/setup.cjs"):
-            (self.repo / change).parent.mkdir(parents=True)
+            (self.repo / change).parent.mkdir(parents=True, exist_ok=True)
             self.start = self.current
             self.current = self.commit(change, "installation")
             self.assertTrue(needed())
+
+    def test_project_ui_is_detected_on_the_pinned_commit(self):
+        (self.repo / "public").mkdir()
+        old = self.commit("public/index.html", "<body>global</body>")
+        new = self.commit("public/index.html", '<script src="js/knowledge-projects.js"></script>')
+        (self.repo / "public/index.html").write_text("local changes")
+        self.assertFalse(w.project_binding(self.repo, old))
+        self.assertTrue(w.project_binding(self.repo, new))
+        self.assertIn("beta/projects.cjs", w.CONTROLS)
+        self.assertIn("beta/project-smoke.cjs", w.CONTROLS)
 
     def test_prepare_separates_missing_mcp_from_normal_upgrade(self):
         old = {"cli": "0.26.33", "mcp": "0.4.10"}
@@ -84,23 +95,44 @@ class SourceTest(unittest.TestCase):
         host = self.repo / "host"
         host.mkdir()
         frozen = {"previous": self.start, "candidate": self.current, "refs": {}}
-        for legacy in (True, False):
-            out = self.repo / str(legacy)
+        for legacy, previous_projects in ((True, True), (False, False), (False, True)):
+            out = self.repo / f"{legacy}-{previous_projects}"
             args = SimpleNamespace(previous=previous, out=out, factumcore=self.repo, openflow=host,
                                    factumcore_pr=[], openflow_pr=[], legacy_022=legacy)
             with patch.object(w, "pin", return_value=frozen), patch.object(w, "git", return_value=""), \
+                    patch.object(w, "project_binding", side_effect=[previous_projects, True, False]) as detected, \
                     patch.object(w, "versions", side_effect=[old, candidate]), \
                     patch.object(w, "inventory", return_value={"skill": "test"}), redirect_stdout(StringIO()):
                 w.prepare(args)
+            if legacy:
+                detected.assert_called_with(host, w.LEGACY["openflow"])
+            sources = w.read(out / "sources.json")
+            self.assertEqual(sources["projectBinding"], {"previous": previous_projects, "candidate": True,
+                                                         **({"legacy": False} if legacy else {})})
             for cell in w.CELLS:
                 folder = out / cell
                 cold = cell.endswith("-cold")
                 fresh = w.read(folder / "recover-fresh.json")
+                self.assertTrue(fresh["projectBinding"])
+                self.assertEqual(fresh["workspacePath"], "")
+                self.assertNotIn("previousProjectBinding", fresh)
+                self.assertNotIn("sharedWorkspacePath", fresh)
+                config = w.read(folder / "candidate.json")
+                self.assertEqual((config["otherWorkspacePath"], config["sharedWorkspacePath"]), ("", ""))
+                required = w.read(folder / "checks.json")
+                self.assertTrue({"lateScan", "lateEdit", "directoryErrors"} <= required["B07"]["proofs"].keys())
+                self.assertEqual({"sourceCheck", "codeCheck", "revisitCitation"}, required["B08"]["proofs"].keys())
+                self.assertEqual(sources["cases"]["B08"]["followUpPrompt"], required["B08"]["followUpPrompt"])
                 self.assertNotIn("previousMcpVersion", fresh)
                 self.assertEqual(fresh["previousCliVersion"], candidate["cli"] if cold else
                                  ("0.26.22" if legacy else old["cli"]))
                 self.assertEqual((folder / "recover-saved.json").exists(), not cold)
                 if not cold:
+                    self.assertEqual(w.read(folder / "recover-saved.json")["previousProjectBinding"],
+                                     previous_projects and not legacy)
+                    self.assertEqual(w.read(folder / "candidate.json")["previousProjectBinding"], previous_projects)
+                    self.assertEqual(w.read(folder / "previous.json")["projectBinding"], previous_projects)
+                    self.assertEqual("workspacePath" in w.read(folder / "previous.json"), previous_projects)
                     self.assertEqual(w.read(folder / "candidate.json")["previousMcpVersion"], old["mcp"])
                     self.assertEqual(w.read(folder / "previous.json")["cliVersion"], old["cli"])
 
@@ -140,6 +172,7 @@ class ReportTest(unittest.TestCase):
         self.put("sources.json", {"cases": cases, "prepared": "2026-01-02T00:00:00+00:00",
                  "controls": w.controls(), "previous": old, "candidate": pair, "skills": {"skill": "123"},
                  "hubBinding": {"previous": False, "candidate": True},
+                 "projectBinding": {"previous": False, "candidate": False},
                  "sources": {"factumcore": {"tree": "test", "refs": {"refs/heads/test": "f"*40}}}})
         self.put("archives.json", {"test.zip": "e"*64})
         self.storage_receipts()
@@ -168,12 +201,13 @@ class ReportTest(unittest.TestCase):
                 first = upgrade and phase == "cold"
                 self.put(base / phase / "browser.json", {"stage": phase, "status": "PASS", "deployment": deployment,
                          "versions": old if first else pair, "previous": old, "installs": int(phase == "update"),
-                         "hubBinding": not first, "startedAt": self.at, "finishedAt": self.at, "conversationId": cell,
+                         "hubBinding": not first, "projectBinding": False,
+                         "startedAt": self.at, "finishedAt": self.at, "conversationId": cell,
                          "root": "/" + cell, "remoteRoot": "/" + cell, "mode": "local" if deployment == "linux" else "ssh_mcp"})
             for phase in w.recovery_stages(upgrade):
                 saved = phase == "recover-saved"
                 name = cell + "-" + phase
-                common = {"status": "PASS", "hubBinding": True, "deployment": deployment, "versions": pair,
+                common = {"status": "PASS", "hubBinding": True, "projectBinding": False, "deployment": deployment, "versions": pair,
                           "startedAt": self.at, "finishedAt": self.at, "root": "/" + name, "remoteRoot": "/" + name,
                           "mode": "local" if deployment == "linux" else "ssh_mcp"}
                 self.put(base / phase / "browser.json", {
@@ -237,6 +271,183 @@ class ReportTest(unittest.TestCase):
         with redirect_stdout(StringIO()):
             self.assertEqual(w.report(self.root), expected)
 
+    def use_project_candidate(self):
+        data = w.read(self.root / "sources.json")
+        data["projectBinding"]["candidate"] = True
+        data["hubBinding"]["candidate"] = False
+        self.put("sources.json", data)
+        self.storage_receipts()
+        for cell in w.CELLS:
+            main_root = w.hashlib.sha256(cell.encode()).hexdigest()[:32]
+            prefix = "D:\\weekly\\" if cell.startswith("windows-ssh") else "/weekly/"
+            checks_path = self.root / cell / "checks.json"
+            checks = w.read(checks_path)
+            for key, check in checks.items():
+                for name in data["cases"][key].get("projectProofs", []):
+                    check["proofs"][name] = name + ".json"
+                    self.put(self.root / cell / (name + ".json"), {"observation": name})
+            self.put(checks_path, checks)
+            skills_path = self.root / cell / "skills.json"
+            skills = w.read(skills_path)
+            for session in skills["sessions"]:
+                session["citations"][0]["uri"] = f"knowledge://{main_root}/card/{session['queryCase']}?revision=r1"
+            skills["sessions"][0]["followUp"]["uris"] = [skills["sessions"][0]["citations"][0]["uri"] + "&paragraph=2"]
+            self.put(skills_path, {**skills, "queryRootId": main_root})
+            for path in (self.root / cell).glob("**/browser.json"):
+                row = w.read(path)
+                row["workspacePath"] = prefix + "P"
+                phase = row["stage"]
+                if phase == "cold" and cell.endswith("-upgrade"):
+                    continue  # the previous OpenFlow has only a global binding
+                proof = {"projectId": cell, "libraryId": "A", "rootId": main_root,
+                         "assignedLegacy": phase in ("update", "recover-saved"), "mainRevision": "r1"}
+                if phase == "rebind":
+                    a = {"libraryId": "A", "rootId": main_root, "mainRevision": "r3"}
+                    proof["visits"] = [{**a, "mainRevision": "r1"},
+                                       {"libraryId": "B", "rootId": "b"*32, "mainRevision": "r2"}, a, a]
+                    row["otherRoot"] = row["otherRemoteRoot"] = "/other"
+                if phase == "rebind" or phase == "verify" and path.parent.name != "restart":
+                    proof["mainRevision"] = "r3"
+                if phase == "recover-fresh":
+                    row["jobId"] = row.pop("setupId")
+                    row["steps"][0].update(checks=0, candidate=0, saved=1)
+                if row["installs"]:
+                    row["updateTiming"] = {"jobMs": 121, "readyMs": 164}
+                row.setdefault("steps", []).extend(
+                    {"event": "binding", "rootId": v["rootId"], "mode": row["mode"],
+                     "execution": row["root"] if v["libraryId"] == "A" else "/other"}
+                    for v in proof.get("visits", [proof]))
+                if phase == "verify":
+                    row["steps"].append({"event": "hub-availability", "bindingScope": "project",
+                                         "count": None, "state": "按项目启用", "executionMode": row["mode"],
+                                         "readContextRootId": proof["rootId"]})
+                self.put(path, {**row, "projectBinding": True, "projectProof": proof, "hubBinding": False})
+            projects = {key: {"projectId": cell if key == "P" else key, "workspacePath": prefix + key} for key in "PQR"}
+            visits = []
+            for phase in ("P-A", "Q-B", "P-preview-B", "R-A", "P-restored-A", "P-preview-B-again",
+                          "Q-still-B", "R-still-A", "P-final-A"):
+                preview = "preview" in phase
+                other = preview or phase.startswith("Q")
+                visits.append({"phase": phase, "projectId": projects[phase[0]]["projectId"],
+                               "libraryId": "B" if other else "A", "rootId": "b"*32 if other else main_root,
+                               "preview": preview, "mainRevision": "r3" if phase[0] == "P" else "r1",
+                               "blocked": "KNOWLEDGE_READ_ONLY" if preview else None,
+                               "docs": ["baseline-handbook.docx", "profile2-change.pdf"] if other else
+                                       ["baseline-handbook.md", "profile2-change.md"],
+                               "links": ["tx-profile1-queue-admission", "tx-profile2-queue-watermark"] if other else []})
+            self.put(self.root / cell / "project-smoke/project-smoke.json", {
+                "status": "PASS", "startedAt": self.at, "finishedAt": self.at, "deployment": cell.rsplit("-", 1)[0],
+                "projects": projects, "visits": visits, "cardId": "tx-profile1-peer-busy", "added": ["Q", "R"]})
+        self.preflight()
+
+    def test_global_upgrade_to_project_preserves_matrix_and_records_install_latency(self):
+        self.use_project_candidate()
+        self.run_report(0)
+        summary = w.read(next(self.root.glob("summary-*.json")))
+        verified = summary["verified"]
+        self.assertEqual(len(w.read(w.HERE / "cases.json")), 23)
+        self.assertEqual(sum(v["cases"] for v in verified.values()), 78)
+        for cell, row in verified.items():
+            self.assertTrue(row["projectBinding"])
+            self.assertEqual(row["projectSmoke"], {"projects": 3, "visits": 9, "readOnlyPreviews": 2})
+            self.assertEqual(set(row["updateTiming"]), {"recover-fresh"} if cell.endswith("-cold")
+                             else {"recover-fresh", "recover-saved", "update"})
+            self.assertEqual(row["updateTiming"]["recover-fresh"], {"jobMs": 121, "readyMs": 164})
+
+    def test_project_release_and_legacy_recovery_have_distinct_predecessors(self):
+        data = {"projectBinding": {"previous": True, "candidate": True, "legacy": False}, "legacy": w.LEGACY}
+        proof = {"projectId": "workspace", "libraryId": "a", "rootId": "root", "assignedLegacy": False}
+        update = {"stage": "update", "projectBinding": True, "projectProof": proof, "mode": "local", "root": "/a",
+                  "steps": [{"event": "binding", "rootId": "root", "mode": "local", "execution": "/a"}]}
+        self.assertEqual(w.audit_project(data, update, "candidate"), proof)
+        saved = {**update, "stage": "recover-saved"}
+        with self.assertRaisesRegex(ValueError, "assignment"):
+            w.audit_project(data, saved, "candidate")
+        saved["projectProof"] = {**proof, "assignedLegacy": True}
+        w.audit_project(data, saved, "candidate")
+        with self.assertRaisesRegex(ValueError, "assignment"):
+            w.audit_project({**data, "legacy": None}, saved, "candidate")
+        w.audit_timing({**update, "installs": 0}, {})
+        with self.assertRaises(ValueError):
+            w.audit_timing({**update, "installs": 0, "updateTiming": {"jobMs": 0, "readyMs": 0}}, {})
+
+    def test_reject_mixed_project_or_unverified_update(self):
+        self.use_project_candidate()
+        self.check_rejections([
+            ("cold/browser.json", lambda d: d.update(projectBinding=True)),
+            ("update/browser.json", lambda d: d["projectProof"].update(assignedLegacy=False)),
+            ("update/browser.json", lambda d: d.pop("updateTiming")),
+            ("update/browser.json", lambda d: d["updateTiming"].update(jobMs=True)),
+            ("update/browser.json", lambda d: d["updateTiming"].update(jobMs=-5)),
+            ("update/browser.json", lambda d: d["updateTiming"].update(readyMs=70)),
+            ("update/browser.json", lambda d: d["updateTiming"].update(readyMs=float("inf"))),
+            ("rebind/browser.json", lambda d: d["projectProof"]["visits"].pop()),
+            ("rebind/browser.json", lambda d: d["projectProof"]["visits"][1].update(libraryId="A")),
+            ("rebind/browser.json", lambda d: d["projectProof"]["visits"][2].update(rootId="other")),
+            ("rebind/browser.json", lambda d: d["projectProof"]["visits"][1].update(projectId="wrong")),
+            ("rebind/browser.json", lambda d: d["projectProof"]["visits"][0].update(mainRevision="r3")),
+            ("rebind/browser.json", lambda d: d["projectProof"]["visits"][3].update(mainRevision="r4")),
+            ("rebind/browser.json", lambda d: d["steps"].pop()),
+            ("rebind/browser.json", lambda d: d["steps"][1].update(execution=d["remoteRoot"])),
+            ("rebind/browser.json", lambda d: d["steps"][1].update(rootId=d["projectProof"]["rootId"])),
+            ("verify/browser.json", lambda d: d["steps"][0].update(mode="local")),
+            ("verify/browser.json", lambda d: d["steps"].clear()),
+            ("verify/browser.json", lambda d: d["steps"].pop()),
+            ("verify/browser.json", lambda d: d["steps"][-1].update(count="0 个")),
+            ("verify/browser.json", lambda d: d["steps"][-1].update(state="待配置")),
+            ("verify/browser.json", lambda d: d["steps"][-1].update(readContextRootId="b"*32)),
+            ("verify/browser.json", lambda d: d["projectProof"].update(projectId="wrong")),
+            ("verify/browser.json", lambda d: d["projectProof"].update(mainRevision="r4")),
+            ("skills.json", lambda d: d.update(queryRootId="b"*32)),
+            ("skills.json", lambda d: d["sessions"][1]["citations"][0].update(uri="knowledge://" + "b"*32 + "/card/b")),
+            ("recover-saved/browser.json", lambda d: d["projectProof"].update(assignedLegacy=False)),
+            ("recover-fresh/browser.json", lambda d: d["steps"][0].update(checks=2, candidate=1, saved=0)),
+            ("recover-fresh/browser.json", lambda d: d["steps"].append(dict(d["steps"][0]))),
+            ("recover-fresh/browser.json", lambda d: d.pop("jobId")),
+            ("recover-fresh/browser.json", lambda d: d["projectProof"].update(assignedLegacy=True)),
+            ("recover-fresh/restart/browser.json", lambda d: d["projectProof"].update(libraryId="B")),
+        ])
+
+    def test_b08_dual_source_evidence_for_global_and_project_bindings(self):
+        for projects in (False, True):
+            if projects:
+                self.use_project_candidate()
+            self.check_rejections([
+                ("checks.json", lambda d: d["B08"]["proofs"].pop("sourceCheck")),
+                ("checks.json", lambda d: d["B08"]["proofs"].pop("codeCheck")),
+                ("checks.json", lambda d: d["B08"]["proofs"].update(codeCheck="sourceCheck.json")),
+                ("skills.json", lambda d: d["sessions"][0].pop("followUp")),
+                ("skills.json", lambda d: d["sessions"][0]["followUp"].update(invocation="first")),
+                ("skills.json", lambda d: d["sessions"][0]["followUp"].update(uris=[])),
+                ("skills.json", lambda d: d["sessions"][0]["followUp"].update(uris=["another-card"])),
+            ])
+
+    def test_reject_unverified_cross_project_visits(self):
+        self.use_project_candidate()
+        file = "project-smoke/project-smoke.json"
+        self.check_rejections([
+            ("checks.json", lambda d: d["B07"]["proofs"].pop("lateEdit")),
+            ("checks.json", lambda d: d["B07"]["proofs"].pop("directoryErrors")),
+            ("checks.json", lambda d: d["B08"]["proofs"].pop("revisitCitation")),
+            ("checks.json", lambda d: d["B07"]["proofs"].update(lateEdit="lateScan.json")),
+            ("checks.json", lambda d: d["B10"]["proofs"].pop("mainGuard")),
+            ("checks.json", lambda d: d["B14"]["proofs"].pop("sharedUsage")),
+            ("checks.json", lambda d: d["U05"]["proofs"].pop("independentAccount")),
+            (file, lambda d: d.update(initializedIndex="P-A")),
+            (file, lambda d: d.update(added=["P"])),
+            (file, lambda d: d.update(deployment="linux")),
+            (file, lambda d: d.update(startedAt="2026-01-02T00:55:00Z")),
+            (file, lambda d: d["projects"]["P"].update(workspacePath="D:\\other")),
+            (file, lambda d: d["projects"]["R"].update(workspacePath="d:\\weekly\\q")),
+            (file, lambda d: d["visits"].pop()),
+            (file, lambda d: d["visits"][2].pop("blocked")),
+            (file, lambda d: d["visits"][1].update(rootId=d["visits"][0]["rootId"])),
+            (file, lambda d: d["visits"][3].update(links=["foreign"])),
+            (file, lambda d: d["visits"][5].update(docs=d["visits"][0]["docs"])),
+            (file, lambda d: d["visits"][6].update(mainRevision="switched")),
+            (file, lambda d: d["visits"][7].update(projectId=d["projects"]["P"]["projectId"])),
+        ])
+
     def test_all_cells_required(self):
         self.run_report(0)
         (self.cell / "checks.json").unlink()
@@ -274,14 +485,7 @@ class ReportTest(unittest.TestCase):
         self.run_report(1)
 
     def test_reject_unproven_results(self):
-        for file, change in [
-            ("checks.json", lambda d: d["B08"]["proofs"].pop("sourceCheck")),
-            ("checks.json", lambda d: d["B08"]["proofs"].pop("codeCheck")),
-            ("checks.json", lambda d: d["B08"]["proofs"].update(codeCheck="sourceCheck.json")),
-            ("skills.json", lambda d: d["sessions"][0].pop("followUp")),
-            ("skills.json", lambda d: d["sessions"][0]["followUp"].update(invocation="first")),
-            ("skills.json", lambda d: d["sessions"][0]["followUp"].update(uris=[])),
-            ("skills.json", lambda d: d["sessions"][0]["followUp"].update(uris=["another-card"])),
+        self.check_rejections([
             ("checks.json", lambda d: d["B01"].update(status="NOT_RUN")),
             ("checks.json", lambda d: d["U01"].update(evidence=["../branches.json"])),
             ("checks.json", lambda d: d["U01"].update(evidence=["checks.json"])),
@@ -323,7 +527,10 @@ class ReportTest(unittest.TestCase):
             ("performance.json", lambda d: d["results"]["graph"].update(components=1000)),
             ("performance.json", lambda d: d["results"]["search"].update(milliseconds=-1)),
             ("../branches.json", lambda d: d["edges"].pop()),
-        ]:
+        ])
+
+    def check_rejections(self, edits):
+        for file, change in edits:
             with self.subTest(file=file):
                 path = self.cell / file
                 original = path.read_bytes()

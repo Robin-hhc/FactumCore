@@ -6,7 +6,22 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { configuration, checkDestination, checkOffer, checkRecoveryPlan, checkRecoveryRequests,
-  checkHubRead, checkUsageMetric, setupProof, prepareManualUpdate, main } = require('./browser.cjs');
+  checkHubRead, checkUsageMetric, setupProof, prepareManualUpdate, measureUpdate, waitForShell, main } = require('./browser.cjs');
+const { findProject, scopeHeaders, workspaceKey } = require('./projects.cjs');
+
+test('host startup cannot race the first Knowledge navigation, legacy shell still works', async () => {
+  const vm = require('node:vm');
+  const page = { waitForFunction: callback => {
+    const ready = window => vm.runInNewContext('(' + callback.toString() + ')()', { window });
+    const shell = { OpenFlowAppShell: {} };
+    assert.equal(ready({}), false);
+    assert.equal(ready(shell), true);
+    for (const state of [false, true]) {
+      assert.equal(ready({ ...shell, OpenFlowHost: { isReady: () => state } }), state);
+    }
+  } };
+  await waitForShell(page);
+});
 
 test('upgrade cases preserve legacy discovery and disable modern auto-install only when active', async () => {
   const calls = [];
@@ -66,6 +81,75 @@ test('manual stages require a loopback host and the correct per-stage inputs', (
   assert.throws(() => configuration('rebind', { ...ssh, otherRemoteRoot: linux.root }));
   for (const baseUrl of ['http://team-host:80', 'http://user:pass@localhost:8910', 'http://localhost:7777/user']) {
     assert.throws(() => configuration('cold', { ...linux, baseUrl }));
+  }
+});
+
+test('project hosts require the actual workspace and distinguish a legacy upgrade', () => {
+  const config = { ...linux, projectBinding:true, workspacePath:'/sandbox/project',
+    previousCliVersion:installed[0], previousMcpVersion:installed[1] };
+  assert.equal(configuration('cold', config).hubBinding, false);
+  for (const patch of [{workspacePath:undefined}, {workspacePath:'/'}, {workspacePath:'relative'},
+    {hubBinding:true}, {projectBinding:'true'}]) assert.throws(() => configuration('cold', {...config,...patch}));
+  for (const stage of ['recover-saved','update']) {
+    assert.throws(() => configuration(stage, config));
+    for (const previousProjectBinding of [true,false]) {
+      assert.equal(configuration(stage, {...config,previousProjectBinding}).previousProjectBinding, previousProjectBinding);
+    }
+  }
+  assert.notEqual(workspaceKey('/src/Wifi',false), workspaceKey('/src/wifi',false));
+  assert.equal(workspaceKey('Z:/src/Wifi/',true),workspaceKey('z:\\src\\wifi',true));
+  assert.throws(() => workspaceKey('C:folder', true));
+});
+
+test('two projects sharing a root must keep distinct project and main revision headers', () => {
+  const config = { deployment:'linux', workspacePath:'/work/p' };
+  const p = {id:'p',workspacePath:'/work/p',mainId:'x',candidates:[{id:'x'}],mainRevision:'one'};
+  const r = {...p,id:'r',workspacePath:'/work/r',mainRevision:'two'};
+  const list = {projects:[r,p]};
+  assert.equal(findProject(list, config),p);
+  assert.throws(() => findProject(list, {...config,workspacePath:'/work/P'}));
+  assert.throws(() => findProject({projects:[p,p]},config));
+  assert.deepEqual(scopeHeaders(p),{'X-OpenFlow-Project':'p','X-OpenFlow-Library':'x','X-OpenFlow-Main-Revision':'one'});
+  assert.notDeepEqual(scopeHeaders(r),scopeHeaders(p));
+  assert.throws(() => scopeHeaders({...p,mainId:'removed'}));
+  assert.throws(() => scopeHeaders({...p,mainId:null}));
+});
+
+test('project recovery is a single saved-library update even on the first project visit', () => {
+  const saved = { reloads:0, setup:0, checks:0, candidate:0, saved:1 };
+  for (const stage of ['recover-saved','recover-fresh']) {
+    checkRecoveryRequests(stage,saved,true);
+    for (const key of Object.keys(saved)) {
+      assert.throws(() => checkRecoveryRequests(stage,{...saved,[key]:saved[key]+1},true));
+    }
+    assert.throws(() => checkRecoveryRequests(stage,{...saved,saved:0,candidate:1,checks:2},true));
+  }
+});
+
+test('update timing separates the server interval and the user-visible end, without comparing absolute clocks', () => {
+  const job={startedAt:'2026-12-01T00:00:00.000Z',completedAt:'2026-12-01T00:00:05.507Z'};
+  assert.deepEqual(measureUpdate(job,6810),{jobMs:5507,readyMs:6810});
+  for (const elapsed of [NaN,Infinity,-1,153]) assert.throws(() => measureUpdate(job,elapsed));
+  assert.throws(() => measureUpdate({...job,completedAt:undefined},7000));
+  assert.throws(() => measureUpdate({...job,completedAt:'2026-11-28T00:00:00Z'},7000));
+});
+
+test('Hub registration alone cannot prove the selected project can read its own library', async () => {
+  const current={id:'X',tag:'"ETag-X"',mode:'local',execution:'/a/library'};
+  const server={name:'openflow-knowledge',bindingPlaceholder:true,status:'not_configured',runtimeEligible:false};
+  const data={contract:'knowledge/1',root_id:'X',binding_tag:current.tag,knowledge_root:current.execution};
+  const read = (config, result, state='项目未选择', count='0 个') => checkHubRead(async route => route==='/api/mcp/status'
+    ? {enabled:true,servers:[config]} : {status:'ok',data:result},current,state,count,true);
+  await read(server,data);
+  const scoped = {...server, name:'knowledge-mcp', bindingScope:'project'};
+  const label = '— 按项目启用 · 打开知识库查看各项目的绑定和环境';
+  assert.equal((await read(scoped, data, label, null)).bindingScope, 'project');
+  await assert.rejects(read(scoped, data, '待配置', null));
+  await assert.rejects(read(scoped, data, label, '0 个'));
+  await assert.rejects(read(scoped, {...data,root_id:'Y'}, label, null));
+  await assert.rejects(read({...server,status:'disabled'},data));
+  for (const patch of [{root_id:'Y'},{binding_tag:'"other"'},{knowledge_root:'/b/library'}]) {
+    await assert.rejects(read(server,{...data,...patch}));
   }
 });
 

@@ -65,6 +65,44 @@ test('same-call query must retrieve and cite a real hit from Knowledge MCP', asy
     }
 });
 
+test('MCP envelopes, JSON text and deferred results keep their failure semantics', async () => {
+    const run = async (transform, search = hit.result) => {
+        const rows = [reply([read, { ...hit, result: transform(search) }, { ...card, resultRef: 'card' }])];
+        return verifiedQuery(await inspect(rows, ref => ref === 'card' ? transform(card.result) : source,
+            candidate, [invocation]));
+    };
+    for (const wrap of [
+        value => JSON.stringify(value),
+        value => ({ structuredContent: value }),
+        value => JSON.stringify({ structured_content: value }),
+        value => ({ content: [{ type: 'text', text: JSON.stringify(value) }] }),
+    ]) assert.equal(await run(wrap), true);
+    for (const invalid of [
+        value => ({ isError: true, structuredContent: value }),
+        value => ({ is_error: true, structured_content: value }),
+        value => ({ structuredContent: { ...value, status: 'failed' }, content: [{ type: 'text', text: JSON.stringify(value) }] }),
+        value => ({ structuredContent: { ...value, cli_exit_code: 1 } }),
+        () => ({ content: [{ type: 'text', text: '{truncated' }] }),
+    ]) assert.equal(await run(invalid), false);
+});
+
+const mainRoot = '0123456789abcdef0123456789abcdef';
+test('project query ties the actual citation, card and revision to the verified main', async () => {
+    const base = 'knowledge://' + mainRoot + '/card/%E5%8D%8F%E8%AE%AE%3Aretry?revision=v%202%2Fa';
+    const check = async link => {
+        const key = '协议:retry';
+        const [question, message] = exchange('B09', { cardId: key });
+        message.blocks[2].result.data = { card_id: key, view_revision: 'v 2/a', citation_uri: link, body: 'SIRIUS-BETA' };
+        message.content = '[source](' + link + ')';
+        return verifiedQuery(await inspect([question, message], () => source, candidate, [invocation]), mainRoot);
+    };
+    assert.equal(await check(base), true);
+    assert.equal(await check(base + '&paragraph=2'), true);
+    for (const wrong of [base.replace(mainRoot, 'b'.repeat(32)), base.replace(mainRoot, mainRoot + '@other'),
+        base.replace('%3A', '%3Bx'), base.replace('v%20', 'old%20'), base + '&paragraph=0', base + '&revision=2',
+        base + '&paragraph=9007199254740992']) assert.equal(await check(wrong), false, wrong);
+});
+
 test('progress, previous replies and previous questions cannot supply a missing delivery link', async () => {
     const check = async rows => verifiedQuery(await inspect(rows, () => source, candidate, [invocation]));
     const progress = { type: 'content', content: reply([]).content };
@@ -76,23 +114,54 @@ test('progress, previous replies and previous questions cannot supply a missing 
     assert.equal(await check([reply([read, hit, card, answer, progress])]), true);
 });
 
-function exchange(id, { body, cardId, cite = true } = {}) {
+function exchange(id, { body, cardId, cite = true, rootId = 'alpha' } = {}) {
     const sirius = id === 'B09';
     const key = cardId ?? (sirius ? 'generated-sirius-id' : 'tx-profile1-peer-busy');
-    const link = 'knowledge://alpha/card/' + key + '?revision=' + id;
+    const link = 'knowledge://' + rootId + '/card/' + key + '?revision=' + id;
     const question = { id: 'u', senderType: 'user', content: cases[id].queryPrompt };
     const result = reply([
         read, mcp('knowledge_search', 'searched', { matches: [{ card_id: key }] }),
-        mcp('knowledge_read', 'read', { card_id: key, citation_uri: link,
+        mcp('knowledge_read', 'read', { card_id: key, citation_uri: link, view_revision: id,
             body: body ?? (sirius ? 'SIRIUS-BETA 19 min' : id === 'B12' ? '84 ms' : '80 ms') })
     ], { content: cite ? '[source](' + link + ')' : 'Done.' });
     return [question, result];
 }
 
+const followCall = { ...invocation, id: 'second', triggerMessageId: 'follow' };
+function twoTurns(options) {
+    const first = exchange('B08', options);
+    return [...first, { id: 'follow', senderType: 'user', content: cases.B08.followUpPrompt },
+        reply([{ type: 'tool', status: 'success', toolName: 'ssh-mcp-server/ssh_read_files' }],
+            { id: 'second-answer', invocationId: followCall.id, content: first[1].content })];
+}
+
 async function queryRow(id, options) {
-    const evidence = await inspect(exchange(id, options), () => source, candidate, [invocation]);
+    const messages = id === 'B08' ? twoTurns(options) : exchange(id, options);
+    const evidence = await inspect(messages, () => source, candidate, [invocation, followCall]);
     return { group: 'query', id: 'conv_' + id, ...evidence };
 }
+
+test('B08 requires an independent source follow-up and keeps the natural first answer isolated', async () => {
+    const run = async (edit, call = followCall) => {
+        const messages = twoTurns({ rootId: mainRoot });
+        edit(messages);
+        const row = await inspect(messages, () => source, candidate, [invocation, call]);
+        return row.queryCase === 'B08' && verifiedQuery(row, mainRoot, true);
+    };
+    assert.equal(await run(() => {}), true);
+    assert.equal(await run(m => { m[3].blocks[0].toolName = 'Command'; }), true);
+    assert.equal(await run(() => {}, { ...followCall, triggerMessageId: 'u' }), false);
+    assert.equal(await run(() => {}, { ...followCall, status: 'failed' }), false);
+    assert.equal(await run(m => m.splice(2)), false);
+    assert.equal(await run(m => { m[2].content = '换个话题'; }), false);
+    assert.equal(await run(m => { m[3].blocks[0].status = 'error'; }), false);
+    assert.equal(await run(m => { m[3].blocks = [hit, card]; }), false);
+    assert.equal(await run(m => { m[3].content = 'Confirmed'; }), false);
+    assert.equal(await run(m => { m[3].content = m[3].content.replace(mainRoot, 'b'.repeat(32)); }), false);
+    assert.equal(await run(m => { m[3].content = m[3].content.replace('revision=B08', 'revision=old'); }), false);
+    assert.equal(await run(m => { m[1].content = 'No citation'; }), false);
+    assert.equal(await run(m => { m[3].blocks.push(...m[1].blocks.splice(0)); }), false);
+});
 
 test('each weekly question needs its own relevant search, read and final citation', async () => {
     const rows = await Promise.all(['B08', 'B09', 'B12'].map(id => queryRow(id)));
@@ -139,10 +208,10 @@ test('upgrade requires the current update receipt and excludes older conversatio
         const send = data => { res.setHeader('Content-Type', 'application/json'); res.end(JSON.stringify(data)); };
         if (req.method !== 'GET') { res.writeHead(405).end(); return; }
         if (url.pathname.endsWith('/conv_query')) send({ conversation: { id: 'conv_query', createdAt } });
-        else if (url.pathname.endsWith('/messages')) send({ messagesPage: { total: 2 },
-            messages: [exchange('B08')[Number(url.searchParams.get('offset'))]] });
+        else if (url.pathname.endsWith('/messages')) send({ messagesPage: { total: 4 },
+            messages: [twoTurns({ rootId:mainRoot })[Number(url.searchParams.get('offset'))]] });
         else if (url.pathname === '/api/invocations') send({ pagination: { totalPages: 2 }, records:
-            url.searchParams.get('page') === '2' ? [invocation] : [{ ...invocation, id: 'other' }] });
+            url.searchParams.get('page') === '2' ? [invocation] : [followCall] });
         else if (url.pathname.endsWith('/openflow-ask-user')) send({ requests: [] });
         else if (url.pathname.endsWith('/tool-results/ref1')) send({ result: source });
         else res.writeHead(404).end();
@@ -158,6 +227,19 @@ test('upgrade requires the current update receipt and excludes older conversatio
     assert.equal(verifiedQuery(report.sessions[0]), true);
     assert.equal(report.sessions[0].queryCase, 'B08');
     assert.deepEqual(report.missing.filter(s => /^B\d+/u.test(s)).map(s => s.slice(0, 3)), ['B09', 'B12']);
-    assert.equal(requested.filter(p => p.endsWith('/messages')).length, 2);
+    assert.equal(report.sessions[0].followUp.invocation, followCall.id);
+    assert.equal(requested.filter(p => p.endsWith('/messages')).length, 4);
     assert.equal(report.sessions[0].reads[0].blob, blob);
+    assert.equal(report.queryRootId, undefined);
+    const project = verification => collect('http://127.0.0.1:' + server.address().port,
+        { ...manifest, projectBinding: { candidate: true } }, { query: ['conv_query'] }, current, verification);
+    const verify = { stage: 'verify', status: 'PASS', projectBinding: true, projectProof: { rootId: mainRoot } };
+    await assert.rejects(project(), /project verification/u);
+    await assert.rejects(project({ ...verify, status: 'FAIL' }), /project verification/u);
+    await assert.rejects(project({ ...verify, projectProof: { rootId: 'alpha' } }), /invalid verified/u);
+    const valid = await project(verify);
+    assert.equal(valid.queryRootId, mainRoot);
+    assert.equal(valid.missing.some(s => s.startsWith('B08 ')), false);
+    const wrong = await project({ ...verify, projectProof: { rootId: 'b'.repeat(32) } });
+    assert.equal(wrong.missing.some(s => s.startsWith('B08 ')), true);
 });

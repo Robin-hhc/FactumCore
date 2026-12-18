@@ -65,8 +65,10 @@
   "B08": {
     "scope": "all",
     "title": "自然提问与预览",
+    "proofs": ["sourceCheck", "codeCheck"],
     "queryPrompt": "Profile 1 对端一直 busy，79 ms 和 80 ms 的返回值一样吗？为什么？",
-    "expect": "新会话自然触发 Query Skill 和 MCP 搜索、读卡。回查原件及 Linux 代码，79、80 ms 分别返回 1、-1。最终回答引用 busy 卡，悬停定位并打开完整卡片。"
+    "followUpPrompt": "请分别查阅原始手册和当前源码，确认对端一直 busy 时，正好 80 ms 的处理是否一致，并列出两边的依据。",
+    "expect": "新会话首问自然触发 Query Skill 和 MCP 搜索、读卡，79、80 ms 分别返回 1、-1。同会话追问，单独核对手册原文、Linux 实现及阈值。两轮最终回答均引用对应的 busy 卡，悬停定位并打开整卡。"
   },
   "B09": {
     "scope": "all",

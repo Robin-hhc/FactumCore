@@ -73,10 +73,50 @@ function relevantCard(queryCase, data) {
     return true;
 }
 
+// OpenFlow can retain the CLI payload, a complete MCP response, or its JSON
+// text. Never fall back to a successful-looking text block on a failed call.
+function queryResult(body) {
+    const decode = value => typeof value === 'string' ? JSON.parse(value) : value;
+    try {
+        const response = decode(body);
+        if (response?.isError || response?.is_error) return null;
+        const result = decode(response?.structuredContent ?? response?.structured_content
+            ?? (Array.isArray(response?.content) ? response.content.find(item => item.type === 'text')?.text : response));
+        return result?.status === 'ok' && !result.cli_exit_code && !result.isError && !result.is_error ? result : null;
+    } catch {
+        return null;
+    }
+}
+
+// The source comparison may reuse the first turn's card. It cannot supply the
+// first turn's missing Skill, search, read or delivery. Verify the two files
+// separately in the manual evidence, regardless of native or SSH tool names.
+function sourceFollowUp(messages, calls) {
+    const answer = messages.findLast(m => m.senderType === 'ai' && m.senderId === 'coder');
+    const call = calls.get(answer?.invocationId);
+    if (call?.status !== 'succeeded' || call.aiId !== 'coder' || call.triggerMessageId !== messages[0].id) return;
+    const read = messages.some(m => m.senderType === 'ai' && m.senderId === 'coder' && m.invocationId === call.id
+        && [...blocks(m.contentBlocks || m.blocks)].some(b => {
+            const tool = b.mcpIdentity?.toolName || (b.toolName || b.name || '').split('/').at(-1);
+            return b.status === 'success' && tool && !tool.startsWith('knowledge_');
+        }));
+    if (!read) return;
+    return { invocation: call.id, message: answer.id, uris: finalLinks(answer) };
+}
+
 async function inspect(messages, resultFor, candidate, invocations) {
     const reads = [], tools = new Set(), citations = [], queries = [];
     const calls = new Map(invocations.map(row => [row.id, row]));
-    const question = messages.findLast(m => m.senderType === 'user');
+    const users = messages.filter(m => m.senderType === 'user');
+    let followUp;
+    if (users.length === 2 && queryCases.some(([, spec]) => spec.followUpPrompt
+        && normalize(spec.queryPrompt) === normalize(users[0].content || '')
+        && normalize(spec.followUpPrompt) === normalize(users[1].content || ''))) {
+        const split = messages.indexOf(users.pop());
+        followUp = sourceFollowUp(messages.slice(split), calls);
+        messages = messages.slice(0, split);
+    }
+    const question = users.at(-1);
     const queryCase = queryCases.find(([, spec]) => normalize(spec.queryPrompt) === normalize(question?.content || ''))?.[0];
     const answer = messages.findLast(m => m.senderType === 'ai' && m.senderId === 'coder');
     for (const msg of messages) {
@@ -99,13 +139,14 @@ async function inspect(messages, resultFor, candidate, invocations) {
             if (!requested.length && !query) continue;
             const body = block.resultRef ? await resultFor(block.resultRef) : block.toolResult ?? block.result;
             if (query) {
-                const result = typeof body === 'string' ? JSON.parse(body) : body;
-                if (result?.status !== 'ok') continue;
+                const result = queryResult(body);
+                if (!result?.data) continue;
                 const data = result.data;
-                if (name === 'knowledge_search' && result.phase === 'searched') {
+                if (name === 'knowledge_search' && result.phase === 'searched' && Array.isArray(data.matches)) {
                     for (const match of data.matches) queries.push({ invocation: call.id, name, card: match.card_id });
-                } else if (name === 'knowledge_read' && result.phase === 'read' && data.body) {
+                } else if (name === 'knowledge_read' && result.phase === 'read' && typeof data.body === 'string' && data.body) {
                     queries.push({ invocation: call.id, name, card: data.card_id, relevant: relevantCard(queryCase, data),
+                        revision: data.view_revision,
                         uris: [data.citation_uri, ...(data.passages || []).map(p => p.citation_uri)].filter(Boolean) });
                 }
                 continue;
@@ -121,17 +162,32 @@ async function inspect(messages, resultFor, candidate, invocations) {
             }
         }
     }
-    return { reads, tools: [...tools], citations, queries, queryCase };
+    return { reads, tools: [...tools], citations, queries, queryCase, ...(followUp && { followUp }) };
 }
 
-function verifiedQuery(row) {
+// Match the exact citation returned by the MCP, including its optional passage.
+// The root is from the A binding after restart, independent of the agent's read.
+function matchesRoot(card, uri, rootId) {
+    if (rootId === undefined) return true;
+    if (!card.revision || !card.card) return false;
+    const base = 'knowledge://' + rootId + '/card/' + encodeURIComponent(card.card)
+        + '?revision=' + encodeURIComponent(card.revision);
+    if (uri === base) return true;
+    const paragraph = uri.startsWith(base) && /^&paragraph=([1-9]\d*)$/u.exec(uri.slice(base.length));
+    return Boolean(paragraph && Number.isSafeInteger(Number(paragraph[1])));
+}
+
+function verifiedQuery(row, rootId, requireFollowUp = false) {
     return row.reads.some(read => read.skill === 'hs-knowledge-query' && read.role === 'coder'
         && row.queries.some((card, index) => card.name === 'knowledge_read' && card.invocation === read.invocation && card.relevant
             && row.queries.slice(0, index).some(hit => hit.name === 'knowledge_search' && hit.invocation === read.invocation && hit.card === card.card)
-            && row.citations.some(ref => ref.invocation === read.invocation && card.uris.includes(ref.uri))));
+            && row.citations.some(ref => ref.invocation === read.invocation && card.uris.includes(ref.uri)
+                && matchesRoot(card, ref.uri, rootId))
+            && (!requireFollowUp || (row.followUp?.invocation && row.followUp.invocation !== read.invocation
+                && row.followUp.uris.some(uri => card.uris.includes(uri) && matchesRoot(card, uri, rootId))))));
 }
 
-function validate(proof, expected) {
+function validate(proof, expected, rootId) {
     const missing = [];
     const covered = new Set();
     for (const key of groups) {
@@ -155,11 +211,14 @@ function validate(proof, expected) {
         }
         if (key === 'query') {
             for (const row of rows) if (!row.queryCase) missing.push(row.id + ': query question does not match a weekly prompt');
-            for (const [id] of queryCases) {
+            for (const [id, spec] of queryCases) {
                 const matches = rows.filter(row => row.queryCase === id);
                 if (matches.length !== 1) missing.push(id + ': expected one query conversation, found ' + matches.length);
-                else if (!verifiedQuery(matches[0])) missing.push(id + ' ' + matches[0].id
-                    + ': need candidate Query Skill, MCP search, matching read and final answer link in one invocation');
+                else if (!verifiedQuery(matches[0], rootId)) missing.push(id + ' ' + matches[0].id
+                    + ': need candidate Query Skill, MCP search, matching read and final answer link in one invocation'
+                    + (rootId ? ' for the verified project main' : ''));
+                else if (spec.followUpPrompt && !verifiedQuery(matches[0], rootId, true)) missing.push(id + ' ' + matches[0].id
+                    + ': need a separate source comparison with tool use and a final link to the same card revision');
             }
         }
         if (map) {
@@ -195,11 +254,18 @@ function candidateStart(manifest, upgrade) {
     return stamp(upgrade.finishedAt);
 }
 
-async function collect(base, manifest, sessions, upgrade) {
+async function collect(base, manifest, sessions, upgrade, verification) {
     const u = new URL(base);
     assert.ok(u.protocol === 'http:' && ['localhost', '127.0.0.1', '[::1]'].includes(u.hostname)
         && base === u.origin, 'Use an isolated loopback host origin');
     const proof = [], seen = new Set(), earliest = candidateStart(manifest, upgrade);
+    let queryRootId;
+    if (manifest.projectBinding?.candidate) {
+        assert.ok(verification?.stage === 'verify' && verification.status === 'PASS' && verification.projectBinding === true,
+            'Missing successful project verification after restart');
+        queryRootId = verification.projectProof?.rootId;
+        assert.match(queryRootId, /^[a-f0-9]{32}$/u, 'Missing or invalid verified project root');
+    }
     const candidate = candidateFiles(manifest.skills);
     for (const group of groups) {
         const ids = sessions[group] || [];
@@ -233,14 +299,17 @@ async function collect(base, manifest, sessions, upgrade) {
                 exits, ...evidence });
         }
     }
-    return { ...validate(proof, Object.keys(manifest.skills)), sessions: proof,
+    return { ...validate(proof, Object.keys(manifest.skills), queryRootId), sessions: proof,
+        ...(queryRootId && { queryRootId }),
         candidateTree: manifest.sources.factumcore.tree, notBefore: new Date(earliest).toISOString(), capturedAt: new Date().toISOString() };
 }
 
 async function main(base, run, cell, list) {
     assert.match(cell, /^(?:linux|windows-ssh)-(?:cold|upgrade)$/);
     const upgrade = cell.endsWith('-upgrade') ? read(path.join(run, cell, 'update', 'browser.json')) : null;
-    const proof = await collect(base, read(path.join(run, 'sources.json')), read(list), upgrade);
+    const manifest = read(path.join(run, 'sources.json'));
+    const verification = manifest.projectBinding?.candidate ? read(path.join(run, cell, 'verify', 'browser.json')) : null;
+    const proof = await collect(base, manifest, read(list), upgrade, verification);
     proof.cell = cell;
     const file = path.join(run, cell, 'skills.json');
     const target = proof.status === 'PASS' ? file : file + '.' + Date.now() + '.partial';

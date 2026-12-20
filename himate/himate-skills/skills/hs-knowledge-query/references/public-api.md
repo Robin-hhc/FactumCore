@@ -1,5 +1,9 @@
 # 搜索、精读与来源
 
+## OpenFlow 多库查询
+
+仅当宿主提供多库工具时，首次调用 knowledge_search 省略 library_id。data.matches 含 library_id、library_name 和各自的 view_revision。使用 library_id 和 card_id 区分不同库的同名卡。读卡与回源只传对应库的标识，保留原始 citation_markdown。data.failures 中的库可按 library_id 单独重试。单库 MCP 和 CLI 仍使用原有参数。
+
 ## 搜索请求
 
 以下字段用于普通 CLI `knowledge search "关键词" --top-k 5 --json` 与 `knowledge query --input FILE.json --json`，两者使用同一整卡候选搜索能力。MCP 和 CLI 发布视图入口的差异见下文。

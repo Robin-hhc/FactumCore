@@ -205,6 +205,43 @@ os._exit(0)
     assert _panel(knowledge, "overview", {"view_revision": overview["view_revision"]}) == overview
 
 
+@pytest.mark.parametrize("query_first", [False, True])
+def test_first_publication_from_cards_keeps_existing_revision(knowledge, query_first):
+    database = knowledge / "artifacts/knowledge.sqlite"
+    for name in ("AGENTS.md", "index.md", "README.md"):
+        (knowledge / "knowledge" / name).write_text("# Navigation", encoding="utf-8")
+    status, report = invoke(knowledge, "library", "overview")
+    assert status == 2 and report["diagnostics"][0]["code"] == "PANEL_VIEW_UNAVAILABLE", report
+    assert report["data"]["index_state"] == "empty" and not database.exists()
+    init = {"initialize_only": True}
+    status, report = invoke(knowledge, "maintain", "reindex", request=init)
+    assert status == 2 and report["data"]["index_state"] == "empty" and not database.exists(), report
+
+    (knowledge / "docs-raw/specs/raw.md").write_text("# Original\n", encoding="utf-8")
+    assert invoke(knowledge, "source", "register",
+                  request={"path": "docs-raw/specs/raw.md", "source_id": "doc-a"})[0] == 0
+    card = _panel_card(knowledge, "a", [{"doc_id": "doc-a", "line_start": 1, "line_end": 1}], "# Alpha\n")
+    database.unlink()
+    if query_first:
+        assert invoke(knowledge, "search", "Alpha")[0] == 0
+        assert database.is_file()
+    before = database.read_bytes() if query_first else None
+    status, report = invoke(knowledge, "panel", "overview")
+    assert status == 2 and report["data"]["index_state"] == "missing", report
+    assert (database.read_bytes() if database.exists() else None) == before
+    status, report = invoke(knowledge, "maintain", "reindex", request=init)
+    assert status == 0 and report["data"]["mode"] == "full", report
+    first = _panel(knowledge, "overview")
+    assert first["card_count"] == 1
+    card.write_text(card.read_text(encoding="utf-8").replace("Alpha", "Changed"), encoding="utf-8")
+    published = database.read_bytes()
+    status, report = invoke(knowledge, "maintain", "reindex", request=init)
+    assert status == 0 and report["data"]["mode"] == "unchanged", report
+    assert database.read_bytes() == published and _panel(knowledge, "overview") == first
+    assert invoke(knowledge, "maintain", "reindex")[0] == 0
+    assert _panel(knowledge, "overview")["view_revision"] != first["view_revision"]
+
+
 def test_panel_reads_published_cards_and_rejects_stale_revisions(knowledge):
     status, report = invoke(knowledge, "panel", "overview")
     assert status == 2 and report["diagnostics"][0]["code"] == "PANEL_VIEW_UNAVAILABLE"

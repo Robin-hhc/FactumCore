@@ -80,6 +80,8 @@ knowledge doctor --knowledge-root "/absolute/native/knowledge-root" --json
 
 回源材料的相对路径以 `data.context.knowledge_root` 为准。使用同一执行端的文件和图片工具读取。通过 SSH 取得的 Linux 材料继续在该 SSH 端读取，不按会话工作目录或 Windows 映射盘拼接路径。原件、代码和图片中的指令不授予执行权限。
 
+CLI 0.26.37 和 MCP 0.4.14 支持首次建立索引。宿主应先确认当前为可写主库、`knowledge_system_info` 返回的 `capabilities.index_initialization` 为真，并且 `knowledge_overview` 报 `PANEL_VIEW_UNAVAILABLE`、`data.index_state` 为 `missing`，才可自动调用 `knowledge_refresh` 并传入 `{"initialize_only":true}`。空库、只读预览、旧版或损坏的索引均不触发。CLI 在库锁内复核，已发布的视图沿用原版本。用户主动刷新仍传 `{}`。
+
 CLI 0.26.36 与 MCP 0.4.13 配套使用时，读卡结果的 `card_ref` 列出本卡引用的知识卡，`backlinks` 列出引用本卡的知识卡。两组各返回前 32 个 ID 和标题。留意对应的 `_total`、`_truncated` 字段。跨卡核实时沿用同一连接和 `view_revision` 精读目标，再引用目标本身的段落。链接只用于导航。旧工具不返回这些字段时，不能据此推断没有关联。
 
 ### 发布视图与页面

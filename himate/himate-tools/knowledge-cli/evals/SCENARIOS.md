@@ -11,6 +11,7 @@
 | defer | 保留原因与待办，不把文件成功 hash 向前推进 | `ingest/` |
 | 删除与读取失败 | 确实缺失才是删除。不能读取不等于删除。不自动删除所有关联卡 | `ingest/` |
 | 同卡多文档与代码 | 更新一张卡后刷新它的全部引用关系，保留其他来源 | `catalog/`、`ingest/` |
+| 首次发布与刷新 | 仅有卡且未发布的库可首次发布，包括先做过普通检索的库。空库、损坏、旧版、写锁被占用均不可自动重建。重复请求保留已有版本，手工刷新仍能处理变更 | `ingest/test_library.py`、`integration/test_single_file_cli.py`、`integration/test_workflow_guard.py` |
 | 源码插行、改体、符号删除 | 函数定位能随插行变化，删除/歧义有准确结果。旧证据不冒充当前实现 | `contracts/test_code_symbols.py`、`contracts/test_code_ref_contracts.py`、`ingest/` |
 | 文档设计与代码实现 | 设计依据不自动成为实现事实。纯文档不强制补造代码引用 | `query/`、`ingest/` |
 | 简洁卡正式召回 | 三必填卡、空代码引用及缺省标签可默认命中。候选入库前不参与搜索，不补造 Claim、用途或范围 | `catalog/`、`ingest/`、`query/` |

@@ -140,7 +140,27 @@ OpenFlow 的绑定响应使用 `ETag` 标识所选知识库。浏览器后续以
 
 成功搜索为空且查询具有较多词项和明显问句/请求语气时，普通 `search/query`、`library search` 和 `panel search` 在顶层 `diagnostics` 附 `severity: warning`、`code: SEARCH_QUERY_HINT`，提示改用少量关键词重试。它是保守启发式，不能识别所有自然语言问句。长标识符、纯路径或普通关键词列表不因字符较长就提示。回执仍为 `status: ok`、`phase: searched`、退出码 0，命中、筛选、排序及统计不变，不自动改写查询或重试。空结果不代表库内不存在相关知识。
 
-普通 `knowledge search` 按需更新词项索引，不生成面板发布视图。即使终端检索有结果，初次使用或快照不兼容时 `library search` 仍可返回 `PANEL_VIEW_UNAVAILABLE`。宿主通过刷新操作执行 `maintain reindex` 后重读概览，再用取得的 `view_revision` 查询。后续输入未变的刷新保持该发布版本。页面读取保持只读。
+普通 `knowledge search` 按需更新词项索引，不生成面板发布视图。即使终端检索有结果，初次使用或快照不兼容时 `library search` 仍可返回 `PANEL_VIEW_UNAVAILABLE`。宿主刷新后重读概览，再用取得的 `view_revision` 查询。后续输入未变的刷新保持该发布版本。
+
+### 已绑定知识库的首次发布
+
+从 CLI 0.26.37 起，`library overview` 和 `panel overview` 只读检查发布视图。遇到 `PANEL_VIEW_UNAVAILABLE` 时，调用方按错误回执的 `data.index_state` 区分以下情况。
+
+| 状态 | 判断依据 | 宿主操作 |
+|---|---|---|
+| `missing` | 有正式卡路径，且无数据库，或仅有完整、兼容的工作目录索引和可选的检索索引 | 对具备写权限的主库可尝试一次首次发布 |
+| `empty` | 未发布，正式卡目录下没有候选卡 | 提示入库，保留空库 |
+| `unavailable` 或缺失 | 无法安全确认，例如数据库损坏、发布表残缺、格式不兼容、执行端过旧 | 保留现场，按诊断处理或由用户明确刷新 |
+
+卡路径沿用入库扫描规则，递归检查 `knowledge/` 下的 Markdown 文件，忽略 `AGENTS.md`、`index.md`、`README.md` 和暂存区。初步检查不逐卡解析，实际发布仍要通过卡片与来源校验。其他错误如 `PANEL_VIEW_BUSY` 和权限错误不能触发自动发布。
+
+仅当 MCP 声明 `index_initialization` 能力时，宿主才可通过 `knowledge_refresh` 传 `{"initialize_only":true}`。直接调用的等价命令如下。
+
+```sh
+printf '%s' '{"initialize_only":true}' | knowledge maintain reindex --knowledge-root /absolute/knowledge/root --input - --json
+```
+
+该参数与 `full` 互斥。命令沿用该知识根的工作流写锁，在 SQLite 写事务内复核发布状态。已有可用版本时返回 `mode: unchanged`，即使工作区卡片有变动也不更新该版本。空库、不兼容或损坏的索引均不执行首次发布。工作流占用时保留原有忙碌诊断。宿主不得因首次发布失败而自动改用普通刷新或强制重建。
 
 ## 图谱
 
@@ -162,7 +182,7 @@ OpenFlow 的绑定响应使用 `ETag` 标识所选知识库。浏览器后续以
 
 执行 `maintain reindex --json` 更新已发布索引。索引缺失或索引格式需要升级时构建完整版本，包括空知识库。已有可用索引时只更新变化的卡片、搜索词项、来源引用和相应图谱关系。无变化时保留当前 `view_revision` 和游标。显式重建使用 `maintain reindex --full --json`。命令成功返回 `reindexed`，`data.mode` 为 `full`、`incremental` 或 `unchanged`，`data.updated_cards` 统计参与视图更新的卡片，包括删除和关联变更。
 
-成功的 P5 和变更后的索引更新在 SQLite 写事务内发布一致的读视图。更新失败保留上次成功版本。OpenFlow 页头「刷新」通过带绑定 `If-Match` 的 `POST /api/knowledge/refresh` 触发该命令，完成后返回当前发布版本的概览。面板查询直接读取发布表，返回轻量分页数据。绑定或维护流程遇到 `PANEL_VIEW_UNAVAILABLE` 时可执行一次重建。SQLite 锁争用导致读取暂时失败时返回 `PANEL_VIEW_BUSY`，客户端稍后重试同一读请求。版本已换时，客户端收到 `PANEL_REVISION_MISMATCH` 后可重新读取概览。筛选不匹配的游标返回 `PANEL_CURSOR_INVALID`。P5 在发布成功后更新本机最新回执。回执写入失败时，P5 仍返回 `completed`，并在 `data.receipt_warning` 报告文件错误。自动化应使用本次命令返回的结果。
+成功的 P5 和变更后的索引更新在 SQLite 写事务内发布一致的读视图。更新失败保留上次成功版本。OpenFlow 页头「刷新」通过带绑定 `If-Match` 的 `POST /api/knowledge/refresh` 触发该命令，完成后返回当前发布版本的概览。面板查询直接读取发布表，返回轻量分页数据。用户明确绑定或维护时可执行一次重建。SQLite 锁争用导致读取暂时失败时返回 `PANEL_VIEW_BUSY`，客户端稍后重试同一读请求。版本已换时，客户端收到 `PANEL_REVISION_MISMATCH` 后可重新读取概览。筛选不匹配的游标返回 `PANEL_CURSOR_INVALID`。P5 在发布成功后更新本机最新回执。回执写入失败时，P5 仍返回 `completed`，并在 `data.receipt_warning` 报告文件错误。自动化应使用本次命令返回的结果。
 
 Agent 可用 `library search` 获取候选与版本，将该版本传给 `library read` 读取同一发布版本。`read --input - --json` 同样接受 `{card_id,view_revision}`。已有无版本的 `read`、`search` 与 `source list` 保持各自的查询语义。版本化详情通过 `card_links: [{target,card_id,anchor?}]` 给出可生成深链的相对链接。 `target` 含正文中的原始片段，`anchor` 是已核对的解码后锚点。导航、原件、外部链接、图片、代码示例和不存在的锚点不进入这个映射。`heading_anchors: [{anchor,line}]` 提供治理解析器支持的正文标题锚点，行号从 `body` 的第一行起算。客户端应按源行设置这些锚点。旧投影可在下一次发布或重建后补出这些字段。
 

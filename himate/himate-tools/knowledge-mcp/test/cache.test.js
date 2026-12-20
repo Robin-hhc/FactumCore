@@ -176,6 +176,41 @@ test('entry and workspace config changes invalidate cached health and bodies', a
   } finally { await session.close(); }
 });
 
+test('first publication is explicit, passes the guard to the CLI and keeps a published revision', async () => {
+  const target = await counted('first-publication');
+  await unlink(path.join(target.root, 'artifacts/knowledge.sqlite'));
+  const session = await connect(target.root, target.config);
+  const call = async (name, args = {}) => (await session.client.callTool({ name, arguments: args })).structuredContent;
+  try {
+    const info = await call('knowledge_system_info');
+    assert.equal(info.data.capabilities.index_initialization, true);
+    const missing = await call('knowledge_overview');
+    assert.equal(missing.diagnostics[0].code, 'PANEL_VIEW_UNAVAILABLE');
+    assert.equal(missing.data.index_state, 'missing');
+    const first = await call('knowledge_refresh', { initialize_only: true });
+    assert.equal(first.status, 'ok', JSON.stringify(first));
+    assert.equal(first.data.card_count, 3);
+    const again = await call('knowledge_refresh', { initialize_only: true });
+    assert.equal(again.data.view_revision, first.data.view_revision);
+    assert.equal((await call('knowledge_overview')).data.view_revision, first.data.view_revision);
+    const calls = (await target.calls()).filter(c => c.argv[0] === 'maintain');
+    assert.deepEqual(calls.map(c => c.input), [{ initialize_only: true }, { initialize_only: true }]);
+  } finally { await session.close(); }
+});
+
+test('older CLI cannot silently downgrade conditional initialization to a manual refresh', async () => {
+  const target = await counted('first-publication-old');
+  await writeFile(target.control, JSON.stringify({ doctor_metadata: { runtime_version: '0.26.36' } }));
+  const session = await connect(target.root, target.config);
+  try {
+    const info = (await session.client.callTool({ name: 'knowledge_system_info', arguments: {} })).structuredContent;
+    assert.equal(info.data.capabilities.index_initialization, false);
+    const result = await session.client.callTool({ name: 'knowledge_refresh', arguments: { initialize_only: true } });
+    assert.equal(result.structuredContent.diagnostics[0].code, 'KNOWLEDGE_CLI_UPDATE_REQUIRED');
+    assert.equal((await target.calls()).some(c => c.argv[0] === 'maintain'), false);
+  } finally { await session.close(); }
+});
+
 test('a body captured before concurrent refresh cannot repopulate the new cache', async () => {
   const target = await counted('late');
   const session = await connect(target.root, target.config);

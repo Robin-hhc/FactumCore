@@ -54,6 +54,8 @@ def test_ownership_resists_interleaved_scans_and_stale_responses(knowledge):
     receipt = cli(root, "workflow", "claim", request={})
     assert receipt["state"] == "active" and receipt["owned"]
     assert cli(root, "workflow", "claim") == receipt
+    cli(root, "maintain", "reindex", owner=None, request={"initialize_only": True}, error=BUSY)
+    assert not (root / "artifacts/knowledge.sqlite").exists()
     card = prepare(root)
     current = cli(root, "workflow", "status")
     assert current["state"] == "pending" and current["can_discard"]

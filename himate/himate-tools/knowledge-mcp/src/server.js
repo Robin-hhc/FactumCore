@@ -25,6 +25,7 @@ const graphFields = { scope: z.enum(['global', 'neighbors']).optional(), card_id
 const usageFields = { days: z.union([z.literal(1), z.literal(7), z.literal(30)]).optional(), limit: z.int().min(1).max(100).optional(), include_card_counts: z.boolean().optional() };
 const event = z.strictObject({ event_id: z.string().regex(/^[A-Za-z0-9_.:-]{1,160}$/), type: z.enum(['cache_read', 'citation']),
   card_id: text(256).min(1).refine(value => Boolean(value.trim())), title: text(512).optional(), occurred_at: z.int() });
+const supportsIndexInitialization = version => supportsCliVersion(version) && Number(version.split('.')[2]) >= 37;
 const definitions = [
   ['system-info', 'knowledge_system_info', {}, 'Return package, CLI compatibility, knowledge/1 capabilities and target identity.'],
   ['read-context', 'knowledge_read_context', {}, 'Return the canonical root, execution identity, published view revision and reader projection.'],
@@ -34,7 +35,8 @@ const definitions = [
   ['published-search', 'knowledge_search', { query: text(160).trim().min(1), tags: z.array(text(160).min(1).refine(value => Boolean(value.trim()))).max(16).optional(), top_k: z.int().min(1).max(30).optional(), view_revision: revision }, 'Read hs-knowledge-query Skill before use. Search with a few technical keywords or exact symbols; inspect matching cards using their returned view_revision.'],
   ['published-read', 'knowledge_read', { card_id: id, view_revision: revision }, 'Read hs-knowledge-query Skill before use. Read a published card and sources. For related rules, follow relevant card_ref or backlinks with the same view_revision. Cite only cards actually read, copying citation_markdown from the matching passage or whole card.'],
   ['published-read-path', 'knowledge_read_path', { path: text(2048).min(1), view_revision: revision }, 'Read a published card by its controlled knowledge/ Markdown path.'],
-  ['refresh', 'knowledge_refresh', {}, 'Refresh the derived published view with the existing CLI reindex operation.'],
+  ['refresh', 'knowledge_refresh', { initialize_only: z.boolean().optional() },
+    'Refresh the derived published view. For a writable main library, initialize_only:true asks the CLI to publish only a missing index with existing cards.'],
   ['doctor', 'knowledge_doctor', {}, 'Check the actual CLI, locked rules, dependencies and knowledge-root configuration.'],
   ['usage-summary', 'knowledge_usage_summary', usageFields, 'Read account-local usage counts. Tool reads and completed-answer citations are counted separately.'],
   ['usage-sync', 'knowledge_usage_sync', { ...usageFields, events: z.array(event).max(500).optional(), incomplete: z.boolean().optional() }, 'Trusted host only: synchronize stable cache-read and completed-answer citation events. Retry with the same event_id and occurred_at. incomplete=true durably reports a known host collection gap and requires CLI 0.26.22+.'],
@@ -258,7 +260,9 @@ export function createKnowledgeServer(config, runner, packageVersion, { timeouts
             cli: { runtime_version: health.data.runtime_version ?? null, rules_digest: health.data.rules_digest ?? null, supported_range: CLI_RANGE },
             context: current, operations, profile: config.profile, cache: cache.summary(), usage: usage.status(),
             update_state: prepared ? 'prepared' : preparing ? 'preparing' : shuttingDown ? 'closing' : 'active',
-            capabilities: { published_reads: true, workflow_control: supportsCliVersion(health.data.runtime_version) && Number(health.data.runtime_version.split('.')[2]) >= 35, generic_citations: true, read_cache: true, usage_sync: allowed.has('usage-sync'), usage_reporting: supportsUsageReporting(health.data.runtime_version) && [...reportingOperations].some(value => allowed.has(value)), environment_check: allowed.has('environment-check'), environment_install: allowed.has('environment-install'), prepare_update: allowed.has('prepare-update') }, timeouts: { ...timeouts, operations_ms: Object.fromEntries(Object.keys(operations).map(operation => [operation, mainTimeout(operation)])), request_budget_version: requestBudgets.REQUEST_BUDGET_VERSION, requests_ms } } };
+            capabilities: { published_reads: true,
+              index_initialization: allowed.has('refresh') && supportsIndexInitialization(health.data.runtime_version),
+              workflow_control: supportsCliVersion(health.data.runtime_version) && Number(health.data.runtime_version.split('.')[2]) >= 35, generic_citations: true, read_cache: true, usage_sync: allowed.has('usage-sync'), usage_reporting: supportsUsageReporting(health.data.runtime_version) && [...reportingOperations].some(value => allowed.has(value)), environment_check: allowed.has('environment-check'), environment_install: allowed.has('environment-install'), prepare_update: allowed.has('prepare-update') }, timeouts: { ...timeouts, operations_ms: Object.fromEntries(Object.keys(operations).map(operation => [operation, mainTimeout(operation)])), request_budget_version: requestBudgets.REQUEST_BUDGET_VERSION, requests_ms } } };
         } else if (isFailure(health)) result = health;
         else if (config.workflow_run_id && Number(health.data.runtime_version.split('.')[2]) < 35) {
           result = failure('KNOWLEDGE_CLI_UPDATE_REQUIRED', '工作流保护需要 CLI 0.26.35 或更新版本，请先更新知识环境。', 'blocked');
@@ -276,9 +280,12 @@ export function createKnowledgeServer(config, runner, packageVersion, { timeouts
           if (!isFailure(overview)) result = ok(context(overview.data.view_revision));
           else if (overview.diagnostics.some(item => item.code === 'PANEL_VIEW_UNAVAILABLE')) result = ok(context(null));
           else result = overview;
+        } else if (operation === 'refresh' && args.initialize_only && !supportsIndexInitialization(health.data.runtime_version)) {
+          result = failure('KNOWLEDGE_CLI_UPDATE_REQUIRED', 'Index initialization requires CLI 0.26.37 or newer.', 'blocked');
         } else if (operation === 'refresh') {
           cache.invalidate();
-          result = await runner.run(['maintain', 'reindex'], {}, signal, timeouts.refresh_ms);
+          const request = args.initialize_only ? { initialize_only: true } : {};
+          result = await runner.run(['maintain', 'reindex'], request, signal, timeouts.refresh_ms);
           if (!isFailure(result)) result = await cache.publication(signal, true);
         } else if (operation === 'usage-summary' || operation === 'usage-sync') {
           await usage.flush(signal, timeouts.read_ms);

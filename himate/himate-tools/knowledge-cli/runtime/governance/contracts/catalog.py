@@ -172,27 +172,9 @@ def atomic_write(path, data):
 class Catalog:
     """Public file/card relation queries and latest processed file versions."""
 
-    @classmethod
-    def open(cls, root, *, refresh=True, rollback_registry=False):
-        """Open as a context manager and load inputs under its write lock."""
-        return cls(root, refresh=refresh, rollback_registry=rollback_registry, _load_on_enter=True)
-
-    def __init__(self, root, *, refresh=True, rollback_registry=False, _load_on_enter=False):
-        self.root = Path(root).resolve(strict=True)
-        self.registry_path = safe_path(self.root, "governance/sources.lock.yaml")
-        self.path = safe_path(self.root, "artifacts/knowledge.sqlite")
-        self.path.parent.mkdir(parents=True, exist_ok=True)
-        self.connection = sqlite3.connect(str(self.path))
-        self.connection.row_factory = sqlite3.Row
-        self.db = self.connection
-        self._savepoint = 0
-        self._refresh_on_open = refresh
-        self._rollback_registry = rollback_registry
-        self._registry_backup = None
-        try:
-            # executescript commits implicitly; initialize schema before taking
-            # the command transaction that protects source/card/index updates.
-            self.connection.executescript("""
+    @staticmethod
+    def create_schema(db):
+        db.executescript("""
             CREATE TABLE IF NOT EXISTS files (
                 id TEXT PRIMARY KEY, kind TEXT NOT NULL, path TEXT NOT NULL, repo TEXT NOT NULL,
                 encoding TEXT,
@@ -225,7 +207,29 @@ class Catalog:
             CREATE TABLE IF NOT EXISTS maintenance_input (
                 singleton INTEGER PRIMARY KEY CHECK(singleton=1), payload TEXT NOT NULL
             );
-            """)
+        """)
+
+    @classmethod
+    def open(cls, root, *, refresh=True, rollback_registry=False):
+        """Open as a context manager and load inputs under its write lock."""
+        return cls(root, refresh=refresh, rollback_registry=rollback_registry, _load_on_enter=True)
+
+    def __init__(self, root, *, refresh=True, rollback_registry=False, _load_on_enter=False):
+        self.root = Path(root).resolve(strict=True)
+        self.registry_path = safe_path(self.root, "governance/sources.lock.yaml")
+        self.path = safe_path(self.root, "artifacts/knowledge.sqlite")
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        self.connection = sqlite3.connect(str(self.path))
+        self.connection.row_factory = sqlite3.Row
+        self.db = self.connection
+        self._savepoint = 0
+        self._refresh_on_open = refresh
+        self._rollback_registry = rollback_registry
+        self._registry_backup = None
+        try:
+            # executescript commits implicitly; initialize schema before taking
+            # the command transaction that protects source/card/index updates.
+            self.create_schema(self.connection)
             with self.transaction():
                 if rollback_registry:
                     # Before-images are safe to roll back only in this catalog.
@@ -575,7 +579,7 @@ class Catalog:
     def _refresh(self, *, excluding=()):
         known = {row["path"]: row for row in self.connection.execute("SELECT id,path,size,mtime_ns FROM cards")}
         present, changed, scanned_stats = {}, [], {}
-        for target, relative, info in self._scan_cards():
+        for target, relative, info in self.scan_cards(self.root):
             if relative in excluding:
                 continue
             old = known.get(relative)
@@ -595,11 +599,13 @@ class Catalog:
                            if present.get(path) != row["id"]])
         self.refresh_cards(changed, _scanned_stats=scanned_stats)
 
-    def _scan_cards(self):
-        directory = safe_path(self.root, "knowledge")
+    @classmethod
+    def scan_cards(cls, root):
+        """Enumerate formal card paths without opening or creating a catalog."""
+        directory = safe_path(root, "knowledge")
         if not directory.is_dir():
             return
-        pending = [(directory, "knowledge", {directory.resolve()})]
+        pending = [(root, directory, "knowledge", {directory.resolve()})]
         drive = directory.drive.lower()
         network = drive.startswith("\\\\") and (not drive.startswith("\\\\?\\") or drive.startswith("\\\\?\\unc\\"))
         if os.name == "nt" and network:
@@ -608,18 +614,19 @@ class Catalog:
             with ThreadPoolExecutor(max_workers=16) as pool:
                 while pending:
                     next_level = []
-                    for children, cards in pool.map(self._scan_directory, pending):
+                    for children, cards in pool.map(cls._scan_directory, pending):
                         next_level.extend(children)
                         yield from cards
                     pending = next_level
             return
         while pending:
-            children, cards = self._scan_directory(pending.pop())
+            children, cards = cls._scan_directory(pending.pop())
             pending.extend(children)
             yield from cards
 
-    def _scan_directory(self, location):
-        parent, prefix, ancestors = location
+    @staticmethod
+    def _scan_directory(location):
+        root, parent, prefix, ancestors = location
         directories, cards = [], []
         # DirEntry carries file metadata on Windows, including mapped SMB
         # directories. Validate links on both platforms before following them.
@@ -635,13 +642,13 @@ class Catalog:
                 info = entry.stat(follow_symlinks=False)
                 linked = stat.S_ISLNK(info.st_mode) or getattr(info, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT
                 if linked:
-                    path = safe_path(self.root, relative, ["knowledge"])
+                    path = safe_path(root, relative, ["knowledge"])
                     info = path.stat()
                 if is_directory:
                     resolved = path.resolve() if linked else parent / entry.name
                     if resolved in ancestors:
                         raise ContractError("PATH_ESCAPE", "Linked directory points to an ancestor", relative)
-                    directories.append((path, relative, ancestors | {resolved}))
+                    directories.append((root, path, relative, ancestors | {resolved}))
                 elif stat.S_ISREG(info.st_mode):
                     cards.append((path, relative, info))
         return directories, cards

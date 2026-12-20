@@ -68,6 +68,7 @@ COMMAND_HELP = {
                  "  audit    Audit source references. This is the default.\n"
                  "  lint     Validate the formal knowledge cards.\n"
                  "  reindex  Update the published index. Use --full to rebuild it from scratch.\n"
+                 "           Input {\"initialize_only\":true} only publishes a missing first view with cards.\n"
                  "  prepare  Fix existing-card scope; return semantic or mechanical work with --source ID.\n"
                  "  check    Validate the prepared existing-card maintenance candidates.\n"
                  "  commit   Recheck and publish reviewed content or restricted reference positions."),

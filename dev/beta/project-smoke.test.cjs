@@ -1,0 +1,157 @@
+'use strict';
+
+const assert = require('node:assert/strict');
+const { test } = require('node:test');
+const path = require('node:path');
+const fs = require('node:fs');
+const os = require('node:os');
+const { settings, inspectProjects, allowedAdd, allowedRefresh, checkCard, main } = require('./project-smoke.cjs');
+const { guard, permits } = require('./project-races.cjs');
+
+function fixture(windows = false) {
+  const root = windows ? 'W:\\week\\a\\library' : '/week/a/library';
+  const otherRoot = windows ? 'W:\\week\\b\\library' : '/week/b/library';
+  const spaces = windows ? ['D:\\P', 'D:\\Q', 'D:\\R'] : ['/P', '/Q', '/R'];
+  const input = { baseUrl: 'http://127.0.0.1:19192', projectBinding: true, hubBinding: false, root, otherRoot,
+    workspacePath: spaces[0], otherWorkspacePath: spaces[1], sharedWorkspacePath: spaces[2],
+    cliVersion: '0.26.35', mcpVersion: '0.4.12', playwright: path.resolve('unused'),
+    deployment: windows ? 'windows-ssh' : 'linux',
+    ...(windows && { remoteRoot: '/week/a/library', otherRemoteRoot: '/week/b/library' }) };
+  const A = { libraryId: 'lib-A', rootId: 'a'.repeat(32), mainRevision: 'r3' };
+  const B = { libraryId: 'lib-B', rootId: 'b'.repeat(32), mainRevision: 'r2' };
+  const proof = { projectId: 'P', ...A, assignedLegacy: false };
+  const verify = { ...input, status: 'PASS', stage: 'verify', startedAt: '2026-12-01T12:03:00Z', finishedAt: '2026-12-01T12:04:00Z',
+    versions: { cli: input.cliVersion, mcp: input.mcpVersion },
+    projectProof: proof };
+  const rebind = { ...verify, stage: 'rebind', startedAt: '2026-12-01T12:00:00Z', finishedAt: '2026-12-01T12:02:00Z',
+    projectProof: { ...proof, visits: [{ ...A, mainRevision: 'r1' }, B, A, A] } };
+  const snapshot = { pending: null, projects: [
+    { id: 'P', workspacePath: spaces[0], mainId: A.libraryId, mainRevision: 'r3',
+      candidates: [{ id: A.libraryId, knowledgeRoot: root }, { id: B.libraryId, knowledgeRoot: otherRoot }] },
+    { id: 'Q', workspacePath: spaces[1], mainId: null, candidates: [] },
+    { id: 'R', workspacePath: spaces[2], mainId: null, candidates: [] }
+  ] };
+  return { input, rebind, verify, snapshot };
+}
+
+test('only the planned project action on the unchanged R can be released', () => {
+  const row = { id: 'R', mainId: 'A', mainRevision: '1' };
+  const target = { input: '/tmp/B', libraryId: 'B' };
+  const clear = { action: 'clear', projectId: 'R', expectedMain: 'A', expectedRevision: '1' };
+  assert.ok(permits(clear, { action: 'clear', row }));
+  assert.ok(!permits(clear, null));
+  assert.ok(!permits({ ...clear, expectedRevision: '0' }, { action: 'clear', row }));
+  assert.ok(!permits({ ...clear, projectId: 'P' }, { action: 'clear', row }));
+  const next = { action: 'select', row, target };
+  const select = { ...clear, action: 'select', libraryId: 'B' };
+  assert.ok(permits(select, next));
+  assert.ok(!permits({ ...select, libraryId: 'C' }, next));
+  const add = { ...clear, action: 'add', expectedMain: null, primary: true, alias: '', knowledgeRoot: '/tmp/B' };
+  const empty = { action: 'add', row: { ...row, mainId: null }, target };
+  assert.ok(permits(add, empty));
+  assert.ok(!permits({ ...add, knowledgeRoot: '/tmp/X' }, empty));
+  assert.ok(!permits({ ...add, action: 'remove' }, empty));
+});
+
+test('late reply replay refuses changed ownership, revisions and other deployments', () => {
+  const { input, rebind, verify, snapshot } = fixture(true);
+  const config = settings(input, rebind, verify);
+  const rows = inspectProjects(snapshot, config);
+  const smoke = { status: 'PASS', deployment: config.deployment, projects: {}, visits: [] };
+  for (const [key, row] of Object.entries(rows)) {
+    const { rootId, libraryId } = key === 'Q' ? config.B : config.A;
+    Object.assign(row, { mainId: libraryId, mainRevision: 'initial-' + key });
+    smoke.projects[key] = { projectId: key, workspacePath: row.workspacePath };
+    smoke.visits.push({ projectId: key, mainRevision: row.mainRevision, libraryId, rootId });
+  }
+  assert.equal(guard(smoke, config, rows), 'R');
+  for (const change of [{ deployment: 'linux' }, { status: 'FAIL' }]) {
+    assert.throws(() => guard({ ...smoke, ...change }, config, rows));
+  }
+  for (const change of [{ id: 'X' }, { workspacePath: 'D:\\X' }, { mainRevision: 'later' },
+    { mainId: config.B.libraryId }]) {
+    assert.throws(() => guard(smoke, config, { ...rows, R: { ...rows.R, ...change } }));
+  }
+});
+
+test('both deployments reuse the original P and allow only empty or correctly bound Q/R', () => {
+  for (const windows of [true, false]) {
+    const { input, rebind, verify, snapshot } = fixture(windows);
+    const config = settings(input, rebind, verify);
+    const { P, Q, R } = inspectProjects(snapshot, config);
+    assert.equal(Q.mainId, null);
+    Object.assign(Q, { mainId: config.B.libraryId, candidates: [P.candidates[1]] });
+    Object.assign(R, { mainId: config.A.libraryId, candidates: [P.candidates[0]] });
+    assert.equal(inspectProjects(snapshot, config).R.mainId, config.A.libraryId);
+    const duplicate = windows ? input.workspacePath.toLowerCase() : input.workspacePath;
+    assert.throws(() => settings({ ...input, otherWorkspacePath: duplicate }, rebind, verify));
+    assert.throws(() => settings({ ...input, baseUrl: 'https://invalid.example:8080' }, rebind, verify));
+    assert.throws(() => settings(input, { ...rebind, status: 'FAIL' }, verify));
+    assert.throws(() => settings(input, rebind, { ...verify, startedAt: rebind.startedAt }));
+    assert.throws(() => settings(input, rebind, { ...verify, root: input.otherRoot }));
+  }
+});
+
+test('preflight refuses a pending assignment, stale P, absent B and nonempty foreign projects', () => {
+  for (const mutate of [
+    row => { row.pending = { knowledgeRoot: '/old' }; },
+    row => { row.projects[0].mainRevision = 'other'; },
+    row => { row.projects[0].candidates.pop(); },
+    row => { row.projects[1].candidates.push({ id: 'unexpected' }); },
+    row => { row.projects[2].mainId = 'lib-B'; },
+    row => { row.projects[0].candidates[1].knowledgeRoot = '/foreign'; },
+    row => { row.projects.push(row.projects[1]); },
+  ]) {
+    const { input, rebind, verify, snapshot } = fixture();
+    mutate(snapshot);
+    assert.throws(() => inspectProjects(snapshot, settings(input, rebind, verify)));
+  }
+});
+
+test('only a scoped add to a still empty project may leave the page', () => {
+  const approval = { id: 'Q', input: '/week/b/library' };
+  const add = { action: 'add', projectId: 'Q', expectedMain: null, primary: true, knowledgeRoot: approval.input };
+  assert.equal(allowedAdd(add, approval), true);
+  assert.equal(allowedAdd(add), false);
+  for (const change of [{ action: 'select' }, { projectId: 'R' }, { primary: false },
+    { expectedMain: 'other' }, { expectedMain: undefined }, { knowledgeRoot: '/elsewhere' }]) {
+    assert.equal(allowedAdd({ ...add, ...change }, approval), false);
+  }
+});
+
+test('index initialization requires advance approval and the exact project, library and revision', () => {
+  const approval = { 'X-OpenFlow-Project': 'Q', 'X-OpenFlow-Library': 'lib-B', 'X-OpenFlow-Main-Revision': 'r2' };
+  const headers = { 'x-openflow-project': 'Q', 'x-openflow-library': 'lib-B', 'x-openflow-main-revision': 'r2' };
+  assert.equal(allowedRefresh(headers, approval), true);
+  assert.equal(allowedRefresh(headers), false);
+  assert.equal(allowedRefresh(headers, {}), false);
+  for (const key of Object.keys(headers)) {
+    assert.equal(allowedRefresh({ ...headers, [key]: 'other' }, approval), false);
+    assert.equal(allowedRefresh({ ...headers, [key]: undefined }, approval), false);
+  }
+});
+
+test('same-ID and same-title fixtures are distinguished by sources and in-body links', () => {
+  const a = ['docs-raw/specs/profile2-change.md', 'docs-raw/specs/baseline-handbook.md', '../code/tx_runtime.c'];
+  const b = ['docs-raw/specs/baseline-handbook.docx', 'docs-raw/specs/profile2-change.pdf'];
+  const links = ['tx-profile1-queue-admission', 'tx-profile2-queue-watermark'];
+  checkCard('A', a, []);
+  checkCard('B', b, links);
+  assert.throws(() => checkCard('A', b, links));
+  assert.throws(() => checkCard('A', a, links));
+  assert.throws(() => checkCard('B', b, []));
+});
+
+test('missing prior evidence fails before launching, preserves the error, and cannot overwrite it', async t => {
+  const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'beta-b07-'));
+  t.after(() => fs.rmSync(temp, { recursive: true }));
+  const file = path.join(temp, 'candidate.json'), output = path.join(temp, 'result');
+  fs.writeFileSync(file, JSON.stringify(fixture().input));
+  await assert.rejects(main([file, output]), /rebind/u);
+  const evidence = path.join(output, 'project-smoke.json');
+  const receipt = JSON.parse(fs.readFileSync(evidence, 'utf8'));
+  assert.equal(receipt.status, 'FAIL');
+  assert.deepEqual(receipt.added, []);
+  await assert.rejects(main([file, output]), { code: 'EEXIST' });
+  assert.deepEqual(JSON.parse(fs.readFileSync(evidence, 'utf8')), receipt);
+});

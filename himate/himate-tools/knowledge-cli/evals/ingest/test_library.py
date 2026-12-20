@@ -300,6 +300,35 @@ def test_dbox_configured_directory_is_registered_and_scanned_by_logical_path(tmp
     assert not (root / "docs-raw/sources/dbox/design.md").exists()
 
 
+def test_dbox_same_logical_source_in_two_libraries_never_falls_back_or_reuses_binding(tmp_path):
+    roots = [root_at(tmp_path / name) for name in ("X", "Y")]
+    logical = "docs-raw/sources/dbox/design.md"
+    source = {"kind": "raw", "path": logical}
+    resources = module("source_resources")
+    resolve = module("ingest").source_path
+    for root in roots:
+        mount = tmp_path / ("mount-" + root.name)
+        mount.mkdir()
+        (mount / "design.md").write_text(root.name)
+        _, status = module("library").sources(root, "configure", {"path": str(mount)})
+        assert status == "configured"
+
+    x, y = roots
+    for root in (x, y, x):
+        assert resolve(root, source).read_text() == root.name
+    saved = resources.dbox_root(x)["binding"]
+    with pytest.raises(ValueError, match="DBOX_BINDING_CHANGED"):
+        resources.dbox_path(y, logical, expected_binding=saved)
+
+    # A lookalike under docs-raw must never replace the disconnected share.
+    (x / logical).parent.mkdir(parents=True, exist_ok=True)
+    (x / logical).write_text("local copy")
+    (tmp_path / "mount-X").rename(tmp_path / "disconnected-X")
+    with pytest.raises(ValueError, match="DBOX_ROOT_UNAVAILABLE"):
+        resolve(x, source)
+    assert resolve(y, source).read_text() == "Y"
+
+
 def test_serial_patrol_drains_multiple_documents_and_rebuilds_derived_index(tmp_path):
     root = root_at(tmp_path / "library")
     document(root, "a.md")

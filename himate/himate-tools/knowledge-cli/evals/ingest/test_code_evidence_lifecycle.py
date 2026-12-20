@@ -247,6 +247,31 @@ def test_mechanical_lane_cannot_modify_body_even_with_rebuilt_marker(tmp_path):
     assert (root / "knowledge/waiting.md").read_bytes() == original
 
 
+def test_shared_library_uses_registered_code_even_from_a_different_project(tmp_path, monkeypatch):
+    root, code = fixture(tmp_path)
+    version = confirm(root)
+    other = tmp_path / "project-c"
+    local = other / "code/wifi/wait.c"
+    local.parent.mkdir(parents=True)
+    local.write_bytes(code.read_bytes().replace(b"return 5", b"return 9"))
+    monkeypatch.chdir(other)
+    card_file = root / "knowledge/waiting.md"
+    lock = root / "governance/sources.lock.yaml"
+    original = (card_file.read_bytes(), lock.read_bytes())
+    patrol = module("library").patrol
+    assert patrol(root, "plan", {})[1] in {"unchanged", "needs_reindex"}
+    assert (card_file.read_bytes(), lock.read_bytes()) == original
+
+    # Changing the registered source must be detected even when the caller's
+    # workspace has the old, apparently clean version of the same relative file.
+    local.write_bytes(code.read_bytes())
+    code.write_bytes(code.read_bytes().replace(b"return 5", b"return 8"))
+    assert patrol(root, "plan", {})[1] == "needs_maintenance"
+    assert confirm(root) != version
+    assert b"return 5" in local.read_bytes()
+    assert patrol(root, "plan", {})[1] in {"unchanged", "needs_reindex"}
+
+
 def test_changed_fragment_requires_semantic_lane_and_new_confirmation(tmp_path):
     root, code = fixture(tmp_path)
     before = confirm(root)

@@ -1,6 +1,6 @@
 # 多项目、多知识库架构和交付规划
 
-2026-12-17 · 设计已确认 · [阶段任务和完成标准](plan.md) · [功能归属](features.md) · [验收设计](validation.md) · [两轮用例索引](cases.md) · [第一阶段实测](phase-1.md)
+2026-12-17 · 设计已确认 · [阶段任务和完成标准](plan.md) · [功能归属](features.md) · [验收设计](validation.md) · [两轮用例索引](cases.md) · [第一阶段实测](phase-1.md) · [第二阶段实测](phase-2.md) · [第三阶段实测](phase-3.md)
 
 基线为 [OpenFlow a814420a](https://github.com/xmkid/OpenFlow/commit/a814420a901d167c9bae2039156ec46d1648699a) 和 [FactumCore fca24964](https://github.com/Robin-hhc/FactumCore/commit/fca2496448c31f7a8c85315f6e32269c56b834ad)。两仓远端 main 与本地一致。范围包括 OpenFlow 中接入知识能力的各入口、独立 CLI、MCP、18 个 Skill、2 个工作流和统计接收器。以下是目标行为，各阶段状态以任务表为准。
 

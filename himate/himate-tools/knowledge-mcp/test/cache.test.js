@@ -310,7 +310,10 @@ test('environment tools retain actual CLI readiness and restrict installation to
     assert.equal(checked.structuredContent.data.status, 'needs_cli');
     assert.equal(checked.structuredContent.data.toolkit_version, actualCliVersion());
     assert.ok(checked.structuredContent.data.dependencies.every(dependency => dependency.status === 'ready'));
-    assert.ok(checked.structuredContent.data.command.path.startsWith(environment.LOCALAPPDATA));
+    const expectedCommand = process.platform === 'win32'
+      ? path.join(environment.LOCALAPPDATA, 'HiMate', 'bin', 'knowledge.cmd')
+      : path.join(environment.HOME, '.local', 'bin', 'knowledge');
+    assert.equal(checked.structuredContent.data.command.path, expectedCommand);
   } finally { await session.close(); }
   session = await connect(target.root, { ...target.config, profile: 'host', allowed_operations: ['environment-check', 'environment-install'] });
   try {

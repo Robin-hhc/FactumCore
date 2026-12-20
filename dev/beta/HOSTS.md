@@ -192,7 +192,8 @@ node control/dev/openflow_host.cjs launch.json
 
 1. 在角色设置中确认 coder、reviewer 和实际使用的压缩角色使用已授权 Codex CLI 与指定模型，例如 gpt-6.1-terra。保存真实模型调用和工具执行回执。角色配置截图本身不足以证明调用成功。
 2. Windows 格按周验收顺序，在 MCP Hub 的 SSH MCP 启用本格连接，配置对应 SSH 地址、端口、账户和主机指纹，增加上表的 Windows 前缀与 Linux 前缀。测试连接、保存。若实际规范路径使用 UNC，再为同一共享添加对应 UNC 前缀。会话可使用本地空工作区，由 Agent 经 SSH MCP 读取远端真实 code 文件。记录该选择和执行端路径，禁止在映射盘执行 CLI。
-3. 交给 [browser.cjs](browser.cjs) 或实际页面。Windows 格的 root、otherRoot 使用映射盘或 UNC，remoteRoot、otherRemoteRoot 填实际 Linux 路径，Linux 格直接用本机绝对路径。只运行一套业务宿主和一个模型流程。
+3. 项目版在 P、Q、R 三个不同的可写工作区分别创建空会话，保留宿主实际记录的绝对路径。Windows 可选三个独立的本地空目录，代码和知识根仍在 Linux。直接使用共享目录时先验证创建会话成功。旧全局版升级时保留 P 的原会话，缺少的 Q、R 在候选宿主补建。旧宿主可能不保存创建请求里的工作区，需在会话配置中设置并重新打开核对。脚本准备空会话时可用 `POST /api/conversations/:id/workspace` 写入 `workspacePath`，回读该会话确认。恢复副本单独创建 P。不要预写项目配置或绑定。
+4. 交给 [browser.cjs](browser.cjs) 或实际页面。Windows 格的 root、otherRoot 使用映射盘或 UNC，remoteRoot、otherRemoteRoot 填实际 Linux 路径，Linux 格直接用本机绝对路径。按[周验收](../../docs/acceptance/weekly-beta.md)填写各工作区并完成重启及三项目检查。只运行一套业务宿主和一个模型流程。
 
 ## 6. 保留现场、升级和收尾
 

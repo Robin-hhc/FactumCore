@@ -29,6 +29,27 @@ test('public check validates resources without creating or resetting host data',
   assert.equal(fs.existsSync(f.config.stateFile), false);
 });
 
+test('a lab fixture cannot discover the development checkout but its own Git repo still works', t => {
+  const f = fixture(t);
+  const base = path.dirname(f.filename);
+  const host = loadConfig(f.filename);
+  const workspace = path.join(host.home, 'sample');
+  fs.mkdirSync(workspace, { recursive: true });
+  const git = (cwd, args, env = process.env) => spawnSync('git', args, { cwd, env, encoding: 'utf8' });
+  assert.equal(git(base, ['init', '--quiet']).status, 0);
+  const prior = path.join(base, 'other');
+  const inherited = { ...process.env, GIT_CEILING_DIRECTORIES: prior };
+  assert.equal(environment(host, inherited).GIT_CEILING_DIRECTORIES, prior);
+  fs.writeFileSync(path.join(base, 'lab.json'), '{}');
+  const env = environment(host, inherited);
+  assert.equal(env.GIT_CEILING_DIRECTORIES, [base, prior].join(path.delimiter));
+  assert.equal(git(workspace, ['rev-parse', '--show-toplevel'], env).status, 128);
+  assert.equal(git(workspace, ['init', '--quiet'], env).status, 0);
+  const local = git(workspace, ['rev-parse', '--show-toplevel'], env);
+  assert.equal(local.status, 0, local.stderr);
+  assert.equal(fs.realpathSync(local.stdout.trim()), fs.realpathSync(workspace));
+});
+
 test('explicit cold-install mode can launch without inventing a Knowledge toolkit', t => {
   const f = fixture(t);
   fs.unlinkSync(path.join(f.config.toolkit, 'knowledge.py'));

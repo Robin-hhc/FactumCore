@@ -40,36 +40,55 @@ python -B -m unittest discover -s dev -p "test_check_docs.py"
 
 ## 标准目录
 
-开发代码留在主仓，环境、可写测试状态和报告放在同级测试根。本机例子是 `E:/FactumCore` 与 `E:/FactumCore-Test`；其他机器可设置 `FACTUM_TEST_ROOT` 或给统一入口传 `--root <绝对路径>`。
+主仓默认在 `.lab/` 集中管理环境、测试状态和报告。例如主仓在 `E:/FactumCore`，测试根就是 `E:/FactumCore/.lab`。该目录由 Git 忽略。打包、同步源码时排除它，清理工作树时也不要清空它。
 
 ```text
-<开发仓>/                     # main；只保留必要的活动工作树
+<主仓>/
   .scratch/sdd/               # 设计、任务状态和必要说明
-<测试根>/
-  lab.json                    # 本机资源登记；不含凭据，不提交到代码仓
-  envs/                       # 平台/版本/依赖锁对应的可复用资源
-  fixtures/                   # 一份有来源与摘要的基准原件、附件和最小源码样本
-  hosts/dev/                  # 日常联调配置及可写 OpenFlow 数据
-  hosts/cold/                 # 用户体验配置及可写 OpenFlow 数据，默认保留
-  runs/<run-id>/              # 本轮清单及独立 work 临时状态
-  reports/<run-id>/           # JUnit、日志、summary 和必要验收证据
+  .lab/                       # 默认测试根
+    lab.json                  # 本机资源登记，不含凭据
+    envs/                     # 平台、版本、依赖锁对应的可复用资源
+    fixtures/                 # 有来源与摘要的基准原件、附件和最小源码样本
+    hosts/dev/                # 日常联调配置及可写 OpenFlow 数据
+    hosts/cold/               # 用户体验配置及可写 OpenFlow 数据，默认保留
+    runs/<run-id>/            # 本轮清单及独立 work 临时状态
+    reports/<run-id>/         # JUnit、日志、summary 和必要验收证据
 ```
 
-默认测试根锚定 Git common-dir 对应的主仓，而不是当前工作树名称。首次初始化只建立目录和登记文件，不下载依赖、不重置宿主、不处理历史目录。
+工作树通过 Git common-dir 找到主仓，共用同一个测试根。首次初始化只建立目录和登记文件，不下载依赖、不重置宿主、不处理历史目录。
 
 ```text
 python dev/lab.py init
 python dev/lab.py status
 ```
 
-需要自定义测试根时，以下示例中的 `<测试根>` 替换为绝对路径：
+需要单独指定测试根时，给当前测试进程设置 `FACTUM_TEST_ROOT`，或像下面这样传入优先级更高的 `--root`。两者都使用绝对路径。
 
 ```text
 python dev/lab.py --root <测试根> init
 python dev/lab.py --root <测试根> status
 ```
 
-`lab.json` 和宿主 `launch.json` 属于本机配置。共享文档、提交消息和报告不记录 API key、OAuth 内容、密码或访问令牌。
+`lab.json` 和宿主 `launch.json` 属于本机配置。共享文档、提交消息和报告不记录 API key、OAuth 内容、密码或访问令牌。[配套打包](release.md#内部配套发行)的私有策略和输出目录必须位于 Git 工作树外，不能放入主仓的 `.lab/`。
+
+### 从 test 导出样本
+
+验收工具和 Skill 取本轮候选版本，源码样本、原件、卡片和来源登记取同一个 `test` 提交。周版直接复用[周版运行器](acceptance/weekly-beta.md)冻结并导出的 `test.zip`。手工验收可以在主仓执行下例，`$Work` 指向本轮新建的 `runs/<run-id>/work` 绝对路径，保留输出的提交号到报告中。
+
+```powershell
+git fetch origin refs/heads/test:refs/remotes/origin/test
+if ($LASTEXITCODE) { throw '无法更新 test' }
+$TestCommit = git rev-parse --verify 'origin/test^{commit}'
+if ($LASTEXITCODE) { throw '无法确认 test 提交' }
+$Library = 'himate/himate-knowledge-wifi-mp'
+$Archive = Join-Path $Work 'test.zip'
+if (Test-Path -LiteralPath $Archive) { throw '请使用本轮新目录' }
+git -c core.autocrlf=false archive --format=zip --output="$Archive" $TestCommit -- main "$Library/config.yml" "$Library/AGENTS.md" "$Library/docs-raw" "$Library/knowledge" "$Library/governance"
+if ($LASTEXITCODE) { throw '样本导出失败' }
+$TestCommit
+```
+
+按[真实样本验收](acceptance/weekly-beta.md#真实样本和万卡基础性能)解压并校验外部原件，保留目录结构。只向 OpenFlow 绑定独立副本中的知识根。导出的副本没有 `.git`，测试提交功能前应单独初始化测试仓，并用 `git rev-parse --show-toplevel` 确认指向该测试仓，避免 Git 向上找到开发仓。
 
 ## 复用资源，隔离可写状态
 
@@ -132,7 +151,7 @@ python dev/lab.py run --groups deploy --jobs 1
 
 `--run <id>` 可指定安全的单段运行名，必须尚不存在；省略时自动生成。`--baseline <summary.json>` 只作同环境、同选择的性能比较。能力源码不在工具旁时传 `--capabilities-root <绝对路径>`。
 
-统一入口调用现有 `run_acceptance.py`，报告与临时文件分开，明确启用成功后回收。启动前需要保留整份现场时使用 `--keep-temp`；已结束的失败或保留运行可以设置 pin：
+统一入口调用 `run_acceptance.py`，成功后默认自动回收该轮 `work`。若运行目录只剩已归档的清单，连同空壳目录一并回收。结果和环境记录保留在 `reports/<run-id>/`，检查 `summary.json` 和 `environment.json` 确认收尾情况。失败、超时或进程退出未确认时保留现场。启动前需要保留整份现场时使用 `--keep-temp`。已结束的失败或保留运行可以设置 pin。
 
 ```text
 python dev/lab.py run --groups ingest --keep-temp
@@ -221,6 +240,8 @@ node dev/openflow_host.cjs <launch.json绝对路径>
 
 每轮记录源提交、资源引用、测试选择、独立可写目录、PID/状态、pin 与报告位置。报告包含结果、失败/跳过、人工介入、环境和未验证范围。大解析输出或临时快照回收前，先把复现输入摘要、关键产物和必要截图转存到报告目录。
 
+单独运行 Knowledge MCP 的 Node 测试时，将 `KNOWLEDGE_TEST_PYTHON` 指向已登记的 Python 解释器，将 `KNOWLEDGE_MCP_TEST_ROOT` 指向本轮新建的隔离目录。不要传入整个 `.lab/` 或正式知识根。独立运行的测试由调用者保存日志，确认子进程退出后只回收本轮临时目录。
+
 ```text
 python dev/lab.py clean --run <run-id>
 python dev/lab.py clean --run <run-id> --apply
@@ -228,17 +249,19 @@ python dev/lab.py clean --run <run-id> --apply
 
 第一条仅预览。第二条只处理本工具有所有权登记、已结束、进程不活跃、未 pin 的单次运行，不删除共享资源、宿主、业务知识根或报告。清理和 pin 更改使用同一运行锁，进程探活不向目标进程发送终止信号。需要解除人工保留时先核对用途，再使用 `pin --run <run-id> --release`。
 
+周版按 [B16](acceptance/weekly-beta.md#b16-释放-e-盘和两端临时空间)完成预检与各端回收。质量验收按[质量流程](acceptance/ingest-quality.md)保留默认 pin，报告生成后仍需核实绑定和进程。手工试验和长期保留的状态要单独收尾，确认没有使用方且必要证据已转存后，只回收本轮可再生成的副本、导出包和缓存。未经登记的目录不交给 `lab.py clean`。
+
 失败保留少量完整复现。可按最近两份和约七天列出整理候选，但当前入口不按 TTL 自动扫删历史目录。活动运行、用户体验、未处理失败、无所有权标记的旧目录、archive 和唯一业务资料均需单独核对。
 
 常驻资源先按 15–25 GiB、临时运行总量约 10 GiB 规划，业务语料和旧归档另算。这是容量目标，迁移后按卷可用空间复核；不是越过 pin 或删除失败证据的阈值。新建完整安装或大语料压力验证前先看 `status`，确认空间、环境复用和回收安排。
 
 ## 历史环境采纳与迁移
 
-现有脏 test workspace、用户体验、旧备份和已被引用的依赖先登记、保全，不因标准目录建立而自动搬动或删除。
+从旧同级测试根迁移时，先保全未提交的工作、宿主数据、旧备份和依赖。初始化不会自动搬迁。旧 `Test.ps1` 和 `environment.py` 依赖独立的 `repo` 检出，日常测试改用 `dev/lab.py`，真实验收按冻结提交导出样本，无需长期保留第二份克隆。
 
 1. 核对 Git 状态、运行进程、绑定、目录链接和业务文件集合；保存唯一资料、未提交补丁和必要会话备份。
 2. 准备并验证新固定资源。旧 Python venv 在新位置重建；Node 引用核对后直接指向固定实体，原目标有引用时保留。
-3. 采用已有宿主时保留其数据路径和绑定，或在备份与哈希复核后切换；先做实际就绪检查，再回收已无引用的旧资源。
+3. 核对 `FACTUM_TEST_ROOT`、资源登记、宿主启动配置、服务启动项和 Git 工作树引用。切换到新路径后验证默认解释器、Node 依赖、宿主就绪和一次测试运行，确认旧路径不再被依赖后才回收。
 4. 历史源码快照只有在代码可由 Git SHA/补丁恢复、输入和证据完整后才回收。旧开发 archive 先提取唯一资料，不按目录名称或时间整删。
 
 ## 发布与完成

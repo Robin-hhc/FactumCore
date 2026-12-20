@@ -5,7 +5,7 @@
 ## 开始前
 
 1. 用 `git status --short --branch` 确认分支和已有修改，保留其他任务的代码、原件、卡片及来源登记。在 `main` 上执行 `git pull --ff-only origin main`；已有修改阻碍更新时先确认归属，不使用 reset、clean 或 stash 掩盖现场。
-2. 用 `python dev/lab.py status` 查看已登记环境，再按下表选择验证范围。默认测试根是主仓同级的 `<主仓名>-Test`；自定义时使用 `FACTUM_TEST_ROOT` 或 `--root <绝对路径>`，不要在每个工作树下另建一套测试根。
+2. 用 `python dev/lab.py status` 查看已登记环境，再按下表选择验证范围。所有工作树默认共享 `<主仓>/.lab/`，首次使用执行 `python dev/lab.py init`。测试根由 Git 忽略，不提交、不随源码打包。需要自定义时使用 `FACTUM_TEST_ROOT` 或 `--root <绝对路径>`。
 3. 沿用平台、解释器版本及依赖锁匹配的资源。普通验证只新建可写状态，不逐轮复制完整仓库、vendor、OCR 模型或 Python 环境；安装/升级验证才使用干净安装目标。工作树的 Node 依赖直接引用已登记实体，不串联多级目录链接。OpenFlow 使用统一宿主启动器，同时隔离应用数据和每宿主的平台状态目录。
 
 ## 选择验证场景
@@ -58,25 +58,19 @@ git worktree remove .worktrees/test-sync
 
 推送期间远端 `test` 发生更新时，重新 fetch，从更新后的 `origin/test` 创建临时工作树并复查合并结果。
 
-### 在独立 test 目录验收
+### 用 test 样本验收
 
-在单独保留的验收目录确认当前分支为 `test`，核对本地改动后逐条执行。
-
-```sh
-git status --short --branch
-git pull --ff-only origin test
-git rev-parse HEAD
-```
+从主仓按[冻结提交导出样本](docs/README.md#从-test-导出样本)，只在本轮 `runs/<run-id>/work` 的副本上操作。周版沿用 `weekly.py` 导出的 `test.zip`。不用切换开发分支或长期保留第二个克隆。提交场景单独建立测试 Git 仓，确认仓库根指向测试副本，避免误操作主仓。
 
 每次实际安装、修复或升级 CLI/MCP 时，按[独立 Verdaccio 验收](docs/README.md#verdaccio-验收)发布真实测试包，使用同一份 `himate-skills`。只在测试进程设置 `HIMATE_KNOWLEDGE_NPM_REGISTRY`，保留默认内网源。禁止将测试包发往公司正式源或公共 npm，也不能用直接安装本地 tarball 代替这项验收。
 
-在实际宿主或 SSH 执行端用 `knowledge --version` 和 `knowledge doctor --knowledge-root "<验收知识根>" --json` 核对实际版本、知识根和依赖。验收 OpenFlow 时重启宿主，绑定这份检出的知识根，运行环境检查并记录宿主版本。[安装与部署](himate/himate-tools/knowledge-cli/docs/DEPLOY.md)
+在实际宿主或 SSH 执行端用 `knowledge --version` 和 `knowledge doctor --knowledge-root "<验收知识根>" --json` 核对实际版本、知识根和依赖。验收 OpenFlow 时重启宿主，绑定本轮样本副本的知识根，运行环境检查并记录宿主版本。[安装与部署](himate/himate-tools/knowledge-cli/docs/DEPLOY.md)
 
 用实际样本验证受影响的场景，记录 `main` 和 `test` 提交、执行端、运行版本、步骤和结果。代码、Skill 或 Workflow 有问题时回 `main` 修复，从自测、推送和同步重新走一轮。环境问题在对应执行端修复后复测同一版本。
 
 ## 收尾与本地记录
 
-- 成功验证先保存报告和必要证据，再回收本轮临时状态；失败保留复现。启动前需要保留现场时用 `run --keep-temp`，已结束运行可用 `pin`；运行中不修改 pin。`clean --run <id>` 默认预览，明确 `--apply` 才清理有本工具登记、已结束且未 pin 的运行。
+- `dev/lab.py run` 成功后默认自动回收本轮临时状态，报告保留。需要现场时启动前传 `--keep-temp`，已结束运行可用 `pin`。失败保留复现，运行中不修改 pin。周版、质量验收和手工试验按[回收与证据](docs/README.md#回收与证据)单独收尾。
 - 活动运行、共享依赖、宿主数据、正式知识库、旧开发备份和没有所有权标记的历史目录不由运行清理命令删除。迁移或清理这些目录前，核对精确路径、运行引用、Git 状态及唯一资料；保留未提交修改。
 - 报告写明代码提交、执行端、依赖与模型版本、场景、结果、跳过/失败、人工介入和未验证范围；指向被回收目录的证据先转存到报告目录。结束前确认临时目录的回收或保留原因，以及 Git 改动范围。
 

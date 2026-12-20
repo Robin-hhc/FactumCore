@@ -211,7 +211,9 @@ def snapshot_entry(root, args):
     command = [sys.executable, "-B", str(HERE / "acceptance/collect.py"), str(workspace / "library"), str(evidence / args.stage), "--workspace-root", str(workspace)]
     if args.stage == "after":
         command += ["--before", str(evidence / "before")]
-    result = subprocess.run(command, cwd=HERE.parent, capture_output=True, text=True, encoding="utf-8")
+    run, _ = paths(root, args.run)
+    result = subprocess.run(command, cwd=HERE.parent, env=lab.run_environment(root, run),
+                            capture_output=True, text=True, encoding="utf-8")
     if result.returncode:
         raise ValueError("Read-only snapshot failed: " + result.stderr[-1800:])
     return json.loads(result.stdout)
@@ -322,7 +324,7 @@ def report_run(root, args):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--root", help="Absolute lab test root; defaults to FACTUM_TEST_ROOT or repository sibling")
+    parser.add_argument("--root", help="Absolute lab root, or FACTUM_TEST_ROOT; defaults to .lab in the main checkout")
     commands = parser.add_subparsers(dest="command", required=True)
     listing = commands.add_parser("list")
     listing.add_argument("--suite", choices=["stability", "quality", "all"], default="all")

@@ -169,6 +169,7 @@ class CommandsTest(unittest.TestCase):
                                      'HOME': '/business', 'HTTPS_PROXY': 'external', 'PATH': '/business/bin'}):
             env = operations.isolated_environment(self.base, Path('/usr/bin/node'))
             self.assertEqual(env['HOME'], str(self.base / 'HOME'))
+            self.assertEqual(env['GIT_CEILING_DIRECTORIES'], str(self.base.parent))
             self.assertEqual(os.environ['HOME'], '/business')
             self.assertNotIn('/business', env['PATH'])
             self.assertFalse({'GIT_DIR', 'KNOWLEDGE_MCP_CONFIG_JSON', 'HTTPS_PROXY'} & env.keys())

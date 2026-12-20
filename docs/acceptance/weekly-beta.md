@@ -37,9 +37,11 @@ python dev/beta/weekly.py export --run "$R" --openflow "$OF" --out "$W/export"
 
 在 Windows 本机（当前 E 盘）、Linux 本地、SSH 的 Linux 对端分别执行一次。使用各端已登记的测试根和对应仓库中的脚本。没有完整仓库的执行端，可把本轮 `dev/lab.py`、`dev/beta/storage.py` 按原结构放入工作目录外的固定控制目录，按开发指南初始化独立测试根。不要重新初始化已有登记。将同一份 `sources.json` 原样分发，各端使用不同的端侧 ID。每个独立账户或额外测试卷分别登记。
 
+以下 `begin` 和 B16 的 `finish` 默认使用 `<主仓>/.lab/`，Windows 示例为 `E:/FactumCore/.lab`。若指定其他根，两次都使用相同的 `FACTUM_TEST_ROOT`，或在 `--id` 前传 `--root <本端已登记的绝对路径>`。
+
 ```sh
-# SIDE 依次为 windows、linux、ssh。示例 TEST_ROOT 为 E:/FactumCore-Test，ID 为 week-01-win
-python dev/beta/storage.py --root "$TEST_ROOT" --id "$ID" begin --side "$SIDE" --sources "$R/sources.json"
+# SIDE 依次为 windows、linux、ssh。Windows 端 ID 示例为 week-01-win
+python dev/beta/storage.py --id "$ID" begin --side "$SIDE" --sources "$R/sources.json"
 ```
 
 以输出的 `work` 为本端 W，`report` 为本端收据目录。把各端的 `before.json` 复制到总报告的 `storage/<端侧ID>/before.json`。记录可用空间，按格串行，至少为导出、解压、安装和万卡生成留出实际所需空间。测试状态、安装缓存、解压副本、万卡及临时语音包都放在 W 内。涉及共享路径时在授权的 Linux 共享测试根单独登记，仅放可丢弃的夹具。证据、私有配置、公共依赖和正式资料均留在 W 外。
@@ -57,11 +59,13 @@ python dev/beta/storage.py --root "$TEST_ROOT" --id "$ID" begin --side "$SIDE" -
 
 ### 准备真实软件包和测试源
 
-按[宿主恢复步骤 1–2](../../dev/beta/HOSTS.md)解压为 `control`、`site-previous`、`site-candidate`、`dist-previous` 和 `dist-candidate`。同一台机器从冻结源码各打一次普通包，各格分发相同的 tgz。以下 `W` 为 Git 外绝对路径。
+按[宿主恢复步骤 1–2](../../dev/beta/HOSTS.md)解压为 `control`、`site-previous`、`site-candidate`、`dist-previous` 和 `dist-candidate`。同一台机器从冻结源码各打一次普通包，各格分发相同的 tgz。
+
+打包器要求输出位于所有 Git 工作树外，主仓中的 `.lab/` 也受此限制。优先将 `PACK_ROOT` 设为 Linux 端已登记且位于 Git 外的本轮 `W` 绝对路径。若各端 `W` 都在仓内，为本轮打包单独准备仓外临时目录作为 `PACK_ROOT`。分发时将两组普通包和清单复制到各端 `W`，核对摘要后回收额外的打包临时目录。使用已登记的 `W` 时仍由 B16 回收。
 
 ```sh
-python dist-previous/dev/package_knowledge_tools.py pack --output-dir "$W/pack-previous"
-python dist-candidate/dev/package_knowledge_tools.py pack --output-dir "$W/pack-candidate"
+python dist-previous/dev/package_knowledge_tools.py pack --output-dir "${PACK_ROOT:?}/pack-previous"
+python dist-candidate/dev/package_knowledge_tools.py pack --output-dir "${PACK_ROOT:?}/pack-candidate"
 node control/dev/beta/branches.cjs site-candidate dist-candidate/himate/himate-skills "$R/branches.json"
 ```
 
@@ -268,8 +272,8 @@ python dev/beta/weekly.py report --run "$R" --preflight
 按[宿主收尾步骤](../../dev/beta/HOSTS.md)确认目录归属、唯一资料、依赖和进程。每个端侧 ID 在原机、原登记根分别预览，核对路径、字节数与保留报告位置，确认后加 `--apply` 执行。Windows 在 E 盘本地执行，SSH 组还须登录 Linux 对端执行。控制脚本在回收目标外运行。`--stopped` 是操作人对进程已退出的确认。
 
 ```sh
-python dev/beta/storage.py --root "$TEST_ROOT" --id "$ID" finish --preflight "$PREFLIGHT" --stopped
-python dev/beta/storage.py --root "$TEST_ROOT" --id "$ID" finish --preflight "$PREFLIGHT" --stopped --apply
+python dev/beta/storage.py --id "$ID" finish --preflight "$PREFLIGHT" --stopped
+python dev/beta/storage.py --id "$ID" finish --preflight "$PREFLIGHT" --stopped --apply
 ```
 
 将各端收据目录的 `storage.json` 复制到 `$R/storage/<端侧ID>/`，与 `before.json` 放在一起，最后汇总。只有原运行目录确实消失才有回收收据，预览和 `cleanup.json` 不能替代。按卷分列开始、清理前和清理后可用字节。逻辑文件大小会受硬链接影响，并行任务也会占用或释放空间，不把可用空间净增量当成本轮删除量。

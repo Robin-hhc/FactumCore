@@ -46,7 +46,7 @@ def prepare(lab, tmp_path):
     return root
 
 
-def runner_script(tmp_path, *, passed=True):
+def runner_script(tmp_path, *, passed=True, leave_extra=False, skip_cleanup=False):
     runner = tmp_path / "fake_runner.py"
     runner.write_text("""
 import argparse,json,pathlib,shutil,os
@@ -55,15 +55,34 @@ p.add_argument('--output-dir');p.add_argument('--temp-dir');p.add_argument('--cl
 p.add_argument('--profile');p.add_argument('--jobs');p.add_argument('--groups',nargs='+')
 a=p.parse_args();out=pathlib.Path(a.output_dir);out.mkdir();work=pathlib.Path(a.temp_dir);work.mkdir()
 (work/'fixture.txt').write_text('failure evidence')
+if LEAVE_EXTRA: (work.parent/'unrelated.txt').write_text('keep this')
 passed=PASSED
-removed=passed and a.cleanup_temp=='on-success'
+removed=passed and a.cleanup_temp=='on-success' and not SKIP_CLEANUP
 if removed: shutil.rmtree(work)
 (out/'summary.json').write_text(json.dumps({'passed':passed,'groups':[{'timed_out':False}],
 'python_environment':{key:os.environ.get(key) for key in ['PYTHONPATH','PYTHONHOME','PYTHONNOUSERSITE','PYTHONUSERBASE','PYTHONUTF8','PYTHONDONTWRITEBYTECODE']},
+'isolation':{key:os.environ.get(key) for key in ['GIT_CEILING_DIRECTORIES','TMP','TEMP','TMPDIR']},
 'storage':{'temp_dir':str(work),'cleanup_status':'removed' if removed else 'retained'}}))
 raise SystemExit(0 if passed else 2)
-""".replace("PASSED", repr(passed)), encoding="utf-8")
+""".replace("PASSED", repr(passed)).replace("LEAVE_EXTRA", repr(leave_extra))
+        .replace("SKIP_CLEANUP", repr(skip_cleanup)), encoding="utf-8")
     return runner
+
+
+def test_worktrees_share_main_repo_lab_and_respect_explicit_roots(lab_source, monkeypatch, tmp_path):
+    main = tmp_path / "main"
+    linked = tmp_path / "linked"
+    monkeypatch.delenv("FACTUM_TEST_ROOT", raising=False)
+    for checkout, common in ((main, ".git"), (linked, str(main / ".git"))):
+        monkeypatch.setattr(lab_source, "SOURCE", checkout)
+        monkeypatch.setattr(lab_source.subprocess, "check_output", lambda *a, **kw: common)
+        assert lab_source.root_path(None) == main / ".lab"
+    monkeypatch.setenv("FACTUM_TEST_ROOT", str(tmp_path / "from-env"))
+    assert lab_source.root_path(None) == tmp_path / "from-env"
+    assert lab_source.root_path(str(tmp_path / "cli")) == tmp_path / "cli"
+    for invalid in (main, main.parent, Path("relative")):
+        with pytest.raises(ValueError):
+            lab_source.root_path(str(invalid))
 
 
 def test_init_is_idempotent_and_does_not_adopt_historical_runs(lab, tmp_path, capsys):
@@ -83,14 +102,39 @@ def test_init_is_idempotent_and_does_not_adopt_historical_runs(lab, tmp_path, ca
 
 def test_run_success_keeps_report_and_removes_only_work(lab, monkeypatch, tmp_path):
     root = prepare(lab, tmp_path)
+    existing = str(tmp_path / "another-checkout")
+    monkeypatch.setenv("GIT_CEILING_DIRECTORIES", existing)
     monkeypatch.setattr(lab, "RUNNER", runner_script(tmp_path))
     assert lab.main(["--root", str(root), "run", "--run", "unit-one", "--groups", "query"]) == 0
-    assert not (root / "runs/unit-one/work").exists()
-    assert (root / "reports/unit-one/summary.json").is_file()
+    run = root / "runs/unit-one"
+    assert not run.exists()
+    summary = json.loads((root / "reports/unit-one/summary.json").read_text())
+    assert summary["isolation"]["GIT_CEILING_DIRECTORIES"].split(os.pathsep) == [str(root), existing]
+    assert os.environ["GIT_CEILING_DIRECTORIES"] == existing
+    assert {summary["isolation"][key] for key in ("TMP", "TEMP", "TMPDIR")} == {str(run)}
     saved = json.loads((root / "reports/unit-one/environment.json").read_text())
     assert saved["status"] == "passed" and saved["pid"] is None
     assert saved["code_revision"]["head"] == "fixed-head"
     assert lab.main(["--root", str(root), "run", "--run", "unit-one"]) == 2
+
+
+def test_auto_cleanup_does_not_sweep_unexpected_run_files(lab, monkeypatch, tmp_path):
+    root = prepare(lab, tmp_path)
+    monkeypatch.setattr(lab, "RUNNER", runner_script(tmp_path, leave_extra=True))
+    assert lab.main(["--root", str(root), "run", "--run", "extra"]) == 0
+    run = root / "runs/extra"
+    assert (run / "unrelated.txt").read_text() == "keep this"
+    assert (run / "run.json").is_file()
+    assert not (run / "work").exists()
+
+
+def test_auto_cleanup_requires_runner_confirmation(lab, monkeypatch, tmp_path):
+    root = prepare(lab, tmp_path)
+    monkeypatch.setattr(lab, "RUNNER", runner_script(tmp_path, skip_cleanup=True))
+    assert lab.main(["--root", str(root), "run", "--run", "incomplete"]) == 2
+    assert (root / "runs/incomplete/work/fixture.txt").exists()
+    row = json.loads((root / "reports/incomplete/environment.json").read_text())
+    assert row["status"] == "failed" and not row["process_cleanup_confirmed"]
 
 
 def test_failed_run_retains_evidence_clean_is_preview_then_explicit(lab, monkeypatch, tmp_path):

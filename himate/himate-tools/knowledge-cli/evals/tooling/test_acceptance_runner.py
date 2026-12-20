@@ -374,8 +374,20 @@ def small_suite(runner, monkeypatch, tmp_path, *, fail=False):
 
 
 def test_separate_temporary_files_are_removed_after_success_but_reports_remain(runner, monkeypatch, tmp_path):
-    small_suite(runner, monkeypatch, tmp_path)
+    source = small_suite(runner, monkeypatch, tmp_path)
     output, temporary = tmp_path / "reports", tmp_path / "run-work"
+    monkeypatch.setenv("NODE_COMPILE_CACHE", str(tmp_path / "outside-cache"))
+    (source / "evals/contracts/test_cache.py").write_text(
+        "import os, tempfile\n"
+        "from pathlib import Path\n"
+        "def test_caches_are_managed():\n"
+        f"    work = Path({str(temporary)!r})\n"
+        "    assert Path(tempfile.gettempdir()) == work\n"
+        "    assert {Path(os.environ[k]) for k in ('TEMP','TMP','TMPDIR')} == {work}\n"
+        "    cache = Path(os.environ['NODE_COMPILE_CACHE'])\n"
+        "    assert cache.parent == work\n"
+        "    cache.mkdir(exist_ok=True)\n"
+        "    (cache / 'entry').write_text('cache')\n", encoding="utf-8")
     code = runner.main(["--output-dir", str(output), "--temp-dir", str(temporary),
                         "--cleanup-temp", "on-success", "--jobs", "1"])
     report = json.loads((output / "summary.json").read_text(encoding="utf-8"))
@@ -383,6 +395,7 @@ def test_separate_temporary_files_are_removed_after_success_but_reports_remain(r
     assert report["storage"]["cleanup_status"] == "removed"
     assert report["storage"]["temp_dir"] == str(temporary)
     assert not temporary.exists()
+    assert not (tmp_path / "outside-cache").exists()
     assert (output / "00.xml").is_file()
     assert (output / "00.stdout.txt").is_file()
     assert not (output / "t").exists()

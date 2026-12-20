@@ -22,7 +22,7 @@
 
 验收程序的子命令、输入和报告见[验收工具说明](../../dev/acceptance/README.md)。周版使用独立的[周版运行器](../../dev/beta/weekly.py)，下方 `acceptance.py` 的 all 只覆盖稳定性与入库质量。
 
-先查看 `git status --short --branch` 和 `python dev/lab.py status`，按[资源复用规则](../README.md#复用资源隔离可写状态)选择已登记解释器、依赖和宿主。默认测试根由主仓确定，可设置 `FACTUM_TEST_ROOT` 或给准备工具传 `--root <绝对路径>`。
+先查看 `git status --short --branch` 和 `python dev/lab.py status`，按[资源复用规则](../README.md#复用资源隔离可写状态)选择已登记解释器、依赖和宿主。默认测试根是 `<主仓>/.lab/`，可设置 `FACTUM_TEST_ROOT` 或给准备工具传 `--root <绝对路径>`。
 
 ```text
 <开发仓>/
@@ -31,7 +31,7 @@
   docs/acceptance/README.md                # 本页
   docs/acceptance/openflow-e2e.md              # 稳定性流程
   docs/acceptance/ingest-quality.md            # 质量流程
-<测试根>/
+<主仓>/.lab/
   runs/<run-id>/work/               # 本轮可写状态
     cases/<case>/entries/<entry>/workspace/{library,code}/
   reports/<run-id>/                 # 冻结判据、正常请求、原始证据与独立结论

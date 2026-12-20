@@ -1,5 +1,6 @@
 # Local development state; outside the versioned section 5.3 layout.
 /.worktrees/
+/.lab/
 /.scratch/
 /himate/himate-knowledge-*/.scratch/knowledge-workflow/
 /analysis/

@@ -57,11 +57,12 @@ def main_repository():
 
 def root_path(value):
     raw = value or os.environ.get("FACTUM_TEST_ROOT")
-    root = Path(raw) if raw else main_repository().with_name(main_repository().name + "-Test")
+    project = main_repository()
+    root = Path(raw) if raw else project / ".lab"
     if not root.is_absolute():
         raise ValueError("Test root must be an absolute path")
     root = Path(os.path.abspath(root))
-    if root == Path(root.anchor) or root == main_repository() or root in main_repository().parents:
+    if root == Path(root.anchor) or root == project or root in project.parents:
         raise ValueError("Test root must be separate from the source root and its ancestors")
     no_links(root)
     return root
@@ -225,6 +226,17 @@ def code_revision():
     return {"head": head, "worktree_status": status, "runner_sha256": digest(RUNNER)}
 
 
+def run_environment(root, run):
+    # RunStorage must create work itself. The containing run already exists.
+    env = python_environment()
+    env.update(dict.fromkeys(("TEMP", "TMP", "TMPDIR"), str(run)))
+    # Fixtures without their own .git must not discover the outer checkout.
+    ceilings = env.get("GIT_CEILING_DIRECTORIES", "")
+    if str(root) not in ceilings.split(os.pathsep):
+        env["GIT_CEILING_DIRECTORIES"] = str(root) + (os.pathsep + ceilings if ceilings else "")
+    return env
+
+
 def accept(root, args):
     data = load_lab(root)
     key = args.python or data["defaults"].get("python")
@@ -251,10 +263,16 @@ def accept(root, args):
     if args.groups: command += ["--groups", *args.groups]
     code, error, summary = 2, None, {}
     try:
-        code = subprocess.run(command, cwd=SOURCE, env=python_environment()).returncode
-        summary = json.loads((report / "summary.json").read_text(encoding="utf-8"))
-        if not isinstance(summary.get("passed"), bool) or "storage" not in summary:
+        code = subprocess.run(command, cwd=SOURCE, env=run_environment(root, run)).returncode
+        result = json.loads((report / "summary.json").read_text(encoding="utf-8"))
+        if (not isinstance(result, dict) or not isinstance(result.get("passed"), bool)
+                or not isinstance(result.get("storage"), dict)
+                or result["storage"].get("temp_dir") != str(run / "work")):
             raise ValueError("Runner did not produce a managed storage result")
+        summary = result
+        if code == 0 and summary["passed"] and not args.keep_temp and (
+                summary["storage"].get("cleanup_status") != "removed" or os.path.lexists(run / "work")):
+            raise ValueError("Runner did not confirm temporary cleanup; retaining the run")
     except (OSError, ValueError, KeyboardInterrupt) as exc:
         code, error = 2, str(exc) or "Run interrupted"
     finally:
@@ -268,6 +286,9 @@ def accept(root, args):
         report.mkdir(exist_ok=True)
         json_write(run / "run.json", manifest)
         json_write(report / "environment.json", manifest)
+    if passed and not args.keep_temp and manifest["process_cleanup_confirmed"]:
+        with registry_lock(root):
+            clean_owned_run(root, identity, True, completed_receipt=manifest)
     return code
 
 
@@ -331,7 +352,7 @@ def clean(root, identity, apply):
         return clean_owned_run(root, identity, apply)
 
 
-def clean_owned_run(root, identity, apply, *, stopped_weekly=None):
+def clean_owned_run(root, identity, apply, *, stopped_weekly=None, completed_receipt=None):
     data = load_lab(root)
     run, report, manifest = read_run(root, data, identity)
     if manifest.get("pinned") or manifest.get("status") == "running" or pid_alive(manifest.get("pid")):
@@ -342,6 +363,13 @@ def clean_owned_run(root, identity, apply, *, stopped_weekly=None):
             raise ValueError("Mismatched weekly run")
     elif not manifest.get("process_cleanup_confirmed"):
         raise ValueError("Process cleanup was not confirmed; inspect this run manually")
+    if completed_receipt is not None:
+        if (manifest != completed_receipt or manifest["status"] != "passed"
+                or (report / "environment.json").read_bytes() != (run / "run.json").read_bytes()):
+            raise ValueError("Run receipt changed; inspect before cleanup")
+        if any(item.name != "run.json" for item in run.iterdir()):
+            print("Retaining unexpected files in " + str(run), file=sys.stderr)
+            return
     for resource in data["resources"].values():
         paths = [resource.get(k) for k in ["executable", "node_modules", "site", "prefix", "base_prefix"]]
         paths += resource.get("external_paths", [])
@@ -370,8 +398,13 @@ def clean_owned_run(root, identity, apply, *, stopped_weekly=None):
     result = {"run_id": identity, "path": str(run), "bytes": total, "applied": apply, "report_retained": str(report)}
     if apply:
         report.mkdir(exist_ok=True)
+        if completed_receipt is not None:
+            # Never sweep new files that appeared after the receipt check.
+            (run / "run.json").unlink()
+            run.rmdir()
+        else:
+            shutil.rmtree(run)
         json_write(report / "cleanup.json", result)
-        shutil.rmtree(run)
     return result
 
 
@@ -413,7 +446,7 @@ def status(root):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--root", help="Absolute test root, or FACTUM_TEST_ROOT; default is the main repository's sibling")
+    parser.add_argument("--root", help="Absolute test root, or FACTUM_TEST_ROOT; default is .lab in the main repository")
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("init")
     commands.add_parser("status")

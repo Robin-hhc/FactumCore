@@ -15,7 +15,7 @@ FactumCore 把项目原件和代码依据整理成可追溯的知识卡。提问
 | 安装、更新或排查 CLI 和 MCP | [执行端环境](himate/himate-tools/knowledge-cli/docs/DEPLOY.md) |
 | 理解文档、卡片与代码的关系 | [架构概览 PPT](himate/himate-knowledge-wifi-mp/docs-llm-wiki/himate-knowledge知识库架构概览.pptx) · [架构设计](himate/himate-knowledge-wifi-mp/docs-llm-wiki/HiMate知识库架构设计.md) · [工作流详解](himate/himate-knowledge-wifi-mp/docs-llm-wiki/HiMate知识库详细设计.md) |
 
-`main` 提供空库模板。新建知识库时先配置代码范围，再上传原件并完成入库。要复现实例，请按[分支约定](AGENTS.md#分支约定)使用 `test` 样本。
+`main` 提供空库模板。新建知识库时先配置代码范围，再上传原件并完成入库。要复现实例，请从主仓[导出 test 样本](docs/README.md#从-test-导出样本)。
 
 ## 开发与维护
 

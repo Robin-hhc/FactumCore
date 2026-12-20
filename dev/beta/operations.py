@@ -179,6 +179,7 @@ def isolated_environment(work, node):
         'HIMATE_KNOWLEDGE_PYTHON': sys.executable, 'PYTHONDONTWRITEBYTECODE': '1',
         'PYTHONUTF8': '1', 'PIP_NO_INDEX': '1', 'PIP_CONFIG_FILE': os.devnull,
         'GIT_CONFIG_NOSYSTEM': '1', 'GIT_CONFIG_GLOBAL': os.devnull, 'GIT_ALLOW_PROTOCOL': '',
+        'GIT_CEILING_DIRECTORIES': str(work.parent),
         'HF_HUB_OFFLINE': '1', 'TRANSFORMERS_OFFLINE': '1'
     }
 

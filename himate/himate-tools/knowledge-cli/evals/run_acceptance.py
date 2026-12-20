@@ -78,7 +78,8 @@ def execute_pytest(command, environment, timeout):
     # Inherited pipes can keep Windows communicate reader threads alive after a
     # timeout; closing those pipes can then block on the reader's buffered lock.
     # Ordinary temporary files have no reader threads and retain flushed output.
-    with tempfile.TemporaryFile(buffering=0) as stdout, tempfile.TemporaryFile(buffering=0) as stderr:
+    tmp = environment.get("TMPDIR")
+    with tempfile.TemporaryFile(buffering=0, dir=tmp) as stdout, tempfile.TemporaryFile(buffering=0, dir=tmp) as stderr:
         process = subprocess.Popen(command, cwd=ROOT, env=environment, stdout=stdout, stderr=stderr,
                                    start_new_session=os.name != "nt",
                                    creationflags=subprocess.CREATE_NEW_PROCESS_GROUP if os.name == "nt" else 0)
@@ -179,6 +180,11 @@ def main(argv=None):
     output = storage.output
     env = dict(os.environ, HIMATE_TEST_TMP=str(storage.temporary / "unittest-tmp"),
                HIMATE_ACCEPTANCE_TEMP_ROOT=str(storage.temporary))
+    if storage.separate:
+        # The owned directory exists now. Include subprocess and Node caches in its cleanup.
+        env.update(dict.fromkeys(("TEMP", "TMP", "TMPDIR"), str(storage.temporary)))
+        if "NODE_COMPILE_CACHE" in env:
+            env["NODE_COMPILE_CACHE"] = str(storage.temporary / "node-compile-cache")
     if args.capabilities_root is not None:
         env["HIMATE_TEST_CAPABILITIES_ROOT"] = str(args.capabilities_root.resolve())
     # Selection belongs to this command, not a hidden inherited -k/-m/-x.

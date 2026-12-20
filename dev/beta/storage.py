@@ -88,7 +88,7 @@ def finish(root, identity, preflight, stopped, apply=False):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--root", type=Path, required=True)
+    parser.add_argument("--root", type=Path, help="Absolute lab root, or FACTUM_TEST_ROOT; defaults to .lab in the main checkout")
     parser.add_argument("--id", required=True)
     actions = parser.add_subparsers(dest="action", required=True)
     start = actions.add_parser("begin")

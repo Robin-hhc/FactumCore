@@ -72,6 +72,17 @@ function loadConfig(filename) {
 
 function environment(config, inherited = process.env) {
   const env = { ...inherited };
+  // A standalone fixture under an in-repository lab must not inherit its outer Git checkout.
+  for (let dir = config.home; dir !== path.dirname(dir); dir = path.dirname(dir)) {
+    if (['hosts', 'runs'].includes(path.basename(dir)) && fs.existsSync(path.join(path.dirname(dir), 'lab.json'))) {
+      const lab = path.dirname(dir);
+      const prior = env.GIT_CEILING_DIRECTORIES || '';
+      if (!prior.split(path.delimiter).includes(lab)) {
+        env.GIT_CEILING_DIRECTORIES = prior ? lab + path.delimiter + prior : lab;
+      }
+      break;
+    }
+  }
   const codexHome = config.codexHome || inherited.CODEX_HOME || path.join(os.homedir(), '.codex');
   // Windows environment names are case-insensitive; remove legacy pins in any casing.
   for (const key of Object.keys(env)) if (/^OPENFLOW_/i.test(key) || /^npm_config_prefix$/i.test(key)) delete env[key];

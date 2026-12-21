@@ -25,7 +25,7 @@
 ## 两次同步的职责
 
 1. **宿主补记到执行端。** 各宿主调用 CLI 产生的正常检索和读取由 CLI 直接记账。宿主只补报缓存命中等未记读卡和最终引用，使用稳定事件 ID 和内容摘要去重。`usage sync` 消费宿主已有的事件，收到对应确认后才能清除。漏采标记也要确认，即使没有事件也要显示覆盖不完整。
-2. **执行端上报接收器。** 每个执行端的 `state/usage.sqlite` 保存在工具状态目录，与可重建的知识索引分离。Windows 经 Samba 选目录、SSH 执行时，权威统计留在 Linux。多个宿主共用同一存储只按一份统计源计算。每日任务读取一致快照，在序列化和传输前释放活动数据库连接。
+2. **执行端上报接收器。** 最初按执行账户共用 `state/usage.sqlite`，现按实际知识根拆为各库的 `artifacts/usage.sqlite`，避免并发访问不同库时争用同一写锁。Windows 经 Samba 选目录、SSH 执行时，权威统计留在 Linux。多个宿主共用同一存储只按一份统计源计算。每日任务读取一致快照，在序列化和传输前释放活动数据库连接。
 
 [本地存储](https://github.com/Robin-hhc/FactumCore/blob/cc9afeb88edc46b7eec64cc393ffe9fbde25c516/himate/himate-tools/runtime/himate_knowledge/usage.py#L29)、[日表与逐卡计数](https://github.com/Robin-hhc/FactumCore/blob/cc9afeb88edc46b7eec64cc393ffe9fbde25c516/himate/himate-tools/runtime/himate_knowledge/usage.py#L71)、[事件去重](https://github.com/Robin-hhc/FactumCore/blob/cc9afeb88edc46b7eec64cc393ffe9fbde25c516/himate/himate-tools/runtime/himate_knowledge/usage.py#L159)以及[汇总输出](https://github.com/Robin-hhc/FactumCore/blob/cc9afeb88edc46b7eec64cc393ffe9fbde25c516/himate/himate-tools/runtime/himate_knowledge/usage.py#L255)保留了当时实现。已有计数直接落入聚合表，无法重建完整原始事件流，因此首版选择按日覆盖累计值。
 

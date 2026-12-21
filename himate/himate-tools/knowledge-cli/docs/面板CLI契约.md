@@ -33,7 +33,7 @@ CLI 在实际执行端自动统计成功的检索和读卡。`search`、`read`�
 
 宿主将实际缓存命中补为 `cache_read`，将完成回答的实际知识卡引用补为 `citation`。按消息和卡去重后使用稳定事件ID。真实执行的 CLI 读卡已自动记录，不再补一条缓存读取。宿主内部预取、人工预览等后台读操作使用 `--usage-origin background` 排除工具使用计数。实际 Agent 工具调用沿用默认 `tool`。这按操作性质区分，不按使用哪种 harness 排除。
 
-统计保存在执行账户的工具状态目录 `state/usage.sqlite`，与知识库的 `artifacts/knowledge.sqlite` 分开。源码启动使用该账户的 `~/.himate/knowledge/state/usage.sqlite`。Windows 绑定 Samba 时，通过既有 SSH 链路在 Linux 执行并读写统计，不从 Windows 打开 Samba 上的统计库。统计未启用过时 `summary` 不创建目录或索引。存储不可用时显式报 `USAGE_UNAVAILABLE`，不返回伪零。自动计数写入失败仅向 stderr 给出 `USAGE_RECORD_FAILED`，不影响知识查询结果。可保存时会留下保守的缺口标记。
+概览按当前知识根读取 `artifacts/usage.sqlite`，与检索索引 `artifacts/knowledge.sqlite` 分开。多个项目访问同一路径时共享计数，不同库中同名卡的计数和事件去重相互独立。旧版历史按根[首次访问时迁移](USAGE-COLLECTION.md)。Windows 绑定 Samba 时，通过既有 SSH 链路在 Linux 执行并读写统计，不从 Windows 打开 Samba 上的统计库。统计未启用过时 `summary` 不创建目录或索引。存储不可用时显式报 `USAGE_UNAVAILABLE`，不返回伪零。直接检索和读卡记账的 SQLite 锁等待超时设置为 150 毫秒。自动计数写入失败仅向 stderr 给出 `USAGE_RECORD_FAILED`，不影响知识查询结果。可保存时会留下保守的缺口标记。
 
 `usage sync` 仅向当前本机或SSH执行端保存补充事件。两个命令均不连接汇总平台、不创建上传任务，不保存查询文本、回答正文或源码内容。
 

@@ -40,6 +40,9 @@ config.local.yml
 !/himate/himate-knowledge-wifi-mp/.build/README.md
 /himate/himate-knowledge-wifi-mp/artifacts/*
 !/himate/himate-knowledge-wifi-mp/artifacts/README.md
+/himate/himate-knowledge-*/artifacts/usage.sqlite
+/himate/himate-knowledge-*/artifacts/usage.sqlite-*
+/himate/himate-knowledge-*/artifacts/usage-gap-*
 
 # Retain historical evidence paths; new receipts live under artifacts/.
 # Historical source caches and local operation records stay private.

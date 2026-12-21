@@ -326,7 +326,7 @@ class Matrix:
         if (cli_package / 'runtime/deployment/team-usage-policy.json').exists():
             raise ValueError('Use a test build without an external usage endpoint')
         # Reuse the installed npm launcher and its unmodified postinstall, but
-        # give it an entirely separate installation, state and usage DB.
+        # isolate its installation and account state. Each fixture root owns its usage DB.
         subprocess.run([self.args.node, cli_package / 'distribution/npm/install.js'],
                        cwd=self.work, env=self.env, check=True, capture_output=True, timeout=60)
         self.report['manifest_sha256'] = digest(self.work / 'HOME/.himate/knowledge/runtime/manifest.json')

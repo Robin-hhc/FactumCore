@@ -65,10 +65,15 @@ MLD 素材是合成的实验协议，数值均非 IEEE 规范要求。可用 `--
 
 确认根 `AGENTS.md`、Git 状态和资源登记，按[开发指南](../README.md)复用已登记环境。测试根尚未初始化时先执行 `python dev/lab.py init`。候选 CLI、Skills、Workflow 来自同一冻结版本。需要 OpenFlow 时使用已有[统一宿主启动器](../README.md#openflow-固定宿主)，不复制完整依赖，也不重置其他活动宿主。
 
-```text
+```powershell
 python dev/acceptance.py list --suite quality
-python dev/acceptance.py prepare --suite quality --run <新run-id> --cases baseline cross-domain-split
+$runId = "quality-" + [guid]::NewGuid().ToString("N")
+$prepared = python dev/acceptance.py prepare --suite quality --run $runId --cases baseline cross-domain-split | ConvertFrom-Json
+if ($LASTEXITCODE) { throw '准备失败，保留本轮记录并核查' }
+$prepared.report
 ```
+
+在本次会话内保存准备结果中的 `cleanup_token`，供最后一步核对运行归属。这里让 PowerShell 将结果留在内存中。不要把完整准备结果写入报告、终端录制、命令历史或仓库。登记文件只记录令牌摘要。令牌遗失、旧运行缺少令牌或需要把现场交给其他人时，保留现场供核查。
 
 示例只选两项；省略 `--cases` 准备全部质量用例。全局 `--root <测试根绝对路径>` 放在命令前，例如 `python dev/acceptance.py --root <测试根绝对路径> prepare ...`。运行 ID 必须尚不存在，准备失败的部分现场也保留，不重用同一 ID 静默覆盖。
 
@@ -207,4 +212,23 @@ l2 再进入时用对应 entry，不能跨用 direct 的首轮结果。若从真
 
 确认自然终态及 active/等待/待办，保存必要源材料、前后快照、候选/审阅各版、当前发布回执、真实模型证据和独立评分；有再次进入时保留 base 及全部 round。失败及未解释差异保留复现，不删除共享环境、历史报告、正式知识库或仍在运行的宿主。报告写清保留原因、人工介入、未覆盖范围及 Git 修改范围。
 
-prepare 的 owner 登记默认 pin，`process_cleanup_confirmed=false`；report 只汇总取证和评分，不自动将运行标为已结束或可清理。回收前须另核实际宿主绑定、进程、唯一资料与证据，按[开发规范](../README.md#回收与证据)单独处理，不能以 release pin 代替这些确认。本次套件沉淀若只跑工具冒烟而未执行真实模型，其状态保留 prepared/frozen 供复用，模型用例仍标 NOT_RUN，不能为回收便利写成业务已完成。
+`prepare` 默认保留现场并设置初始 pin。`report` 只汇总取证和评分。准备继续复用的现场维持 prepared/frozen，未执行的模型用例维持 NOT_RUN。确定本轮结束后，先按[开发规范](../README.md#回收与证据)转存唯一证据，核实本轮所有工作流、会话待答和观察进程均已结束，解除宿主对临时工作区及知识根的绑定。不要仅凭观察超时判断工作流已停止。
+
+在原会话执行 `report --run <run-id>` 后预览回收范围。评分证据引用必须指向回收后仍可读的位置。以下示例沿用准备时的 PowerShell 变量。检查返回的运行目录、字节数、保留的报告和证据路径，再给同一条 `finish` 命令追加 `--apply` 重跑。
+
+```powershell
+python dev/acceptance.py report --run $runId
+if ($LASTEXITCODE) { throw '报告失败，保留现场' }
+$prior = $env:FACTUM_RUN_TOKEN
+try {
+    $env:FACTUM_RUN_TOKEN = $prepared.cleanup_token
+    python dev/acceptance.py finish --run $runId --stopped --release-pin
+    if ($LASTEXITCODE) { throw '收尾未完成，请保留现场' }
+} finally {
+    $env:FACTUM_RUN_TOKEN = $prior
+}
+```
+
+`--stopped` 表示已经人工核实停用和解绑，命令本身不停止工作流。`--release-pin` 只能解除创建时的初始保留，后续人工 pin 仍受保护。未加 `--apply` 时不解除 pin，也不删除现场。准备素材阶段返回 `PREPARATION_FAILED` 时不能生成报告。保留返回的令牌，核查后如决定放弃，跳过报告步骤，使用下述中止路径。
+
+正常收尾会复核本轮最近保存的汇总、清单及当前评分。若后续补录过证据或调整过评分，重新执行 `report`。如明确放弃一次未完成的尝试，在预览和执行命令中都加上 `--reason "具体中止原因"`，保留已有报告及中止记录。该操作不会补写业务完成记录或更改原评分。仍有活跃任务、待答、无法核实的宿主观察、驱动锁或运行归属不符时，先核实并保留现场，不能借中止原因跳过检查。

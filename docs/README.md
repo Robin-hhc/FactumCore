@@ -238,7 +238,45 @@ node dev/openflow_host.cjs <launch.json绝对路径>
 
 ## 回收与证据
 
-每轮记录源提交、资源引用、测试选择、独立可写目录、PID/状态、pin 与报告位置。报告包含结果、失败/跳过、人工介入、环境和未验证范围。大解析输出或临时快照回收前，先把复现输入摘要、关键产物和必要截图转存到报告目录。
+每个任务在每台执行机登记新 ID。不同 Agent 可以共用已登记的只读依赖，不能共用可写目录、宿主状态、端口或临时 Git 工作树。并行执行器可在本轮进程设置稳定且互不相同的 `FACTUM_AGENT_ID`。未设置时尝试使用 Codex 线程或会话标识。已有归属的运行不能换身份回收。无身份信息时仍要核对实际使用者，不凭目录名认领。
+
+| 场景 | 登记与保留 | 收尾 |
+| --- | --- | --- |
+| 日常回归 | `lab.py run`，复现时加 `--keep-temp` | 成功自动回收。失败、超时、进程未确认或额外文件留场，查看报告与提示 |
+| 临时联调、宿主、手工导出 | `lab.py begin`，仅使用返回的 `work` | `lab.py finish` 校验本轮令牌、停用确认和留存证据 |
+| [质量验收](acceptance/ingest-quality.md) | `acceptance.py prepare` 默认固定保留 | 报告归档、核实工作流和绑定后用 `acceptance.py finish` |
+| [周 Beta](acceptance/weekly-beta.md#b16-释放-e-盘和两端临时空间) | 各机分别 `beta/storage.py begin`，SSH 端在 Linux 登记 | 保持 B16 的预检和 `finish`。明确放弃时用专用 `abort`，不能生成通过凭据 |
+
+每轮记录提交、资源引用、执行机、任务负责人、运行 ID、PID、pin 与报告位置。将可再生成的源码、安装目标、测试账户、数据库、模型输出、临时缓存和大压缩包放在本轮 `work`。报告留结果、失败/跳过、环境、人工介入、未验证范围、必要截图及复现所需的摘要和唯一材料。先转存、核实引用可读，再停用并回收。不要把整份工作区复制到报告、宿主或 `.scratch` 留底。
+
+### 手工试验
+
+`lab.py begin` 默认生成唯一 ID，显式传入的 `--run` 也必须未被使用。以下 PowerShell 示例分别在开工、试验结束后执行，令牌留在控制会话内。不要将完整返回值写入日志、报告或命令历史。
+
+```powershell
+$session = python dev/lab.py begin | ConvertFrom-Json
+if ($LASTEXITCODE) { throw '运行登记失败' }
+$Work = $session.work
+$Report = $session.report
+# 只在 $Work 下创建试验副本，将真实验证结果另存为 $Report/result.json
+```
+
+确认工作流、宿主、测试源、安装进程和本轮端口转发已停止，共享使用方已退出。解除本轮的绑定、临时挂载和目录链接，不操作链接目标。回收命令从工作区外的开发仓执行。以下片段先只预览，核对返回的绝对路径、字节数与证据摘要后，给同一条 `finish` 命令追加 `--apply` 再运行。
+
+```powershell
+$prior = $env:FACTUM_RUN_TOKEN
+try {
+    $env:FACTUM_RUN_TOKEN = $session.cleanup_token
+    python dev/lab.py finish --run $session.run_id --stopped --evidence result.json
+    if ($LASTEXITCODE) { throw '保留现场，请核对本轮使用者与报告' }
+} finally {
+    $env:FACTUM_RUN_TOKEN = $prior
+}
+```
+
+`--evidence` 必须是本轮报告内非空的独立文件。若已决定放弃且失败证据转存完毕，用 `--reason "中止原因"` 替换它。`--stopped` 是执行人的确认，命令不会代停服务。启动时指定的 `--keep-temp` 需要显式 `--release-pin`，后加的人工 pin 仍须由原执行者另行解除。令牌丢失、身份不符、仍需体验或无法核实唯一资料时保留并记录。命令成功后检查 `reports/<id>/cleanup.json` 和运行目录实际状态。
+
+### 日常回归及遗留盘点
 
 单独运行 Knowledge MCP 的 Node 测试时，将 `KNOWLEDGE_TEST_PYTHON` 指向已登记的 Python 解释器，将 `KNOWLEDGE_MCP_TEST_ROOT` 指向本轮新建的隔离目录。不要传入整个 `.lab/` 或正式知识根。独立运行的测试由调用者保存日志，确认子进程退出后只回收本轮临时目录。
 
@@ -247,11 +285,11 @@ python dev/lab.py clean --run <run-id>
 python dev/lab.py clean --run <run-id> --apply
 ```
 
-第一条仅预览。第二条只处理本工具有所有权登记、已结束、进程不活跃、未 pin 的单次运行，不删除共享资源、宿主、业务知识根或报告。清理和 pin 更改使用同一运行锁，进程探活不向目标进程发送终止信号。需要解除人工保留时先核对用途，再使用 `pin --run <run-id> --release`。
+第一条仅预览。第二条只处理已登记、已结束、确认进程退出且未 pin 的日常运行。手工、质量、周版分别走对应入口。清理和 pin 更改共用登记锁，锁忙时等待后重试，不代删锁文件。解除人工保留前先核对用途，再用 `pin --run <run-id> --release`，带令牌的运行须提供同一令牌。
 
-周版按 [B16](acceptance/weekly-beta.md#b16-释放-e-盘和两端临时空间)完成预检与各端回收。质量验收按[质量流程](acceptance/ingest-quality.md)保留默认 pin，报告生成后仍需核实绑定和进程。手工试验和长期保留的状态要单独收尾，确认没有使用方且必要证据已转存后，只回收本轮可再生成的副本、导出包和缓存。未经登记的目录不交给 `lab.py clean`。
+`status` 仅列登记、剩余空间和保留情况。查看 `retention.check_interrupted` 复核记录仍在运行但 PID 已消失的任务，`review_only` 也列出保留满七天的运行。需要盘点时加 `--usage`，读取各区域及运行的逻辑字节数、跳过项、工作树和未被默认配置或运行直接引用的资源。逻辑大小含重复硬链接，不能当作实际可释放容量。共享宿主、外部工作树也可能在使用这些资源。盘点不会自动删除，时间和容量都不能作为删除依据。
 
-失败保留少量完整复现。可按最近两份和约七天列出整理候选，但当前入口不按 TTL 自动扫删历史目录。活动运行、用户体验、未处理失败、无所有权标记的旧目录、archive 和唯一业务资料均需单独核对。
+收尾时分开报告业务结果和空间回收结果。未回收时注明运行 ID、路径、占用、责任人、保留原因与下一次复查节点。失败复现按需留存，问题关闭后核对。未登记目录、历史备份、用户体验环境、共享资源及未提交资料需单独核实和授权。临时工作树先核对 `git worktree list`、状态与提交去向，确认本轮已用完后按精确路径正常移除。
 
 常驻资源先按 15–25 GiB、临时运行总量约 10 GiB 规划，业务语料和旧归档另算。这是容量目标，迁移后按卷可用空间复核；不是越过 pin 或删除失败证据的阈值。新建完整安装或大语料压力验证前先看 `status`，确认空间、环境复用和回收安排。
 

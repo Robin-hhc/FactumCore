@@ -7,6 +7,7 @@
 1. 用 `git status --short --branch` 确认分支和已有修改，保留其他任务的代码、原件、卡片及来源登记。在 `main` 上执行 `git pull --ff-only origin main`；已有修改阻碍更新时先确认归属，不使用 reset、clean 或 stash 掩盖现场。
 2. 用 `python dev/lab.py status` 查看已登记环境，再按下表选择验证范围。所有工作树默认共享 `<主仓>/.lab/`，首次使用执行 `python dev/lab.py init`。测试根由 Git 忽略，不提交、不随源码打包。需要自定义时使用 `FACTUM_TEST_ROOT` 或 `--root <绝对路径>`。
 3. 沿用平台、解释器版本及依赖锁匹配的资源。普通验证只新建可写状态，不逐轮复制完整仓库、vendor、OCR 模型或 Python 环境；安装/升级验证才使用干净安装目标。工作树的 Node 依赖直接引用已登记实体，不串联多级目录链接。OpenFlow 使用统一宿主启动器，同时隔离应用数据和每宿主的平台状态目录。
+4. 开工时确定本轮资源归属与收尾方式。各 Agent、各执行端分别登记新 ID，独占可写目录、端口和进程。日常、质量和周版各用原入口。其他手工验证先用 `python dev/lab.py begin`，将可重建的样本、临时宿主、安装目录、缓存、导出包放入返回的 `work`，证据存入 `report`。令牌只交给本轮控制进程，禁止写入日志、报告或仓库。[命令与示例](docs/README.md#回收与证据)
 
 ## 选择验证场景
 
@@ -32,7 +33,7 @@ WiFi 知识根位于 `himate/himate-knowledge-wifi-mp/`。
 
 仓库协作者从最新 `main` 创建功能分支，按[贡献指南](CONTRIBUTING.md)提交 PR，获得至少一人批准后合入。仓库管理员保留直接推送权限。下文同步 `test` 的步骤由维护者在改动进入远端 `main` 后执行。
 
-按上述场景完成自测。统一入口将报告放入测试根的 `reports/<run-id>`，临时状态放入 `runs/<run-id>/work`；需要直接调用底层 runner 时，显式分开 `--output-dir` 和 `--temp-dir`。[验收命令](himate/himate-tools/knowledge-cli/evals/README.md#执行)
+按上述场景完成自测。统一入口将报告放入测试根的 `reports/<run-id>`，临时状态放入 `runs/<run-id>/work`。直接调用底层 runner 时，在本轮两处分别指定新的 `--output-dir` 和 `--temp-dir`，常规验证显式传 `--cleanup-temp on-success`。[验收命令](himate/himate-tools/knowledge-cli/evals/README.md#执行)
 
 自测通过后检查 `git diff --cached` 和 `git diff --cached --check`。开发代码、相关测试、文档及受影响的发行锁随提交更新，确认原件目录、卡片目录和来源登记仍是空库模板。提交、推送和合入均以本轮用户授权为准；获得发布授权后执行对应步骤，不能把自测通过当作发布授权。
 
@@ -70,8 +71,9 @@ git worktree remove .worktrees/test-sync
 
 ## 收尾与本地记录
 
-- `dev/lab.py run` 成功后默认自动回收本轮临时状态，报告保留。需要现场时启动前传 `--keep-temp`，已结束运行可用 `pin`。失败保留复现，运行中不修改 pin。周版、质量验收和手工试验按[回收与证据](docs/README.md#回收与证据)单独收尾。
-- 活动运行、共享依赖、宿主数据、正式知识库、旧开发备份和没有所有权标记的历史目录不由运行清理命令删除。迁移或清理这些目录前，核对精确路径、运行引用、Git 状态及唯一资料；保留未提交修改。
-- 报告写明代码提交、执行端、依赖与模型版本、场景、结果、跳过/失败、人工介入和未验证范围；指向被回收目录的证据先转存到报告目录。结束前确认临时目录的回收或保留原因，以及 Git 改动范围。
+1. **结束、失败、中断都要核对现场。** 只停止自己启动的任务、浏览器、端口转发、测试源和临时宿主，核对工作流、绑定和使用者。先将必要证据转存并验证可读。失败、仍需体验或归属不清时保留现场，说明责任人、原因和复查节点。
+2. **按原入口收尾。** `lab.py run` 成功默认自动回收，保留现场用 `--keep-temp`。手工运行用 `lab.py finish`，质量用 `acceptance.py finish`，周版按 B16 在 Windows 和 Linux 各端分别收尾。显式回收先预览单个 ID，核对路径和字节数后才传 `--apply`。中止不得记为验收通过。[操作手册](docs/README.md#回收与证据)
+3. **不得跨任务清理。** 同一账号、同一主仓、目录过旧、PID 已消失均不足以认领资源。不得批量扫删、抢锁、代解 pin 或沿链接删除共享依赖。常驻宿主、正式知识库、历史备份和未登记目录另行核对并获授权。临时 Git 工作树只对本轮已确认无唯一改动、无需继续使用的路径执行 `git worktree remove`，不强制移除。
+4. **验证结果和回收结果分开汇报。** 核实运行目录已消失或记录保留位置，检查 `git status --short --branch` 与本轮工作树。大规模验证前后各端查看 `python dev/lab.py status`，按需加 `--usage` 只读盘点。报告写明提交、执行端、依赖与模型版本、结果、跳过/失败、人工介入及未验证范围。
 
 SDD 设计和任务说明放在 `.scratch/sdd/`，其中不保留完整运行环境。可复用资源与验证产物按[标准目录](docs/README.md#标准目录)管理。有 OpenFlow 仓库权限时可查阅[知识库工作台联动记录 PR #29](https://github.com/xmkid/OpenFlow/pull/29)，对应合并提交 `2d952309`。

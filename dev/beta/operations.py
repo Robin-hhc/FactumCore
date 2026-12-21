@@ -7,7 +7,7 @@ collector runs on loopback and crontab is a private file adapter.
 
 import argparse
 import ast
-from contextlib import contextmanager
+from contextlib import contextmanager, ExitStack, suppress
 from datetime import datetime, timezone
 import hashlib
 import json
@@ -165,15 +165,15 @@ def coverage(report):
     return passed and all(row['outcome'] in {'PASS', 'EXPECTED_BLOCK'} for row in report['steps'])
 
 
+@contextmanager
 def isolated_environment(work, node):
     home = work / 'HOME'
     home.mkdir(mode=0o700)
     private_bin = work / 'bin'
-    private_bin.mkdir()
-    (private_bin / 'node').symlink_to(node)
+    private_bin.mkdir(mode=0o700)
     # Do not inherit GIT_DIR, GIT_CONFIG_*, proxies, Python paths, scheduler
     # settings, npm configuration or an operator's knowledge profile.
-    return {
+    env = {
         'HOME': str(home), 'XDG_CONFIG_HOME': str(home / '.config'),
         'PATH': f'{private_bin}:/usr/bin:/bin', 'LANG': 'C.UTF-8', 'TMPDIR': str(work),
         'HIMATE_KNOWLEDGE_PYTHON': sys.executable, 'PYTHONDONTWRITEBYTECODE': '1',
@@ -182,6 +182,25 @@ def isolated_environment(work, node):
         'GIT_CEILING_DIRECTORIES': str(work.parent),
         'HF_HUB_OFFLINE': '1', 'TRANSFORMERS_OFFLINE': '1'
     }
+    # Keep /usr/bin/env node pinned without exposing other commands from the
+    # installation. B16 rejects external links, so this one lives only for the
+    # duration of the probe. Pin both Linux inodes in case a path is replaced.
+    with ExitStack() as handles:
+        directory = os.open(private_bin, os.O_DIRECTORY | os.O_NOFOLLOW)
+        handles.callback(os.close, directory)
+        os.symlink(node, 'node', dir_fd=directory)
+        link = os.open('node', os.O_PATH | os.O_NOFOLLOW, dir_fd=directory)
+        handles.callback(os.close, link)
+        if os.readlink('', dir_fd=link) != os.fspath(node):
+            raise ValueError('Unexpected private Node launcher. Inspect before running.')
+        try:
+            yield env
+        finally:
+            with suppress(FileNotFoundError):
+                current = os.stat('node', dir_fd=directory, follow_symlinks=False)
+                if not os.path.samestat(current, os.fstat(link)):
+                    raise ValueError('Private Node launcher was replaced. Inspect before cleanup.')
+                os.unlink('node', dir_fd=directory)
 
 
 class Stdio:
@@ -254,12 +273,6 @@ class Matrix:
         write(self.work / 'commands.json', json.dumps(self.report, ensure_ascii=False, indent=2) + '\n')
 
     def prepare(self):
-        for key in ('cli', 'node', 'mcp', 'collector'):
-            file = Path(getattr(self.args, key)).resolve(strict=True)
-            if not file.is_file():
-                raise ValueError(f'Expected a file for --{key}')
-            setattr(self.args, key, file)
-        self.env = isolated_environment(self.work, self.args.node)
         cli_package = self.args.cli.parents[2]
         mcp_package = self.args.mcp.parents[1]
         for package, name, entry in ((cli_package, 'cli', 'distribution/npm/knowledge.js'),
@@ -708,9 +721,15 @@ class Matrix:
 
     def run(self):
         try:
-            self.prepare()
-            self.fixture()
-            self.run_tools()
+            for key in ('cli', 'node', 'mcp', 'collector'):
+                file = Path(getattr(self.args, key)).resolve(strict=True)
+                if not file.is_file():
+                    raise ValueError(f'Expected a file for --{key}')
+                setattr(self.args, key, file)
+            with isolated_environment(self.work, self.args.node) as self.env:
+                self.prepare()
+                self.fixture()
+                self.run_tools()
             if not coverage(self.report):
                 raise ValueError('Execution did not cover the advertised CLI and MCP interfaces')
             self.report['status'] = 'PASS'

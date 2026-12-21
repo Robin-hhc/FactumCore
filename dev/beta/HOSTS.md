@@ -88,7 +88,7 @@ ssh.exe -N -T -o ExitOnForwardFailure=yes -R ('127.0.0.1:{0}:127.0.0.1:{0}' -f $
 
 比对两端同一文件摘要。Linux 执行端的 HOME、npm prefix 和缓存须属于本格隔离账户，冷启前其中无 CLI 和受管 MCP。Windows 宿主的环境变量不会自动改变 SSH 登录账户。用 SSH MCP 实际连接的账号和非交互 shell 核对 PATH，避免仅交互终端可见。
 
-在第二个终端验证 Linux 端只在 127.0.0.1 监听。若产生对外监听，立即关闭本轮隧道。先确认远端 @himate:registry 为空、undefined 或与本轮回环源一致，再用独立探测缓存查版本与 integrity，对照 registry.json。
+在第二个终端验证 Linux 端只在 127.0.0.1 监听。若产生对外监听，立即关闭本轮隧道。先确认远端 @himate:registry 为空、undefined 或与本轮回环源一致，再用独立探测缓存查版本与 integrity，对照 registry.json。下例的远端 HOME 须在本轮已登记的 work 内。若隔离账户位于外部，改用本轮 work 的绝对路径存放探测缓存。
 
 ```powershell
 ssh.exe beta-cold 'ss -lnt | grep 14873; curl --noproxy "*" -fsS http://127.0.0.1:14873/-/ping'
@@ -99,6 +99,8 @@ ssh.exe beta-cold 'npm view @himate/knowledge-mcp version dist.integrity --json 
 ## 4. 私有 launch.json 与能力包
 
 在宿主本格目录保存 launch.json。使用[统一启动器](../openflow_host.cjs)。以下是 Linux 冷装示例，每次启动使用新的状态文件和停止标记。
+
+临时宿主的 home 放在本端已登记的 `runs/<id>/work` 下。启动器将临时目录和 npm、pip 缓存放在本轮宿主的 `platform-data`，已指定在同一 work 内的私有缓存沿用原路径。常驻宿主保持既有缓存配置。收尾令牌不传给宿主。
 
 ```json
 {
@@ -196,6 +198,8 @@ node control/dev/openflow_host.cjs launch.json
 4. 交给 [browser.cjs](browser.cjs) 或实际页面。Windows 格的 root、otherRoot 使用映射盘或 UNC，remoteRoot、otherRemoteRoot 填实际 Linux 路径，Linux 格直接用本机绝对路径。按[周验收](../../docs/acceptance/weekly-beta.md)填写各工作区并完成重启及三项目检查。只运行一套业务宿主和一个模型流程。
 
 ## 6. 保留现场、升级和收尾
+
+B15、B17、B18 会在各自工作目录的 `bin/node` 临时链接指定的 Node，正常退出或抛出异常时自动断开。强制终止后若仍有链接，先核对该轮进程已退出、路径归属和目标。无法确认或链接已被替换时保留现场，勿删除共享的 Node 程序。
 
 1. 在另一终端创建当前 stopFile，例如 Linux 的 `touch stop-01` 或 PowerShell 的 `New-Item -ItemType File -Path stop-01`。等到 stateFile 为 stopped，确认对应 PID 退出且端口释放。保留旧记录，新建 launch-02.json 并改用 state-02.json 和 stop-02。
 2. 升级格第一次重启只把 site 切换到候选程序，使用标准启动器。保留 home、data、executionHome、npmBin、SSH 配置、原账户、源地址、历史会话和旧能力包。不要提前更换旧 Skill、手动更新工具或重建会话。

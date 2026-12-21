@@ -20,6 +20,39 @@ function rejectLinkedAncestors(filename) {
   }
 }
 
+function nearestLab(home) {
+  for (let dir = home; dir !== path.dirname(dir); dir = path.dirname(dir)) {
+    if (['hosts', 'runs'].includes(path.basename(dir)) && fs.existsSync(path.join(path.dirname(dir), 'lab.json'))) {
+      return path.dirname(dir);
+    }
+  }
+}
+
+function registeredWork(home) {
+  const root = nearestLab(home);
+  if (!root) return;
+  const [area, id, name] = path.relative(root, home).split(path.sep);
+  if (area !== 'runs' || !id || name !== 'work') return;
+  const run = path.join(root, area, id);
+  const registry = path.join(root, 'lab.json'), manifest = path.join(run, 'run.json');
+  if (!fs.existsSync(manifest)) return;
+  rejectLinkedAncestors(registry);
+  rejectLinkedAncestors(manifest);
+  const lab = JSON.parse(fs.readFileSync(registry, 'utf8'));
+  const row = JSON.parse(fs.readFileSync(manifest, 'utf8'));
+  if (lab.schema_version === 1 && row.schema_version === 1 && lab.owner_id && row.owner_id === lab.owner_id
+      && row.run_id === id && row.run_dir === run) return path.join(run, 'work');
+}
+
+function stripInherited(env, runWork) {
+  // Environment names are case-insensitive on Windows. The cleanup token is
+  // private to the controller, including when it starts a persistent host.
+  for (const key of Object.keys(env)) {
+    if (/^OPENFLOW_|^(?:NPM_CONFIG_PREFIX|FACTUM_RUN_TOKEN)$/i.test(key)
+        || (runWork && /^(?:TMP|TEMP|TMPDIR|NPM_CONFIG_CACHE|PIP_CACHE_DIR)$/i.test(key))) delete env[key];
+  }
+}
+
 function loadConfig(filename) {
   const config = JSON.parse(fs.readFileSync(filename, 'utf8').replace(/^\uFEFF/, ''));
   if (config.schemaVersion !== 1) throw new Error('Expected host config schemaVersion 1');
@@ -54,8 +87,11 @@ function loadConfig(filename) {
     }
   }
   if (config.stateFile === config.stopFile) throw new Error('State and stop files must be different');
+  config.runWork = registeredWork(config.home);
+  const platformDirs = ['local', 'roaming', 'state'];
+  if (config.runWork) platformDirs.push('tmp', 'npm-cache', 'pip-cache');
   for (const writable of [config.home, config.data, config.stateFile, config.stopFile,
-    ...['local', 'roaming', 'state'].map(name => path.join(config.home, 'platform-data', name))]) rejectLinkedAncestors(writable);
+    ...platformDirs.map(name => path.join(config.home, 'platform-data', name))]) rejectLinkedAncestors(writable);
   for (const file of [path.join(config.site, 'src/master/master.js'), config.python, config.codexLauncher,
     ...(config.allowMissingKnowledgeTools === true ? [] : [path.join(config.toolkit, 'knowledge.py')])]) {
     if (!fs.statSync(file).isFile()) throw new Error(`Required file is missing: ${file}`);
@@ -73,19 +109,24 @@ function loadConfig(filename) {
 function environment(config, inherited = process.env) {
   const env = { ...inherited };
   // A standalone fixture under an in-repository lab must not inherit its outer Git checkout.
-  for (let dir = config.home; dir !== path.dirname(dir); dir = path.dirname(dir)) {
-    if (['hosts', 'runs'].includes(path.basename(dir)) && fs.existsSync(path.join(path.dirname(dir), 'lab.json'))) {
-      const lab = path.dirname(dir);
-      const prior = env.GIT_CEILING_DIRECTORIES || '';
-      if (!prior.split(path.delimiter).includes(lab)) {
-        env.GIT_CEILING_DIRECTORIES = prior ? lab + path.delimiter + prior : lab;
-      }
-      break;
-    }
+  const lab = nearestLab(config.home);
+  const prior = env.GIT_CEILING_DIRECTORIES || '';
+  if (lab && !prior.split(path.delimiter).includes(lab)) {
+    env.GIT_CEILING_DIRECTORIES = prior ? lab + path.delimiter + prior : lab;
   }
   const codexHome = config.codexHome || inherited.CODEX_HOME || path.join(os.homedir(), '.codex');
-  // Windows environment names are case-insensitive; remove legacy pins in any casing.
-  for (const key of Object.keys(env)) if (/^OPENFLOW_/i.test(key) || /^npm_config_prefix$/i.test(key)) delete env[key];
+  stripInherited(env, config.runWork);
+  if (config.runWork) {
+    const platform = path.join(config.home, 'platform-data');
+    env.TMPDIR = env.TMP = env.TEMP = path.join(platform, 'tmp');
+    for (const [key, name] of [['NPM_CONFIG_CACHE', 'npm-cache'], ['PIP_CACHE_DIR', 'pip-cache']]) {
+      // Weekly installs may already specify a private account cache in this work tree.
+      const prior = inherited[key] ?? inherited[key.toLowerCase()];
+      env[key] = prior && path.isAbsolute(prior) && inside(prior, config.runWork)
+        ? path.resolve(prior) : path.join(platform, name);
+      rejectLinkedAncestors(env[key]);
+    }
+  }
   Object.assign(env, {
     NODE_ENV: 'production', HOST: config.host, PORT: String(config.port),
     OPENFLOW_HOME: config.home, DATA_DIR: config.data, OPENFLOW_LEGACY_SOURCE: 'none',
@@ -123,9 +164,10 @@ function start(config, filename) {
     }
   }
   const resolved = environment(config);
-  for (const key of Object.keys(process.env)) if (/^OPENFLOW_/i.test(key) || /^npm_config_prefix$/i.test(key)) delete process.env[key];
+  stripInherited(process.env, config.runWork);
   Object.assign(process.env, resolved);
-  for (const directory of [config.home, config.data, config.executionHome, process.env.LOCALAPPDATA, process.env.APPDATA, process.env.XDG_STATE_HOME, path.dirname(config.stateFile)]) fs.mkdirSync(directory, { recursive: true });
+  const runDirs = config.runWork ? [resolved.TMPDIR, resolved.NPM_CONFIG_CACHE, resolved.PIP_CACHE_DIR] : [];
+  for (const directory of [config.home, config.data, config.executionHome, process.env.LOCALAPPDATA, process.env.APPDATA, process.env.XDG_STATE_HOME, path.dirname(config.stateFile), ...runDirs]) fs.mkdirSync(directory, { recursive: true });
   process.chdir(config.site);
   const state = { schemaVersion: 1, pid: process.pid, status: 'starting', config: path.resolve(filename), url: `http://${config.host}:${config.port}`, home: config.home, startedAt: new Date().toISOString() };
   const save = () => fs.writeFileSync(config.stateFile, JSON.stringify(state, null, 2));

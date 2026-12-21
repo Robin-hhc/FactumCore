@@ -95,6 +95,33 @@ def test_http_upload_duplicate_and_cumulative_replacement(modules, receiver):
     assert status['last_success_at'] and receiver[2] not in json.dumps(status)
 
 
+def test_first_upload_after_split_keeps_account_ack_and_reuses_collector_source(modules, receiver, tmp_path):
+    from urllib.request import urlopen
+
+    usage, reporting, root = modules
+    configure(reporting, root, receiver)
+    usage.record(root, SOURCE, 'search', {'matches': []})
+    assert reporting.upload(root, SOURCE)['uploaded_days'] == 1
+    # Recreate the on-disk layout just before upgrade, with an acknowledged snapshot.
+    state = tmp_path / 'account/.himate/knowledge/state'
+    local = root / 'artifacts/usage.sqlite'
+    old = state / 'usage.sqlite'
+    assert not old.exists()
+    local.rename(old)
+    before = old.read_bytes()
+    assert reporting.upload(root, SOURCE)['uploaded_days'] == 0
+    assert local.is_file() and (state / 'usage-reporting.sqlite').is_file()
+    assert receiver[2].encode() not in local.read_bytes()
+    assert not (local.parent / 'usage-reporting.sqlite').exists()
+    usage.record(root, SOURCE, 'search', {'matches': []})
+    assert reporting.upload(root, SOURCE)['uploaded_days'] == 1
+    assert old.read_bytes() == before
+    with urlopen(receiver[1] + '/api/summary?days=7', timeout=5) as response:
+        report = json.load(response)
+    assert len(report['sources']) == 1
+    assert report['totals']['searches'] == 2
+
+
 def test_two_roots_keep_distinct_counters_and_recover_independently(modules, receiver):
     from urllib.request import urlopen
 

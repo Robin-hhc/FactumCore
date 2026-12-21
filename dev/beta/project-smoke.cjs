@@ -151,6 +151,25 @@ function checkCard(label, sources, links) {
   return { docs, links };
 }
 
+async function readBusyCard(page, baseUrl, headers, label) {
+  await page.locator('[data-knowledge-view=cards]').click();
+  const search = page.locator('#knowledgeSearch');
+  await search.fill('busy');
+  const [request] = await Promise.all([page.waitForRequest(r => r.url() === baseUrl + '/api/knowledge/operation'
+    && r.method() === 'POST' && r.postDataJSON()?.operation === 'cards' && r.postDataJSON()?.args?.query === 'busy'),
+  search.press('Enter')]);
+  for (const [header, value] of Object.entries(headers)) assert.equal(request.headers()[header.toLowerCase()], value);
+  const viewRevision = request.postDataJSON().args.view_revision;
+  assert.match(viewRevision, /^[a-f0-9]{32}$/u);
+  await page.locator('#knowledgeCardList [data-card-id="' + busy + '"]').click();
+  const detail = page.locator('#knowledgeCardDetail');
+  await detail.locator('.knowledge-card-reader-title').filter({ hasText: 'Profile 1 对端 busy 确认握手' }).waitFor();
+  const sources = await detail.locator('.knowledge-reference-title').allTextContents();
+  const links = await detail.locator('.knowledge-card-markdown a[href^="#knowledge-card="]')
+    .evaluateAll(nodes => nodes.map(node => new URLSearchParams(node.hash.slice(1)).get('knowledge-card')));
+  return { viewRevision, ...checkCard(label, sources, links) };
+}
+
 async function run(page, config, report, shot) {
   const { baseUrl, A, B } = config;
   const get = async (route, headers = {}, status = 200) => {
@@ -269,23 +288,8 @@ async function run(page, config, report, shot) {
       report.initializedIndex = phase;
       report.indexRefresh = published;
     }
-    await page.locator('[data-knowledge-view=cards]').click();
-    const search = page.locator('#knowledgeSearch');
-    await search.fill('busy');
-    const [request] = await Promise.all([page.waitForRequest(r => r.url() === baseUrl + '/api/knowledge/operation'
-      && r.method() === 'POST' && r.postDataJSON()?.operation === 'cards' && r.postDataJSON()?.args?.query === 'busy'),
-    search.press('Enter')]);
-    for (const [header, value] of Object.entries(headers)) assert.equal(request.headers()[header.toLowerCase()], value);
-    const viewRevision = request.postDataJSON().args.view_revision;
-    assert.match(viewRevision, /^[a-f0-9]{32}$/u);
+    const { viewRevision, ...actual } = await readBusyCard(page, baseUrl, headers, target === A ? 'A' : 'B');
     if (published) assert.equal(viewRevision, published.viewRevision, 'Search did not use the published index');
-    await page.locator('#knowledgeCardList [data-card-id="' + busy + '"]').click();
-    const detail = page.locator('#knowledgeCardDetail');
-    await detail.locator('.knowledge-card-reader-title').filter({ hasText: 'Profile 1 对端 busy 确认握手' }).waitFor();
-    const sources = await detail.locator('.knowledge-reference-title').allTextContents();
-    const links = await detail.locator('.knowledge-card-markdown a[href^="#knowledge-card="]')
-      .evaluateAll(nodes => nodes.map(node => new URLSearchParams(node.hash.slice(1)).get('knowledge-card')));
-    const actual = checkCard(target === A ? 'A' : 'B', sources, links);
     report.visits.push({ phase, projectId: live.id, libraryId: target.libraryId, rootId: binding.rootId, viewRevision,
       ...(live.linkedIds && { linkedIds: live.linkedIds, libraryRevision: live.candidates.find(c => c.id === target.libraryId).revision,
         execution: binding.execution.knowledgeRoot }),
@@ -358,5 +362,5 @@ async function main([file, dir, ...extra] = process.argv.slice(2)) {
   }
 }
 
-module.exports = { settings, inspectProjects, allowedAdd, allowedAssociation, indexGuard, checkCard, main };
+module.exports = { settings, inspectProjects, allowedAdd, allowedAssociation, indexGuard, checkCard, readBusyCard, main };
 if (require.main === module) main().catch(error => { console.error(error.message); process.exitCode = 1; });

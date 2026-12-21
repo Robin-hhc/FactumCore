@@ -4,7 +4,8 @@ const assert = require('node:assert/strict');
 const http = require('node:http');
 const { execFileSync } = require('node:child_process');
 const path = require('node:path');
-const { candidateFiles, candidateStart, collect, inspect, inspectMulti, validate, verifiedQuery } = require('./skills.cjs');
+const { candidateFiles, candidateStart, collect, inspect, inspectMulti, inspectLinked, validate, verifiedQuery } = require('./skills.cjs');
+const { checkPreview, targetsFor } = require('./project-revisit.cjs');
 const routes = require('./routes.json');
 const cases = require('./cases.json');
 const query = 'hs-knowledge-query';
@@ -65,6 +66,27 @@ test('same-call query must retrieve and cite a real hit from Knowledge MCP', asy
     }
 });
 
+test('B12 requires the sole mixed workspace, fresh grants and distinct preview bodies', () => {
+    const libraries = { A: { id: 'a', knowledgeRoot: '/in/A', rootId: 'a'.repeat(32) },
+        B: { id: 'b', knowledgeRoot: '/out/B', rootId: 'b'.repeat(32) } };
+    const candidates = Object.values(libraries).map(c => ({ ...c, revision: 'grant' }));
+    const project = { id: 'M', workspacePath: '/in', mainId: null, linkedIds: ['a', 'b'], candidates };
+    const scope = { projectId: 'M', status: 'unconfigured', libraries: candidates };
+    const reads = ['B', 'A'].map(library => ({ library, rootId: libraries[library].rootId, revision: 'grant',
+        viewRevision: '1'.repeat(32), cardId: 'tx-profile1-peer-busy', execution: libraries[library].knowledgeRoot }));
+    const matrix = { status: 'PASS', projects: { M: project }, libraries,
+        cases: [{ project: 'M', active: ['P', 'Q', 'M'], links: ['A', 'B'], reads }] };
+    assert.deepEqual(targetsFor(matrix, [project], scope).map(t => t.libraryId), ['a', 'b']);
+    assert.throws(() => targetsFor(matrix, [project, project], scope));
+    assert.throws(() => targetsFor(matrix, [project], { ...scope, projectId: 'Q' }));
+    reads[0].revision = 'stale';
+    assert.throws(() => targetsFor(matrix, [project], scope));
+    checkPreview('A', '80 ms / 84毫秒');
+    checkPreview('B', '80ms');
+    assert.throws(() => checkPreview('B', '80 ms / 84 ms'));
+    assert.throws(() => checkPreview('A', '80 ms / 184 ms'));
+});
+
 test('B08 dual answers prove actual native routing, separate legacy routing, and retain both exact links', async () => {
     const targets = ['A', 'B'].map(id => ({ phase: 'P-linked-' + id, projectId: 'P', libraryId: id,
         rootId: id.toLowerCase().repeat(32), execution: '/linux/' + id, libraryRevision: 'grant-' + id }));
@@ -91,6 +113,13 @@ test('B08 dual answers prove actual native routing, separate legacy routing, and
     const check = (input, native) => inspectMulti(input, () => source, candidate, calls, smoke, native);
     for (const native of [true, false]) {
         assert.equal((await check(rows(native), native)).mode, native ? 'native' : 'aggregate');
+        const contrast = rows(native).slice(0, 2);
+        contrast[0].content = cases.B12.contrastPrompt;
+        const after = visits => inspectLinked(contrast, () => source, candidate, calls, visits, native,
+            [cases.B12.contrastPrompt], smoke.cardId);
+        assert.equal((await after(targets)).turns.length, 1);
+        await assert.rejects(after([{ ...targets[0], viewRevision: 'outdated' }, targets[1]]));
+        await assert.rejects(check(contrast, native));
         // Codex through the OpenFlow gateway records an MCP envelope in toolParams.
         const wrapped = rows(native);
         for (const b of wrapped[1].blocks.slice(1)) {

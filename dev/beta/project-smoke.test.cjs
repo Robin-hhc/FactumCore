@@ -8,6 +8,7 @@ const os = require('node:os');
 const { settings, inspectProjects, allowedAdd, allowedAssociation, indexGuard, checkCard, main } = require('./project-smoke.cjs');
 const { checkLinks, scopeHeaders } = require('./projects.cjs');
 const { guard, permits } = require('./project-races.cjs');
+const matrix = require('./project-matrix.cjs');
 
 function fixture(windows = false) {
   const root = windows ? 'W:\\week\\a\\library' : '/week/a/library';
@@ -34,6 +35,45 @@ function fixture(windows = false) {
   ] };
   return { input, rebind, verify, snapshot };
 }
+
+test('matrix classifies nested roots by directory boundary, including UNC and mapped drive paths', () => {
+  for (const windows of [false, true]) {
+    const { input } = fixture(windows);
+    const parent = windows ? '\\\\demo.test\\share\\set' : '/set';
+    const join = windows ? path.win32.join : path.posix.join;
+    const p = join(parent, 'P'), one = join(p, 'one');
+    const cfg = { ...input, isolatedMatrix: true, linkedLibraries: true, workspacePath: p,
+      mixedWorkspacePath: one, otherWorkspacePath: join(parent, 'Q'),
+      ...(windows ? { canonicalRoot: join(one, 'A'), otherCanonicalRoot: join(p, 'one-more', 'B') }
+        : { root: join(one, 'A'), otherRoot: join(p, 'one-more', 'B') }) };
+    assert.equal(matrix.settings(cfg).spaces.M, one);
+    assert.throws(() => matrix.settings({ ...cfg, isolatedMatrix: false }));
+    assert.throws(() => matrix.settings({ ...cfg, otherWorkspacePath: join(parent, 'P', 'one-more') }));
+    assert.throws(() => matrix.settings({ ...cfg, mixedWorkspacePath: p }));
+    if (windows) assert.throws(() => matrix.settings({ ...cfg, canonicalRoot: undefined }));
+  }
+});
+
+test('matrix distinguishes missing associations from two grants and detects stale conversation scope', () => {
+  const a = { id: 'A', revision: 'ra', knowledgeRoot: '/inside' };
+  const b = { id: 'B', revision: 'rb', knowledgeRoot: '/outside' };
+  const row = { id: 'P', candidates: [a, b], mainId: null, linkedIds: [] };
+  const empty = { projectId: 'P', status: 'unconfigured', binding: null };
+  const both = { ...empty, libraries: [b, a] };
+  const one = { projectId: 'P', status: 'configured', binding: a, libraryId: 'A', mainRevision: 'ra' };
+  matrix.checkConversation(empty, row);
+  assert.throws(() => matrix.checkConversation(one, row));
+  row.linkedIds = ['A', 'B'];
+  matrix.checkConversation(both, row);
+  for (const wrong of [empty, one, { ...both, projectId: 'Q' },
+    { ...both, libraries: [a, { ...b, revision: 'old' }] }, { ...both, libraries: [a, a] }]) {
+    assert.throws(() => matrix.checkConversation(wrong, row));
+  }
+  row.mainId = 'A';
+  row.linkedIds = ['A'];
+  matrix.checkConversation(one, row);
+  assert.throws(() => matrix.checkConversation({ ...one, binding: b }, row));
+});
 
 test('only the planned project action on the unchanged R can be released', () => {
   const row = { id: 'R', mainId: 'A', mainRevision: '1' };

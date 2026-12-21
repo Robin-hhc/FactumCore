@@ -53,12 +53,16 @@ const stamp = value => typeof value === 'number' ? value : Date.parse(value);
 
 // OpenFlow joins progress and delivery in msg.content. Only the text after
 // the last tool is the answer when ordered content blocks are available.
-function finalLinks(msg) {
+function deliveredText(msg) {
     const parts = msg.contentBlocks || msg.blocks || [];
     const lastTool = parts.findLastIndex(b => b.type === 'tool' || b.toolName);
-    const text = parts.some(b => b.type === 'content')
+    return parts.some(b => b.type === 'content')
         ? parts.slice(lastTool + 1).filter(b => b.type === 'content').map(b => b.content).join('')
         : msg.content || '';
+}
+
+function finalLinks(msg) {
+    const text = deliveredText(msg);
     const visible = text.replace(/```[\s\S]*?```|`[^`\n]*`/gu, '');
     return [...visible.matchAll(/\[[^\n]+?\]\((knowledge:\/\/[^\s)]+)\)/gu)].map(m => m[1]);
 }
@@ -211,11 +215,16 @@ function verifiedQuery(row, rootId, requireFollowUp = false) {
 // The first answer establishes provenance. Follow-ups may reuse the same
 // readings, but every delivered link must match the exact original receipt.
 async function inspectMulti(messages, resultFor, candidate, invocations, smoke, native) {
-    const users = messages.filter(m => m.senderType === 'user');
-    assert.deepEqual(users.map(m => normalize(m.content)), multiPrompts.map(normalize), 'Expected three dual-library turns');
     const targets = ['P-linked-A', 'P-linked-B'].map(phase => smoke.visits.find(v => v.phase === phase));
     assert.equal(smoke.status, 'PASS');
     assert.ok(targets.every(v => v?.projectId === smoke.projects.P.projectId && v.execution && v.libraryRevision));
+    return inspectLinked(messages, resultFor, candidate, invocations, targets, native, multiPrompts, smoke.cardId);
+}
+
+async function inspectLinked(messages, resultFor, candidate, invocations, targets, native, prompts, cardId) {
+    const users = messages.filter(m => m.senderType === 'user');
+    assert.deepEqual(users.map(m => normalize(m.content)), prompts.map(normalize), 'Unexpected dual-library turns');
+    assert.equal(targets.length, 2);
     for (const key of ['rootId', 'libraryId', 'execution']) assert.notEqual(targets[0][key], targets[1][key]);
     const turns = [];
     for (const [index, user] of users.entries()) {
@@ -233,13 +242,14 @@ async function inspectMulti(messages, resultFor, candidate, invocations, smoke, 
     assert.ok(first.reads.some(r => r.role === 'coder' && r.skill === 'hs-knowledge-query' && r.invocation === first.invocation),
         'Missing candidate Query Skill in first dual-library turn');
     const origins = targets.map(target => {
-        const matches = q => q.invocation === first.invocation && q.card === smoke.cardId && q.rootId === target.rootId
+        const matches = q => q.invocation === first.invocation && q.card === cardId && q.rootId === target.rootId
             && q.revision && (native
                 ? q.requestRoot === target.execution && q.execution === target.execution && q.executionId
                     && q.contextRoot === target.rootId && q.contextPath === target.execution && !q.requestLibrary
                 : !q.requestRoot && q.libraryId === target.libraryId);
         const card = first.queries.find((q, i) => q.name === 'knowledge_read' && matches(q)
-            && q.requestRevision === q.revision && q.requestCard === smoke.cardId
+            && q.requestRevision === q.revision && q.requestCard === cardId
+            && (!target.viewRevision || target.viewRevision === q.revision)
             && (native || q.requestLibrary === target.libraryId)
             && first.queries.slice(0, i).some(hit => hit.name === 'knowledge_search' && matches(hit)
                 && hit.revision === q.revision && hit.executionId === q.executionId)
@@ -359,6 +369,7 @@ async function collect(base, manifest, sessions, upgrade, verification, smoke) {
             assert.ok(Array.isArray(asks.requests) && asks.requests.every(v => ['answered', 'cancelled', 'expired'].includes(v.status)),
                 'Pending user action in ' + id);
             const resultFor = async ref => (await get(base, prefix + '/tool-results/' + encodeURIComponent(ref))).result;
+            if (linked && group === 'query') assert.equal(conversation.workspacePath, smoke.projects.R.workspacePath);
             if (group === 'multiQuery') assert.equal(conversation.workspacePath, smoke.projects.P.workspacePath);
             const evidence = group === 'multiQuery'
                 ? await inspectMulti(messages, resultFor, candidate, invocations, smoke, manifest.nativeRequests)
@@ -393,5 +404,5 @@ async function main(base, run, cell, list) {
     console.log(target, proof.status, proof.skills.length, proof.missing);
     if (proof.status !== 'PASS') process.exitCode = 1;
 }
-module.exports = { candidateFiles, candidateStart, inspect, inspectMulti, validate, collect, verifiedQuery };
+module.exports = { candidateFiles, candidateStart, deliveredText, inspect, inspectMulti, inspectLinked, validate, collect, verifiedQuery };
 if (require.main === module) main(...process.argv.slice(2)).catch(e => { console.error(e); process.exitCode = 1; });

@@ -1,17 +1,20 @@
 """Fast checks for the inventory and evidence gates. No runtime is installed here."""
 
 from argparse import Namespace
+from contextlib import nullcontext
 import json
 import os
 from pathlib import Path
+import subprocess
+import sys
 import tempfile
 import unittest
 from unittest.mock import patch
 
 if __package__:
-    from . import operations
+    from . import operations, storage
 else:
-    import operations
+    import operations, storage
 
 
 class CommandsTest(unittest.TestCase):
@@ -163,16 +166,78 @@ class CommandsTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             operations.Matrix(Namespace(run='not-owned', deployment='linux'))
 
-    @unittest.skipUnless(os.name == 'posix', 'Linux child environment')
+    @unittest.skipUnless(sys.platform == 'linux', 'Linux child environment')
     def test_children_cannot_inherit_binding_or_git_targets(self):
         with patch.dict(os.environ, {'GIT_DIR': '/business/.git', 'KNOWLEDGE_MCP_CONFIG_JSON': 'external',
-                                     'HOME': '/business', 'HTTPS_PROXY': 'external', 'PATH': '/business/bin'}):
-            env = operations.isolated_environment(self.base, Path('/usr/bin/node'))
+                                     'HOME': '/business', 'HTTPS_PROXY': 'external', 'PATH': '/business/bin'}), \
+                operations.isolated_environment(self.base, Path('/usr/bin/node')) as env:
             self.assertEqual(env['HOME'], str(self.base / 'HOME'))
             self.assertEqual(env['GIT_CEILING_DIRECTORIES'], str(self.base.parent))
             self.assertEqual(os.environ['HOME'], '/business')
             self.assertNotIn('/business', env['PATH'])
             self.assertFalse({'GIT_DIR', 'KNOWLEDGE_MCP_CONFIG_JSON', 'HTTPS_PROXY'} & env.keys())
+
+    @unittest.skipUnless(sys.platform == 'linux', 'Linux execution host')
+    def test_isolated_node_allows_weekly_reclaim_after_success_or_error(self):
+        # The shared executable belongs to neither run. An apostrophe and spaces
+        # exercise quoting of the executable independently of the tool arguments.
+        node = self.base / "shared team's node"
+        node.write_text('#!/bin/sh\nprintf "%s\\n" "$@"\nexit "$1"\n', encoding='utf-8')
+        node.chmod(0o700)
+        original = node.read_bytes()
+        storage.lab.initialize(self.base)
+        sources = self.base / 'sources.json'
+        storage.lab.json_write(sources, {'prepared': True})
+        starts = {side: storage.begin(self.base, side, side, sources) for side in ('linux', 'ssh')}
+        preflight = self.base / 'preflight.json'
+        storage.lab.json_write(preflight, {
+            'status': 'READY_FOR_CLEANUP', 'issues': {}, 'sourcesDigest': storage.lab.digest(sources),
+            'storage': {side: json.loads((Path(start['report']) / 'before.json').read_text(encoding='utf-8'))
+                        for side, start in starts.items()},
+        })
+        for side, status in [('linux', 0), ('ssh', 17)]:
+            work = Path(starts[side]['work'])
+            with self.assertRaises(subprocess.CalledProcessError) if status else nullcontext():
+                with operations.isolated_environment(work, node) as env:
+                    args = [str(status), 'argument with spaces', '$HOME', '', '*']
+                    result = subprocess.run(['node', *args], cwd=work, env=env, capture_output=True, text=True, timeout=10)
+                    self.assertEqual(result.returncode, status, result.stderr)
+                    self.assertEqual(result.stdout.splitlines(), args)
+                    result.check_returncode()
+            self.assertFalse(os.path.lexists(work / 'bin/node'))
+        for side in starts:
+            self.assertFalse(storage.finish(self.base, side, preflight, stopped=True)['applied'])
+            receipt = storage.finish(self.base, side, preflight, stopped=True, apply=True)
+            self.assertEqual(receipt['status'], 'RECLAIMED')
+            self.assertFalse(Path(starts[side]['work']).exists())
+            self.assertEqual(node.read_bytes(), original)
+            if side == 'linux':
+                self.assertTrue(Path(starts['ssh']['work']).is_dir())
+
+    @unittest.skipUnless(sys.platform == 'linux', 'Linux execution host')
+    def test_replaced_launcher_even_to_same_target_is_preserved(self):
+        node = Path(sys.executable)
+        link = self.base / 'bin/node'
+        with self.assertRaisesRegex(ValueError, 'launcher was replaced'):
+            with operations.isolated_environment(self.base, node):
+                link.unlink()
+                link.symlink_to(node)
+        self.assertEqual(link.readlink(), node)
+
+    @unittest.skipUnless(sys.platform == 'linux', 'Linux execution host')
+    def test_overlapping_runs_cannot_remove_each_others_launchers(self):
+        node = Path(sys.executable)
+        first, second = self.base / 'one', self.base / 'two'
+        first.mkdir()
+        second.mkdir()
+        with operations.isolated_environment(first, node):
+            with self.assertRaises(FileExistsError):
+                with operations.isolated_environment(first, node):
+                    self.fail('Unexpected reuse of an active work directory')
+            with operations.isolated_environment(second, node):
+                self.assertTrue((second / 'bin/node').samefile(node))
+            self.assertFalse(os.path.lexists(second / 'bin/node'))
+            self.assertTrue((first / 'bin/node').samefile(node))
 
 
 if __name__ == '__main__':

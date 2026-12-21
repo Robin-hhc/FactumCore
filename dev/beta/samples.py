@@ -125,8 +125,8 @@ def verify_card(library, sources, card, result):
     return len(result['code_ref'])
 
 
-def exercise(args, report):
-    work, cli, node = args.run, args.cli.resolve(strict=True), args.node.resolve(strict=True)
+def exercise(args, report, env):
+    work, cli, node = args.run, args.cli.resolve(strict=True), args.node
     workspace = work / 'test'
     library = workspace / LIBRARY
     report.update(fixture=str(workspace), archive_sha256=operations.digest(args.archive),
@@ -135,7 +135,6 @@ def exercise(args, report):
     sources = inventory(workspace)
     report.update(raw=sum(v[0] == 'raw' for v in sources.values()), code=sum(v[0] == 'code' for v in sources.values()))
     check(report['raw'] >= 8 and report['code'] >= 7, 'Incomplete sample inventory')
-    env = operations.isolated_environment(work, node)
     package = cli.parents[2]
     meta = json.loads((package / 'package.json').read_bytes())
     check(meta['name'] == '@himate/knowledge-cli' and cli == package / 'distribution/npm/knowledge.js'
@@ -186,7 +185,9 @@ def main():
     args.run.mkdir(mode=0o700)
     report = {'deployment': args.deployment, 'startedAt': datetime.now(timezone.utc).isoformat()}
     try:
-        exercise(args, report)
+        args.node = args.node.resolve(strict=True)
+        with operations.isolated_environment(args.run, args.node) as env:
+            exercise(args, report, env)
         report['status'] = 'PASS'
     except Exception as error:
         report.update(status='FAIL', error=str(error)[:400])

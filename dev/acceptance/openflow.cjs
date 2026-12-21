@@ -732,6 +732,19 @@ async function main(values = process.argv.slice(2)) {
   if (args['--execute'] && command !== 'launch') throw Error('--execute applies only to launch');
   if ((args['--minutes'] || args['--poll-ms']) && command !== 'watch') throw Error('Watch timing flags apply only to watch');
   if (args['--conversation'] && command !== 'attach') throw Error('--conversation applies only to attach');
+  // Publish our reader marker before checking the Python writer lock. Separate
+  // watches can run together, but neither report nor finish can race the driver.
+  const marker = path.join(ctx.config.reportRoot, '.openflow-' + process.pid + '-' + crypto.randomUUID() + '.lock');
+  fs.writeFileSync(marker, String(process.pid), { flag: 'wx', mode: 0o600 });
+  try {
+    if (fs.existsSync(path.join(ctx.config.reportRoot, '.lab.lock'))) throw Error('Acceptance run is locked');
+    if (!fs.existsSync(ctx.work)) throw Error('Acceptance workspace is missing or already released');
+    return await runCommand(ctx, command, args);
+  } finally {
+    fs.unlinkSync(marker);
+  }
+}
+async function runCommand(ctx, command, args) {
   if (command === 'launch') console.log(JSON.stringify(await launch(ctx, !!args['--execute'])));
   if (command === 'attach') console.log(JSON.stringify(await attach(ctx, args['--conversation'])));
   if (command === 'watch') {

@@ -109,12 +109,14 @@ function toolParams(block) {
 
 function queryIdentity(block, data, match = data) {
     const params = toolParams(block);
-    return { rootId: match.root_id ?? data.root_id, libraryId: match.library_id ?? data.library_id,
+    // Only a single-root result can supply a shared root or revision for its hits.
+    const single = Object.hasOwn(data, 'searched') ? undefined : data;
+    return { rootId: match.root_id ?? single?.root_id, libraryId: match.library_id ?? single?.library_id,
         execution: data.knowledge_root, executionId: data.context?.execution_id,
         contextRoot: data.context?.root_id, contextPath: data.context?.knowledge_root,
         requestRoot: params?.knowledge_root, requestLibrary: params?.library_id,
         requestCard: params?.card_id, requestRevision: params?.view_revision,
-        revision: match.view_revision || data.view_revision };
+        revision: match.view_revision || single?.view_revision };
 }
 
 // The source comparison may reuse the first turn's card. It cannot supply the
@@ -134,7 +136,7 @@ function sourceFollowUp(messages, calls) {
 }
 
 async function inspect(messages, resultFor, candidate, invocations, maintain = false) {
-    const reads = [], tools = new Set(), citations = [], queries = [];
+    const reads = [], tools = new Set(), citations = [], queries = [], searches = [];
     const calls = new Map(invocations.map(row => [row.id, row]));
     const users = messages.filter(m => m.senderType === 'user');
     let followUp, audit;
@@ -199,8 +201,16 @@ async function inspect(messages, resultFor, candidate, invocations, maintain = f
                 if (!result?.data) continue;
                 const data = result.data;
                 if (name === 'knowledge_search' && result.phase === 'searched' && Array.isArray(data.matches)) {
+                    // Preserve call boundaries even for empty results. A pair of
+                    // scoped calls is not proof of one project-wide search.
+                    const params = toolParams(block);
+                    const searchIndex = searches.length;
+                    searches.push({ invocation: call.id, defaultScope: typeof params?.query === 'string'
+                        && Boolean(params.query.trim()) && !Object.hasOwn(params, 'knowledge_root')
+                        && !Object.hasOwn(params, 'library_id'), searched: data.searched, total: data.total,
+                        failures: Array.isArray(data.failures) ? data.failures.length : undefined });
                     for (const match of data.matches) queries.push({ invocation: call.id, name, card: match.card_id,
-                        ...queryIdentity(block, data, match) });
+                        searchIndex, ...queryIdentity(block, data, match) });
                 } else if (name === 'knowledge_read' && result.phase === 'read' && typeof data.body === 'string' && data.body) {
                     queries.push({ invocation: call.id, name, card: data.card_id, relevant: relevantCard(queryCase, data),
                         ...queryIdentity(block, data),
@@ -219,7 +229,7 @@ async function inspect(messages, resultFor, candidate, invocations, maintain = f
             }
         }
     }
-    return { reads, tools: [...tools], citations, queries, queryCase, ...(followUp && { followUp }), ...(audit && { audit }) };
+    return { reads, tools: [...tools], citations, queries, searches, queryCase, ...(followUp && { followUp }), ...(audit && { audit }) };
 }
 
 // Match the exact citation returned by the MCP, including its optional passage.
@@ -276,18 +286,29 @@ async function inspectLinked(messages, resultFor, candidate, invocations, target
     const first = turns[0];
     assert.ok(first.reads.some(r => r.role === 'coder' && r.skill === 'hs-knowledge-query' && r.invocation === first.invocation),
         'Missing candidate Query Skill in first dual-library turn');
+    // Refining a keyword is allowed. Both same-ID hits must come from
+    // one complete response, followed by reads of those exact versions.
+    const batches = first.searches.map((s, i) => ({ ...s, index: i })).filter(s => s.invocation === first.invocation);
+    const batch = native ? undefined : batches.find(s => s.defaultScope && s.searched === targets.length
+        && s.total === targets.length && s.failures === 0 && targets.every(t => first.queries.some(hit =>
+            hit.searchIndex === s.index && hit.card === cardId && hit.libraryId === t.libraryId
+            && hit.rootId === t.rootId && hit.revision && (!t.viewRevision || t.viewRevision === hit.revision))));
+    if (!native) assert.ok(batches[0]?.defaultScope && batch, 'Missing unscoped search covering both libraries');
     const origins = targets.map(target => {
         const matches = q => q.invocation === first.invocation && q.card === cardId && q.rootId === target.rootId
             && q.revision && (native
                 ? q.requestRoot === target.execution && q.execution === target.execution && q.executionId
                     && q.contextRoot === target.rootId && q.contextPath === target.execution && !q.requestLibrary
-                : !q.requestRoot && q.libraryId === target.libraryId);
+                : q.requestRoot === undefined && q.libraryId === target.libraryId);
         const card = first.queries.find((q, i) => q.name === 'knowledge_read' && matches(q)
             && q.requestRevision === q.revision && q.requestCard === cardId
             && (!target.viewRevision || target.viewRevision === q.revision)
-            && (native || q.requestLibrary === target.libraryId)
+            && (native || (q.requestLibrary === target.libraryId
+                && (q.execution === undefined || q.execution === target.execution)
+                && (!q.executionId || (q.contextRoot === target.rootId && q.contextPath === target.execution))))
             && first.queries.slice(0, i).some(hit => hit.name === 'knowledge_search' && matches(hit)
-                && hit.revision === q.revision && hit.executionId === q.executionId)
+                && hit.revision === q.revision && (native ? hit.executionId === q.executionId
+                    : hit.searchIndex === batch.index && hit.requestLibrary === undefined))
             && turns.every(turn => turn.citations.some(c => c.invocation === turn.invocation && q.uris.includes(c.uri)
                 && matchesRoot(q, c.uri, target.rootId))));
         assert.ok(card, 'Missing scoped search, read or citations for ' + target.phase);

@@ -106,6 +106,12 @@ class SourceTest(unittest.TestCase):
         self.assertFalse(w.native_requests(self.repo, host, self.repo, old_cli))
         self.assertFalse(w.native_requests(self.repo, linked, self.repo, new_cli))
         self.assertTrue(w.native_requests(self.repo, host, self.repo, new_cli))
+        gateway = self.commit("src/services/knowledge-workflow-gateway.js",
+                              "multi_root createNativeQuery createProjectQuery(")
+        self.assertTrue(w.native_requests(self.repo, gateway, self.repo, new_cli))
+        project = self.commit("src/services/knowledge-native-query.js", "createMultiQuery(")
+        self.assertFalse(w.native_requests(self.repo, project, self.repo, new_cli))
+        self.assertFalse(w.native_requests(self.repo, project, self.repo, old_cli))
 
     def test_prepare_separates_missing_mcp_from_normal_upgrade(self):
         old = {"cli": "0.26.33", "mcp": "0.4.10"}
@@ -365,12 +371,32 @@ class MultiQueryTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             audit(False)
         row["mode"] = "aggregate"
-        for q in turns[0]["queries"]:
+        first = turns[0]
+        batch = {"invocation": "first", "defaultScope": True, "searched": 2, "total": 2, "failures": 0}
+        first["searches"] = [batch]
+        first["queries"] = first["queries"][::2] + first["queries"][1::2]
+        for q in first["queries"]:
             del q["requestRoot"]
-            q["requestLibrary"] = q["libraryId"]
+            if q["name"] == "knowledge_search":
+                q["searchIndex"] = 0
+                for key in ("execution", "executionId", "contextPath", "contextRoot"):
+                    del q[key]
+            else:
+                q["requestLibrary"] = q["libraryId"]
         self.assertEqual(audit(False), "aggregate")
         with self.assertRaises(ValueError):
             audit()
+        for obj, fields in (
+            (batch, {"defaultScope": False}), (batch, {"searched": 1}), (batch, {"failures": 1}),
+            (batch, {"total": 3}), (first, {"searches": []}), (first["queries"][0], {"requestLibrary": "A"}),
+            (first["queries"][1], {"rootId": "a" * 32}), (first["queries"][-1], {"requestLibrary": "A"}),
+            (first["queries"][-1], {"contextPath": "/path/A"}), (first["queries"][-1], {"executionId": "other"})
+        ):
+            with self.subTest(fields=fields), patch.dict(obj, fields), self.assertRaises(ValueError):
+                audit(False)
+        first["searches"].append(batch.copy())
+        with patch.dict(first["queries"][1], searchIndex=1), self.assertRaises(ValueError):
+            audit(False)
 
 
 class ReportTest(unittest.TestCase):

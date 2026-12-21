@@ -87,7 +87,7 @@ test('B12 requires the sole mixed workspace, fresh grants and distinct preview b
     assert.throws(() => checkPreview('A', '80 ms / 184 ms'));
 });
 
-test('B08 dual answers prove actual native routing, separate legacy routing, and retain both exact links', async () => {
+test('B08 and B12 prove native or single project-wide search and retain both exact links', async () => {
     const targets = ['A', 'B'].map(id => ({ phase: 'P-linked-' + id, projectId: 'P', libraryId: id,
         rootId: id.toLowerCase().repeat(32), execution: '/linux/' + id, libraryRevision: 'grant-' + id }));
     const smoke = { status: 'PASS', visits: targets, projects: { P: { projectId: 'P' } }, cardId: 'tx-profile1-peer-busy' };
@@ -95,15 +95,20 @@ test('B08 dual answers prove actual native routing, separate legacy routing, and
     function rows(native) {
         const links = targets.map(t => '[busy](knowledge://' + t.rootId + '/card/' + smoke.cardId + '?revision=same)');
         const first = [read];
+        const aggregate = mcp('knowledge_search', 'searched', { matches: [], searched: 2, total: 2, failures: [] });
+        if (!native) first.push({ ...aggregate, toolParams: { query: 'busy' } });
         for (const t of targets) {
-            const meta = { view_revision: 'same', root_id: t.rootId, ...(native ? { knowledge_root: t.execution,
-                context: { root_id: t.rootId, knowledge_root: t.execution, execution_id: 'ssh-1' } } : { library_id: t.libraryId }) };
+            const meta = { view_revision: 'same', root_id: t.rootId, knowledge_root: t.execution,
+                context: { root_id: t.rootId, knowledge_root: t.execution, execution_id: 'ssh-1' },
+                ...(!native && { library_id: t.libraryId }) };
             const target = native ? { knowledge_root: t.execution } : { library_id: t.libraryId };
             const search = mcp('knowledge_search', 'searched', { ...meta, matches: [{ card_id: smoke.cardId }] });
             const result = mcp('knowledge_read', 'read', { ...meta, card_id: smoke.cardId, body: 'busy',
                 citation_uri: 'knowledge://' + t.rootId + '/card/' + smoke.cardId + '?revision=same' });
-            first.push({ ...search, toolParams: native ? target : {} },
-                { ...result, toolParams: { ...target, card_id: smoke.cardId, view_revision: 'same' } });
+            if (native) first.push({ ...search, toolParams: { ...target, query: 'busy' } });
+            else aggregate.result.data.matches.push({ card_id: smoke.cardId, library_id: t.libraryId,
+                root_id: t.rootId, view_revision: 'same' });
+            first.push({ ...result, toolParams: { ...target, card_id: smoke.cardId, view_revision: 'same' } });
         }
         return cases.B08.multiPrompts.flatMap((content, i) => [
             { id: 'u' + i, senderType: 'user', content },
@@ -128,13 +133,14 @@ test('B08 dual answers prove actual native routing, separate legacy routing, and
         assert.equal((await check(wrapped, native)).mode, native ? 'native' : 'aggregate');
         const firstRead = wrapped[1].blocks[2].toolParams;
         Object.assign(firstRead, firstRead.arguments);
-        firstRead.arguments = wrapped[1].blocks[4].toolParams.arguments;
+        firstRead.arguments = wrapped[1].blocks.at(-1).toolParams.arguments;
         await assert.rejects(check(wrapped, native));
         await assert.rejects(check(rows(native), !native));
         for (const mutate of [
             r => { r[1].blocks[3] = r[1].blocks[1]; },
-            r => { r[1].blocks[4].toolParams = r[1].blocks[2].toolParams; },
-            r => { r[1].blocks[4].toolParams.view_revision = 'old'; },
+            r => { r[1].blocks.at(-1).toolParams = r[1].blocks[2].toolParams; },
+            r => { r[1].blocks.at(-1).toolParams.view_revision = 'old'; },
+            r => { r[1].blocks.at(-1).result.data.context.knowledge_root = '/linux/A'; },
             r => { r[3].blocks = []; },
             r => { r[3].content = r[3].content.split(' ')[0]; },
             r => { r[5].content = r[5].content.replace('same', 'old'); }
@@ -143,6 +149,41 @@ test('B08 dual answers prove actual native routing, separate legacy routing, and
             mutate(input);
             await assert.rejects(check(input, native));
         }
+    }
+    const legacy = rows(false);
+    for (const b of legacy[1].blocks.slice(2)) {
+        delete b.result.data.knowledge_root;
+        delete b.result.data.context;
+    }
+    assert.equal((await check(legacy, false)).mode, 'aggregate');
+    const retry = rows(false);
+    const empty = structuredClone(retry[1].blocks[1]);
+    empty.result.data.matches = [];
+    empty.toolParams.query = 'unknown';
+    retry[1].blocks.splice(1, 0, empty);
+    assert.equal((await check(retry, false)).mode, 'aggregate');
+    empty.toolParams.library_id = 'A';
+    await assert.rejects(check(retry, false));
+    for (const mutate of [
+        s => { s.toolParams.library_id = 'A'; },
+        s => { s.toolParams.knowledge_root = null; },
+        s => { delete s.toolParams; },
+        s => { s.result.data.searched = 1; },
+        s => { s.result.data.total = 3; },
+        s => { s.result.data.failures = [{ library_id: 'B', reason: 'timeout' }]; },
+        s => { s.result.data.matches[1].library_id = 'A'; },
+        s => { delete s.result.data.matches[1].view_revision; s.result.data.view_revision = 'same'; },
+        (s, blocks) => {
+            // Two keyword searches each hitting only one library must not be stitched together.
+            const copy = structuredClone(s);
+            copy.result.data.matches.shift();
+            s.result.data.matches.pop();
+            blocks.splice(2, 0, copy);
+        }
+    ]) {
+        const input = rows(false);
+        mutate(input[1].blocks[1], input[1].blocks);
+        await assert.rejects(check(input, false));
     }
 });
 

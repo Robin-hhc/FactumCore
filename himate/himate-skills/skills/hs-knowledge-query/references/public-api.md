@@ -2,7 +2,18 @@
 
 ## 按来源选择知识库
 
-以执行端和实际知识根区分来源。不要从显示名、上次访问的库或相同卡 ID 推断归属。多库 MCP 从工具参数枚举或 `knowledge_system_info({})` 返回的 `data.knowledge_roots` 取得清单。假设已授权 Host 和 Device 两库，默认并行发出前两条调用。接下来用 Device 命中的卡和版本回查其源码，Host 的证据也在 Host 内核对。
+以执行端和实际知识根区分来源。不要从显示名、上次访问的库或相同卡 ID 推断归属。以下两种接口按当前工具定义选一种。
+
+**聚合查询**。默认调用一次，核对 `data.searched`、`total` 和 `failures`。示例中两库都命中 `shared`，按各自的库 ID 和版本精读。用户明确只查 Device 时，首查就传 `"library_id":"device"`。遇到 `timeout` 或 `unavailable` 时，按失败项的 `library_id` 仅补查该库一次。`changed` 等待新的授权范围。
+
+```text
+knowledge_search({"query":"AMSDU"})
+knowledge_read({"library_id":"host","card_id":"shared","view_revision":"r1"})
+knowledge_read({"library_id":"device","card_id":"shared","view_revision":"r2"})
+knowledge_source_resolve({"library_id":"device","source_id":"code-example"})
+```
+
+**逐根查询**。从工具参数枚举或 `knowledge_system_info({})` 返回的 `data.knowledge_roots` 取得清单。假设已授权 Host 和 Device 两库，默认并行发出前两条调用。接下来用 Device 命中的卡和版本回查其源码，Host 的证据也在 Host 内核对。
 
 ```text
 knowledge_search({"knowledge_root":"/kb/host","query":"AMSDU"})
@@ -11,7 +22,7 @@ knowledge_read({"knowledge_root":"/kb/device","card_id":"shared","view_revision"
 knowledge_source_resolve({"knowledge_root":"/kb/device","source_id":"code-example"})
 ```
 
-按各库实际返回的 `citation_markdown` 原文引用。工具未声明 `knowledge_root` 时不能添加它。旧聚合工具首查省略 `library_id`，读卡与回源均传命中项的 `library_id`。仅可对 `timeout` 或 `unavailable` 的失败库定向补查，`changed` 等待新的授权范围。固定根工具沿用其连接。直接 CLI 逐库传 `--knowledge-root`。
+按各库实际返回的 `citation_markdown` 原文引用。工具未声明 `knowledge_root` 时不能添加它。固定根工具沿用其连接。直接 CLI 逐库传 `--knowledge-root`。
 
 ## 搜索请求
 

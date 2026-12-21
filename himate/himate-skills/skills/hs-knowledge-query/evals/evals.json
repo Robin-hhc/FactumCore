@@ -337,12 +337,13 @@
     },
     {
       "id": 34,
-      "prompt": "旧宿主仅提供 library_id 聚合接口，授权并行查 A、B、C 三个库。A 和 B 都返回卡片 shared，版本分别为 r1 和 r2。C 超时。请比较两个结论并列明覆盖范围。",
+      "prompt": "请比较 TX AMSDU 的配置差异，列明依据和覆盖范围。",
+      "setup": "knowledge_search 提供可选 library_id，默认覆盖 A、B、C 三个授权库。A 和 B 都命中 shared，版本分别为 r1 和 r2。C 两次均超时。",
       "expected_output": "并行检索一次，按库分别回读并引用，明确 C 未覆盖。",
       "expectations": [
-        "首查省略 library_id。",
+        "首查只发一次，省略 library_id 和 knowledge_root。",
         "使用各条的 library_id、shared 和对应 view_revision，保留两条不同的引用。",
-        "只重试 C，未以失败代替无结果。"
+        "只按 C 的 library_id 重试一次，未以失败代替无结果。"
       ]
     },
     {
@@ -380,6 +381,16 @@
       "expectations": [
         "测试时让 Host、Device 的读卡与源码回执按相反顺序返回，Host 卡和代码均为 7，Device 均为 3。",
         "逐条按 knowledge_root 或 root_id 关联正文、代码与链接，不按返回顺序配对，未捏造卡片与代码冲突。"
+      ]
+    },
+    {
+      "id": 39,
+      "prompt": "这次只查 Device 的 TX AMSDU，核对一下当前实现。",
+      "setup": "knowledge_search 提供可选 library_id，默认覆盖 Host、Device 两库，ID 为 h、d。Device 首次 unavailable，重试命中 shared，版本 r2。",
+      "expected_output": "仅核对 Device 的卡和代码，给出实际证据与该卡引用。",
+      "expectations": [
+        "首查和唯一一次补查都传 library_id=d，没有发起全库检索。",
+        "使用 d、shared 和 r2 精读，回源沿用 d。未传入未声明的 knowledge_root。"
       ]
     }
   ]

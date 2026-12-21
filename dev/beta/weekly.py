@@ -169,6 +169,9 @@ def native_requests(host, host_ref, repo, ref):
     if not git(host, "ls-tree", host_ref, "--", route):
         return False
     source = git(host, "show", host_ref + ":" + gateway)
+    # Freeze the schema used by the agent, not the MCP transport below it.
+    if "createProjectQuery(" in source and "createMultiQuery(" in git(host, "show", host_ref + ":" + route):
+        return False
     return ("createNativeQuery" in source and "multi_root" in source
             and "knowledge_roots" in git(repo, "show", ref + ":" + cli))
 
@@ -690,6 +693,12 @@ def audit_linked_turns(data, row, visits, card_id, count):
         raise ValueError("Missing dual-library Query Skill")
     if len(visits) != 2 or len({v["rootId"] for v in visits}) != 2:
         raise ValueError("Missing linked library visits")
+    if not native:
+        batches = [(i, s) for i, s in enumerate(first.get("searches", ())) if s["invocation"] == first["invocation"]]
+        if not batches or batches[0][1].get("defaultScope") is not True:
+            raise ValueError("Missing unscoped first search")
+        complete = {i for i, s in batches if s.get("defaultScope") is True and s.get("failures") == 0
+                    and s.get("searched") == s.get("total") == len(visits)}
     for origin, target in zip(row["origins"], visits):
         if (any(origin[k] != target[k] for k in ("projectId", "libraryId", "libraryRevision", "rootId", "execution"))
                 or not origin["revision"] or origin["card"] != card_id
@@ -703,14 +712,25 @@ def audit_linked_turns(data, row, visits, card_id, count):
                 return (q.get("requestRoot") == q.get("execution") == q.get("contextPath") == origin["execution"]
                         and q.get("contextRoot") == origin["rootId"] and not q.get("requestLibrary")
                         and origin.get("executionId") and q.get("executionId") == origin["executionId"])
-            return not q.get("requestRoot") and q.get("libraryId") == origin["libraryId"]
+            return "requestRoot" not in q and q.get("libraryId") == origin["libraryId"]
 
         hits = first["queries"]
-        if not any(q["name"] == "knowledge_read" and matches(q) and q["uris"] == origin["uris"]
-                   and q.get("requestRevision") == origin["revision"] and q.get("requestCard") == origin["card"]
-                   and (native or q.get("requestLibrary") == origin["libraryId"])
-                   and any(h["name"] == "knowledge_search" and matches(h) for h in hits[:i])
-                   for i, q in enumerate(hits)):
+        def read_matches(q):
+            if (q["name"] != "knowledge_read" or not matches(q) or q["uris"] != origin["uris"]
+                    or q.get("requestRevision") != origin["revision"] or q.get("requestCard") != origin["card"]):
+                return False
+            return native or (q.get("requestLibrary") == origin["libraryId"]
+                              and q.get("execution", origin["execution"]) == origin["execution"]
+                              and q.get("executionId") == origin.get("executionId")
+                              and (not q.get("executionId") or (q.get("contextRoot") == origin["rootId"]
+                                                               and q.get("contextPath") == origin["execution"])))
+
+        searched = {h.get("searchIndex") for i, q in enumerate(hits) if read_matches(q)
+                    for h in hits[:i] if h["name"] == "knowledge_search" and matches(h)
+                    and (native or "requestLibrary" not in h)}
+        if not native:
+            complete.intersection_update(searched)
+        if not searched or (not native and not complete):
             raise ValueError("Missing scoped search and matching read")
         base = f"knowledge://{origin['rootId']}/card/{origin['card']}?revision=" + quote(origin["revision"], safe="")
         for turn in turns:

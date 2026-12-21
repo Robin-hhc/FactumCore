@@ -36,7 +36,7 @@ const definitions = [
   ['published-read-path', 'knowledge_read_path', { path: text(2048).min(1), view_revision: revision }, 'Read a published card by its controlled knowledge/ Markdown path.'],
   ['refresh', 'knowledge_refresh', {}, 'Refresh the derived published view with the existing CLI reindex operation.'],
   ['doctor', 'knowledge_doctor', {}, 'Check the actual CLI, locked rules, dependencies and knowledge-root configuration.'],
-  ['usage-summary', 'knowledge_usage_summary', usageFields, 'Read account-local usage counts. Tool reads and completed-answer citations are counted separately.'],
+  ['usage-summary', 'knowledge_usage_summary', usageFields, 'Read usage counts for this knowledge root. Tool reads and completed-answer citations are counted separately.'],
   ['usage-sync', 'knowledge_usage_sync', { ...usageFields, events: z.array(event).max(500).optional(), incomplete: z.boolean().optional() }, 'Trusted host only: synchronize stable cache-read and completed-answer citation events. Retry with the same event_id and occurred_at. incomplete=true durably reports a known host collection gap and requires CLI 0.26.22+.'],
   ['environment-check', 'knowledge_environment_check', { capability: z.enum(['documents', 'libreoffice']).optional() }, 'Check CLI environment readiness and optional document capabilities without modifying the environment.'],
   ['environment-install', 'knowledge_environment_install', { capability: z.enum(['documents', 'libreoffice']).optional() }, 'Explicitly authorized trusted host only: prepare locked Python dependencies through CLI setup. Does not install or replace the CLI package.'],

@@ -30,7 +30,7 @@ export class UsageQueue {
     const events = [...this.pending.values()].slice(0, 500);
     this.flight = (async () => {
       let result = await this.runner.run(['usage', 'sync'], { events }, signal, timeout);
-      // Concurrent roots share an account-local usage database. During drain
+      // Concurrent callers of the same root share its usage database. During drain
       // retry only an explicit storage failure, through the same grant check.
       if (drainDeadline && result.status === 'error' && result.diagnostics?.length === 1
           && result.diagnostics[0].code === 'USAGE_UNAVAILABLE') {

@@ -13,7 +13,7 @@
   "knowledgeCompatibility": {
     "contract": "knowledge/1",
     "multiRoot": 1,
-    "cli": { "version": "0.26.36", "range": ">=0.26.21 <0.27.0" },
+    "cli": { "version": "0.26.38", "range": ">=0.26.21 <0.27.0" },
     "managedUpdates": 1,
     "requestBudgets": 1
   },

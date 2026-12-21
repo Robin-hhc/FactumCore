@@ -1,4 +1,5 @@
-import { randomUUID } from 'node:crypto';
+import { randomInt, randomUUID } from 'node:crypto';
+import { setTimeout as delay } from 'node:timers/promises';
 import { waitForSharedFlight } from './request-context.js';
 
 export class UsageQueue {
@@ -16,14 +17,32 @@ export class UsageQueue {
     if (!this.paused && !this.autoPaused && this.pending.size && !this.timer) this.timer = setTimeout(() => { this.timer = null; this.flush().catch(() => { this.incomplete = true; }); }, 50).unref();
   }
 
-  async flush(signal, timeout) {
+  async flush(signal, timeout, drainDeadline) {
     signal?.throwIfAborted();
-    if (this.flight) { await waitForSharedFlight(this.flight, signal); if (!this.pending.size || this.incomplete) return; }
+    // Several timer and request waiters can wake together. Only the first
+    // may start the next batch; the rest must join its new flight.
+    while (this.flight) {
+      await waitForSharedFlight(this.flight, signal);
+      if (!this.pending.size || this.incomplete) return;
+    }
     signal?.throwIfAborted();
     if (!this.pending.size) return;
     const events = [...this.pending.values()].slice(0, 500);
     this.flight = (async () => {
-      const result = await this.runner.run(['usage', 'sync'], { events }, signal, timeout);
+      let result = await this.runner.run(['usage', 'sync'], { events }, signal, timeout);
+      // Concurrent callers of the same root share its usage database. During drain
+      // retry only an explicit storage failure, through the same grant check.
+      if (drainDeadline && result.status === 'error' && result.diagnostics?.length === 1
+          && result.diagnostics[0].code === 'USAGE_UNAVAILABLE') {
+        const pause = randomInt(50, 251);
+        if (Date.now() + pause < drainDeadline) {
+          await delay(pause, undefined, { signal });
+          const remaining = drainDeadline - Date.now();
+          if (remaining > 0 && !signal.aborted) {
+            result = await this.runner.run(['usage', 'sync'], { events }, signal, remaining);
+          }
+        }
+      }
       const acknowledged = result.status === 'ok' ? result.data.acknowledged_event_ids : null;
       const sent = new Set(events.map(event => event.event_id));
       const complete = Array.isArray(acknowledged) && acknowledged.length === sent.size
@@ -54,7 +73,7 @@ export class UsageQueue {
       if (this.flight) await this.flight.catch(() => {});
       for (let batch = 0; this.pending.size && batch < maxBatches && Date.now() < deadline && !controller.signal.aborted; batch++) {
         const before = this.pending.size;
-        await this.flush(controller.signal, Math.max(1, deadline - Date.now()));
+        await this.flush(controller.signal, Math.max(1, deadline - Date.now()), deadline);
         if (this.pending.size >= before) return false;
       }
       if (this.pending.size || controller.signal.aborted) return false;

@@ -1,6 +1,6 @@
 {
   "name": "@himate/knowledge-mcp",
-  "version": "0.4.14",
+  "version": "0.4.16",
   "description": "Independent stdio MCP adapter for the HiMate Knowledge CLI",
   "license": "MIT",
   "type": "module",
@@ -12,7 +12,8 @@
   },
   "knowledgeCompatibility": {
     "contract": "knowledge/1",
-    "cli": { "version": "0.26.37", "range": ">=0.26.21 <0.27.0" },
+    "multiRoot": 1,
+    "cli": { "version": "0.26.39", "range": ">=0.26.21 <0.27.0" },
     "managedUpdates": 1,
     "requestBudgets": 1
   },

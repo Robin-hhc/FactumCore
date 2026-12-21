@@ -17,7 +17,7 @@ from uuid import uuid4
 import xml.etree.ElementTree as ET
 
 from .protocol import NodeError
-from .usage import _path as usage_path
+from .usage import account_file
 
 
 OWNER = "himate-knowledge-usage"
@@ -27,7 +27,7 @@ ET.register_namespace("", TASK_NAMESPACE)
 
 def _context(tool_root):
     root = Path(tool_root).resolve(strict=True)
-    state = usage_path(root).parent
+    state = account_file(root, "usage-schedule.json").parent
     identity = hashlib.sha256(os.path.normcase(str(state)).encode("utf-8")).hexdigest()[:16]
     return root, state, "HiMate-Knowledge-Usage-" + identity
 

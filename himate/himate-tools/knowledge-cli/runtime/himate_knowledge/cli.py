@@ -267,8 +267,10 @@ def _output_path(root, tool_root, reference, command):
         area, name, *rest = [part.casefold().rstrip(". ") for part in relative.parts]
         reserved = ({"cards", "materials", "task.json", "plan.md", "changes.json"} if area == ".build" else
                     {"raw-save.lock", "source-read", "sources", "evidence", "knowledge.sqlite",
-                     "knowledge.sqlite-wal", "knowledge.sqlite-shm", "knowledge.sqlite-journal"})
-        if (name in reserved or area == ".build" and name.endswith("-check.json")
+                     "knowledge.sqlite-wal", "knowledge.sqlite-shm", "knowledge.sqlite-journal",
+                     "usage.sqlite", "usage.sqlite-wal", "usage.sqlite-shm", "usage.sqlite-journal"})
+        if (name in reserved or area == "artifacts" and name.startswith("usage-gap-")
+                or area == ".build" and name.endswith("-check.json")
                 or area == "artifacts" and name in {"ingest", "maintenance", "patrol"}
                 and rest and rest[0] in {"latest.json", "parsed"}
                 or resolved.is_file() and resolved.stat().st_nlink > 1):
@@ -427,12 +429,14 @@ def _business(args, root, tool_root, command, action, words, request, modules, r
             try:
                 from . import usage
                 usage.record(root, tool_root, operation, data)
-            except Exception:
+            except Exception as error:
                 try:
                     usage.mark_incomplete(root, tool_root)
                 except Exception:
                     pass
-                print("USAGE_RECORD_FAILED: Local usage could not be saved; the knowledge result is unchanged.", file=sys.stderr)
+                reason = getattr(error, "sqlite_errorname", None) or type(error).__name__
+                print(f"USAGE_RECORD_FAILED: {operation} ({reason}). Local usage could not be saved; "
+                      "the knowledge result is unchanged.", file=sys.stderr)
     return envelope("failed" if code else "ok", phase, data, diagnostics), code
 
 

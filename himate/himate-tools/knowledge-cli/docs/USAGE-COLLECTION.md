@@ -15,7 +15,7 @@ CLI 在执行端记录检索、读取和已采集的回答引用。日常操作�
 
 内部团队发行使用[自动部署](#内部发行自动部署)，用户继续走已有 Setup Skill 或工具更新流程。下面的私有 `setup.json` 入口保留给普通发行和显式手工配置。
 
-每个逻辑知识库统一约定 `knowledge_base_id`，同一库的各用户使用同值。`environment` 可设为 `production`、`test` 或 `development`。使用同一执行账户、工具状态目录和实际知识根的 CLI、Knowledge MCP 及其他宿主共用该统计源。
+每个逻辑知识库统一约定 `knowledge_base_id`，同一库的各用户使用同值。`environment` 可设为 `production`、`test` 或 `development`。同一实际知识根的 CLI、Knowledge MCP 及其他宿主共用本库计数。面向单人使用，同一库的多个会话并发记账，不同库分别写入自己的统计文件。
 
 使用 `hs-knowledge-setup` 时，只向 Agent 提供私有配置文件在执行端的绝对路径，由同一安装流程检查、安装和复查。Windows/Samba 场景通过已授权 SSH 通道将文件传到 Linux 私有目录。不要把凭据贴到聊天中、传入命令行参数或写入业务 `config.yml`、原件及卡片。
 
@@ -117,4 +117,8 @@ knowledge usage summary --knowledge-root "/absolute/path/to/library" --json
 
 OpenFlow 的缓存读取和最终引用由宿主持久队列先后台批量补到 CLI，再进入相同上报链。概览只展示已确认数据，不将待补队列再次累加。其他 harness 的成功检索/读卡仍由同一 CLI 自动记账。预取与背景读操作继续排除。
 
-执行端 `state/usage.sqlite` 保存本地计数，`state/usage-reporting.sqlite` 保存上报配置和上传确认，`state/usage-schedule.json` 保存每日任务的登记信息。它们独立于业务索引，重建索引或入库不会删除这些记录。源码 CLI 默认使用 `~/.himate/knowledge/state/`，npm 安装使用实际工具状态目录。统计按实际知识根路径区分，移动知识库后先核对统计范围和上报配置。迁移或备份时保护好含有上传凭据的数据库。
+每个知识根的 `artifacts/usage.sqlite` 保存本库计数、排行及事件去重记录。入库和重建索引不会清除这些记录。统计无法从知识卡重建，备份时单独保存，清理缓存时不要删除。独立知识仓将 `artifacts/usage.sqlite`、`artifacts/usage.sqlite-*` 和 `artifacts/usage-gap-*` 加入 Git 忽略规则。
+
+升级前停止旧版写入，使用原执行账户和原知识根路径升级。首次记账、查看统计或导出时，CLI 只从旧 `state/usage.sqlite` 读取当前根的历史，保留来源标识、版本、去重记录和已有的缺口标记。各库分别初始化，旧文件保留。初始化后只读写本库统计，旧客户端继续写入的记录不会再次合并。没有历史和新事件的库查看统计时不会生成空库。移动知识根会改变路径标识，需另行核对统计范围和上报配置。
+
+执行账户的 `state/usage-reporting.sqlite` 保存上报配置、凭据和上传确认，`state/usage-schedule.json` 保存每日任务登记。源码 CLI 默认使用 `~/.himate/knowledge/state/`，npm 安装使用实际工具状态目录。备份时保护上传凭据，勿将其复制到知识仓。

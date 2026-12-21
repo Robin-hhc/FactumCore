@@ -1,11 +1,11 @@
 'use strict';
 // B07, after rebind + verify, before the fixture is changed by ingest or patrol.
-// Only the explicitly named empty Q/R projects may acquire a main, via the UI.
+// Only grant Q/R their expected library and extend P from A to A+B.
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const { configuration, checkDestination, checkSavedRoot, waitForShell } = require('./browser.cjs');
-const { workspaceKey, findProject, projectDriver, scopeHeaders } = require('./projects.cjs');
+const { workspaceKey, findProject, projectDriver, scopeHeaders, checkLinks } = require('./projects.cjs');
 
 const projects = '/api/knowledge/projects';
 const busy = 'tx-profile1-peer-busy';
@@ -19,6 +19,7 @@ function settings(input, rebind, verify) {
     'Set three distinct P/Q/R workspace paths');
   for (const [row, stage] of [[rebind, 'rebind'], [verify, 'verify']]) {
     assert.ok(row.stage === stage && row.status === 'PASS' && row.projectBinding === true);
+    assert.equal(row.linkedLibraries ?? false, config.linkedLibraries);
     assert.ok(Date.parse(row.startedAt) <= Date.parse(row.finishedAt), 'Missing completed stage: ' + stage);
     assert.equal(row.deployment, config.deployment);
     assert.equal(workspaceKey(row.workspacePath, input.deployment === 'windows-ssh'),
@@ -49,12 +50,12 @@ function settings(input, rebind, verify) {
     B: { ...config.b, libraryId: visits[1].libraryId, rootId: visits[1].rootId } };
 }
 
-function inspectProjects(snapshot, config) {
+function inspectProjects(snapshot, config, dualRevision) {
   assert.ok(!snapshot.pending, 'Assign the old global binding before this test');
   const [P, Q, R] = config.spaces.map(workspacePath => findProject(snapshot, { ...config, workspacePath }));
   assert.equal(new Set([P.id, Q.id, R.id]).size, 3);
   assert.equal(P.id, config.projectId);
-  assert.equal(P.mainRevision, config.mainRevision);
+  assert.equal(P.mainRevision, dualRevision || config.mainRevision);
   function candidate(row, target) {
     const library = row.candidates.find(c => c.id === target.libraryId);
     assert.ok(library, 'Required library missing in ' + row.id);
@@ -62,6 +63,15 @@ function inspectProjects(snapshot, config) {
   }
   candidate(P, config.B);
   for (const [row, target] of [[P, config.A], [Q, config.B], [R, config.A]]) {
+    assert.equal(Array.isArray(row.linkedIds), Boolean(config.linkedLibraries));
+    if (row.linkedIds) {
+      if (row === P && dualRevision) {
+        checkLinks(row, [config.A.libraryId, config.B.libraryId]);
+        candidate(P, config.A);
+        continue;
+      }
+      checkLinks(row, row !== P && !row.candidates.length ? [] : [target.libraryId]);
+    }
     if (row !== P && row.mainId === null && !row.candidates.length) continue;
     assert.equal(row.mainId, target.libraryId, 'Refusing to replace or adopt a different binding');
     candidate(row, target);
@@ -71,7 +81,16 @@ function inspectProjects(snapshot, config) {
 
 function allowedAdd(payload, approved) {
   return Boolean(approved && payload.action === 'add' && payload.projectId === approved.id
-    && payload.expectedMain === null && payload.primary === true && payload.knowledgeRoot === approved.input);
+    && payload.expectedMain === null && payload.primary === !approved.linked
+    && (!approved.linked || (payload.expectedRevision === null && payload.alias === ''))
+    && payload.knowledgeRoot === approved.input);
+}
+
+function allowedAssociation(payload, approved) {
+  return Boolean(approved && payload.action === 'associate' && payload.projectId === approved.id
+    && payload.expectedMain === approved.main && payload.expectedRevision === approved.revision
+    && Array.isArray(payload.libraryIds) && payload.libraryIds.length === approved.ids.length
+    && approved.ids.every(id => payload.libraryIds.includes(id)));
 }
 
 function allowedRefresh(headers, approved) {
@@ -94,11 +113,15 @@ async function run(page, config, report, shot) {
     assert.equal(response.status(), status, route + ' returned ' + response.status());
     return response.json();
   };
-  const state = async () => inspectProjects(await get(projects), config);
-  let approved, approvedRefresh;
+  let approved, approvedRefresh, grant, dualRevision;
+  const state = async () => inspectProjects(await get(projects), config, dualRevision);
   await page.route(baseUrl + projects, route => {
     const req = route.request();
     if (req.method() === 'GET') return route.continue();
+    if (req.method() === 'POST' && allowedAssociation(req.postDataJSON(), grant)) {
+      grant = null;
+      return route.continue();
+    }
     if (req.method() !== 'POST' || !allowedAdd(req.postDataJSON(), approved)) return route.abort();
     approved = null;
     return route.continue();
@@ -143,20 +166,28 @@ async function run(page, config, report, shot) {
       await p.home();
       await page.locator('#kpCard-' + row.id + ' .kp-settings').click();
       const dialog = page.locator('#projectLibraryDialog[open]');
-      await dialog.locator('[data-kp=choose][data-id="' + target.libraryId + '"]').click();
-      await dialog.locator('[data-kp=preview]').click();
-    } else {
-      if (!row.mainId) {
-        assert.ok(name === 'Q' || name === 'R');
-        approved = { id: row.id, input: target.input };
+      if (row.linkedIds) await dialog.locator('[data-kp=preview][data-id="' + target.libraryId + '"]').click();
+      else {
+        await dialog.locator('[data-kp=choose][data-id="' + target.libraryId + '"]').click();
+        await dialog.locator('[data-kp=preview]').click();
       }
-      await driver(row, target).enter();
-      assert.ok(!approved);
-      if (!row.mainId) report.added.push(name);
+    } else {
+      const empty = !row.mainId && !row.linkedIds?.length;
+      if (empty) {
+        assert.ok(name === 'Q' || name === 'R');
+        approved = { id: row.id, input: target.input, linked: config.linkedLibraries };
+        if (row.linkedIds) grant = { id: row.id, main: null, revision: null, ids: [target.libraryId] };
+      }
+      if (dualRevision && name === 'P') {
+        await p.home();
+        await p.open(target);
+      } else await driver(row, target).enter();
+      assert.ok(!approved && !grant);
+      if (empty) report.added.push(name);
     }
     await page.locator('#knowledgeLayout').waitFor();
     const live = (await state())[name];
-    const headers = { ...scopeHeaders(live), 'X-OpenFlow-Library': target.libraryId };
+    const headers = scopeHeaders(live, target.libraryId, preview);
     const binding = await get('/api/knowledge/binding', headers);
     assert.equal(binding.status, 'ready');
     assert.equal(binding.rootId, target.rootId);
@@ -207,6 +238,8 @@ async function run(page, config, report, shot) {
       .evaluateAll(nodes => nodes.map(node => new URLSearchParams(node.hash.slice(1)).get('knowledge-card')));
     const actual = checkCard(target === A ? 'A' : 'B', sources, links);
     report.visits.push({ phase, projectId: live.id, libraryId: target.libraryId, rootId: binding.rootId,
+      ...(live.linkedIds && { linkedIds: live.linkedIds, libraryRevision: live.candidates.find(c => c.id === target.libraryId).revision,
+        execution: binding.execution.knowledgeRoot }),
       mainRevision: live.mainRevision, preview, blocked, ...actual });
     await shot(phase);
   }
@@ -224,6 +257,24 @@ async function run(page, config, report, shot) {
   for (const key of ['P', 'Q', 'R']) {
     assert.deepEqual(scopeHeaders(final[key]), scopeHeaders(bound[key]));
     if (initial[key].mainId) assert.deepEqual(scopeHeaders(final[key]), scopeHeaders(initial[key]));
+  }
+  if (config.linkedLibraries) {
+    await p.home();
+    const ids = [A.libraryId, B.libraryId];
+    grant = { id: final.P.id, main: A.libraryId, revision: final.P.mainRevision, ids };
+    const dual = await p.associate(ids);
+    assert.equal(grant, null);
+    assert.ok(dual.mainRevision && dual.mainRevision !== final.P.mainRevision);
+    dualRevision = dual.mainRevision;
+    await visit('P', A, 'P-linked-A');
+    await visit('P', B, 'P-linked-B');
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await waitForShell(page);
+    await page.locator('.app-nav-button[data-app-view="knowledge"]').click();
+    await visit('P', A, 'P-reloaded-A');
+    const latest = await state();
+    for (const id of ids) assert.deepEqual(scopeHeaders(latest.P, id), scopeHeaders(dual, id));
+    for (const key of ['Q', 'R']) assert.deepEqual(scopeHeaders(latest[key]), scopeHeaders(bound[key]));
   }
   assert.deepEqual(errors, []);
 }
@@ -258,5 +309,5 @@ async function main([file, dir, ...extra] = process.argv.slice(2)) {
   }
 }
 
-module.exports = { settings, inspectProjects, allowedAdd, allowedRefresh, checkCard, main };
+module.exports = { settings, inspectProjects, allowedAdd, allowedAssociation, allowedRefresh, checkCard, main };
 if (require.main === module) main().catch(error => { console.error(error.message); process.exitCode = 1; });

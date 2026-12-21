@@ -33,7 +33,7 @@ CLI 在实际执行端自动统计成功的检索和读卡。`search`、`read`�
 
 宿主将实际缓存命中补为 `cache_read`，将完成回答的实际知识卡引用补为 `citation`。按消息和卡去重后使用稳定事件ID。真实执行的 CLI 读卡已自动记录，不再补一条缓存读取。宿主内部预取、人工预览等后台读操作使用 `--usage-origin background` 排除工具使用计数。实际 Agent 工具调用沿用默认 `tool`。这按操作性质区分，不按使用哪种 harness 排除。
 
-统计保存在执行账户的工具状态目录 `state/usage.sqlite`，与知识库的 `artifacts/knowledge.sqlite` 分开。源码启动使用该账户的 `~/.himate/knowledge/state/usage.sqlite`。Windows 绑定 Samba 时，通过既有 SSH 链路在 Linux 执行并读写统计，不从 Windows 打开 Samba 上的统计库。统计未启用过时 `summary` 不创建目录或索引。存储不可用时显式报 `USAGE_UNAVAILABLE`，不返回伪零。自动计数写入失败仅向 stderr 给出 `USAGE_RECORD_FAILED`，不影响知识查询结果。可保存时会留下保守的缺口标记。
+概览按当前知识根读取 `artifacts/usage.sqlite`，与检索索引 `artifacts/knowledge.sqlite` 分开。多个项目访问同一路径时共享计数，不同库中同名卡的计数和事件去重相互独立。旧版历史按根[首次访问时迁移](USAGE-COLLECTION.md)。Windows 绑定 Samba 时，通过既有 SSH 链路在 Linux 执行并读写统计，不从 Windows 打开 Samba 上的统计库。统计未启用过时 `summary` 不创建目录或索引。存储不可用时显式报 `USAGE_UNAVAILABLE`，不返回伪零。直接检索和读卡记账的 SQLite 锁等待超时设置为 150 毫秒。自动计数写入失败仅向 stderr 给出 `USAGE_RECORD_FAILED`，不影响知识查询结果。可保存时会留下保守的缺口标记。
 
 `usage sync` 仅向当前本机或SSH执行端保存补充事件。两个命令均不连接汇总平台、不创建上传任务，不保存查询文本、回答正文或源码内容。
 
@@ -128,7 +128,7 @@ Windows 通过 Samba 选择 Linux 知识库时，检查和安装都在同一 SSH
 | `raw preflight` | `{files:[{path,staged_path,size,sha256,sample?}]}` | `{categories,items,ignored}` |
 | `raw save-package` | `{category,document_path,files:[{path,staged_path,expected_size,expected_sha256}]}` | `{name,path,kind,size,sha256}` |
 
-OpenFlow 的绑定响应使用 `ETag` 标识所选知识库。浏览器后续以 `If-Match` 传回该值，宿主对旧绑定的请求返回 `KNOWLEDGE_BINDING_CHANGED`。它与 CLI 的 `view_revision` 分别标识库绑定和发布版本。首次校验通过 `doctor` 检查配置和规则，再试读原件根目录。依赖缺失阻止校验时，宿主返回 `KNOWLEDGE_BINDING_DEPENDENCIES_REQUIRED`，界面引导先安装环境再校验。确认保存绑定时才尝试读取 `overview`，发布视图缺失时执行一次 `maintain reindex`。
+OpenFlow 的绑定响应使用 `ETag` 标识所选知识库。浏览器后续以 `If-Match` 传回该值，宿主对旧绑定的请求返回 `KNOWLEDGE_BINDING_CHANGED`。它与 CLI 的 `view_revision` 分别标识库绑定和发布版本。首次校验通过 `doctor` 检查配置和规则，再试读原件根目录。依赖缺失阻止校验时，宿主返回 `KNOWLEDGE_BINDING_DEPENDENCIES_REQUIRED`，界面引导先安装环境再校验。保存绑定后，打开具体知识库时读取 `overview`。发布视图缺失时按[首次发布条件](#已绑定知识库的首次发布)处理。
 
 `/api/knowledge/operation` 只接受已列入宿主允许列表的操作及参数。发布卡片的路径深链由宿主先查出卡 ID，再调用 `library read`，并核对返回的卡 ID 和路径。CLI 的 `library read` 接收 `card_id` 和可选的 `view_revision`。
 
@@ -144,17 +144,17 @@ OpenFlow 的绑定响应使用 `ETag` 标识所选知识库。浏览器后续以
 
 ### 已绑定知识库的首次发布
 
-从 CLI 0.26.37 起，`library overview` 和 `panel overview` 只读检查发布视图。遇到 `PANEL_VIEW_UNAVAILABLE` 时，调用方按错误回执的 `data.index_state` 区分以下情况。
+从 CLI 0.26.39 起，`library overview` 和 `panel overview` 只读检查发布视图。遇到 `PANEL_VIEW_UNAVAILABLE` 时，调用方按错误回执的 `data.index_state` 区分以下情况。
 
 | 状态 | 判断依据 | 宿主操作 |
 |---|---|---|
-| `missing` | 有正式卡路径，且无数据库，或仅有完整、兼容的工作目录索引和可选的检索索引 | 对具备写权限的主库可尝试一次首次发布 |
+| `missing` | 有正式卡路径，且无数据库，或仅有完整、兼容的工作目录索引和可选的检索索引 | 仅对当前已关联且可写的目标库尝试一次首次发布 |
 | `empty` | 未发布，正式卡目录下没有候选卡 | 提示入库，保留空库 |
 | `unavailable` 或缺失 | 无法安全确认，例如数据库损坏、发布表残缺、格式不兼容、执行端过旧 | 保留现场，按诊断处理或由用户明确刷新 |
 
 卡路径沿用入库扫描规则，递归检查 `knowledge/` 下的 Markdown 文件，忽略 `AGENTS.md`、`index.md`、`README.md` 和暂存区。初步检查不逐卡解析，实际发布仍要通过卡片与来源校验。其他错误如 `PANEL_VIEW_BUSY` 和权限错误不能触发自动发布。
 
-仅当 MCP 声明 `index_initialization` 能力时，宿主才可通过 `knowledge_refresh` 传 `{"initialize_only":true}`。直接调用的等价命令如下。
+同一项目关联多个库时，分别判断每个库的索引状态。多库检索连接与候选库预览均为只读。宿主须核实当前项目对目标库的写入授权仍有效，并使用固定到该库的 MCP 连接。仅在该连接声明 `capabilities.index_initialization` 且索引状态为 `missing` 时，才可自动调用 `knowledge_refresh` 并传 `{"initialize_only":true}`。直接调用的等价命令如下。
 
 ```sh
 printf '%s' '{"initialize_only":true}' | knowledge maintain reindex --knowledge-root /absolute/knowledge/root --input - --json

@@ -4,7 +4,8 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
-const { settings, inspectProjects, checkCard } = require('./project-smoke.cjs');
+const { settings, inspectProjects, checkCard, allowedAssociation } = require('./project-smoke.cjs');
+const { checkLinks, selectLinks } = require('./projects.cjs');
 const { checkSavedRoot, waitForShell } = require('./browser.cjs');
 const read = file => JSON.parse(fs.readFileSync(file, 'utf8').replace(/^\uFEFF/u, ''));
 const dialog = '#projectLibraryDialog[open]';
@@ -17,10 +18,13 @@ function guard(smoke, config, rows) {
     assert.equal(rows[key].workspacePath, smoke.projects[key].workspacePath);
     const visit = smoke.visits.findLast(v => v.projectId === rows[key].id);
     const target = key === 'Q' ? config.B : config.A;
-    assert.equal(rows[key].mainId, target.libraryId);
+    if (key === 'P' && config.linkedLibraries) checkLinks(rows.P, [config.A.libraryId, config.B.libraryId]);
+    else assert.equal(rows[key].mainId, target.libraryId);
     assert.equal(visit.libraryId, target.libraryId);
     assert.equal(visit.rootId, target.rootId);
     assert.ok(visit.mainRevision && visit.mainRevision === rows[key].mainRevision);
+    if (config.linkedLibraries) assert.equal(rows[key].candidates.find(c => c.id === visit.libraryId).revision,
+      visit.libraryRevision);
   }
   return rows.R.id;
 }
@@ -28,11 +32,13 @@ function guard(smoke, config, rows) {
 function permits(payload, next) {
   if (!next || payload.action !== next.action || payload.projectId !== next.row.id) return false;
   if (next.action === 'scan') return true;
+  if (next.action === 'associate') return Boolean(next.row.linkedIds) && allowedAssociation(payload,
+    { id: next.row.id, main: next.row.mainId, revision: next.row.mainRevision, ids: next.target ? [next.target.libraryId] : [] });
   if (payload.expectedMain !== next.row.mainId || payload.expectedRevision !== next.row.mainRevision) return false;
   if (next.action === 'clear') return Boolean(next.row.mainId);
   if (next.action === 'select') return payload.libraryId === next.target.libraryId;
   return next.action === 'add' && !next.row.mainId && payload.knowledgeRoot === next.target.input
-    && payload.primary === true && payload.alias === '';
+    && payload.primary === !next.row.linkedIds && payload.alias === '';
 }
 
 async function run(browser, config, smoke, dir) {
@@ -45,7 +51,8 @@ async function run(browser, config, smoke, dir) {
     assert.equal(response.status(), 200);
     return response.json();
   };
-  const initial = inspectProjects(await state(), config);
+  const dual = config.linkedLibraries && smoke.visits.findLast(v => v.phase === 'P-reloaded-A')?.mainRevision;
+  const initial = inspectProjects(await state(), config, dual);
   const id = guard(smoke, config, initial);
   const card = '#kpCard-' + id;
   const saved = async () => (await state()).projects.find(p => p.id === id);
@@ -97,6 +104,7 @@ async function run(browser, config, smoke, dir) {
       const row = await saved();
       assert.equal(row.mainId, A.libraryId);
       assert.equal(row.mainRevision, initial.R.mainRevision);
+      if (action === 'associate') await selectLinks(p, []);
       approval = { row, action, gate, accept, reject };
       timer = setTimeout(() => reject(new Error('No response for ' + action)), 30000);
       const [reply] = await Promise.all([server, p.click(button(action))]);
@@ -118,26 +126,37 @@ async function run(browser, config, smoke, dir) {
     assert.equal(row.mainId, expected.mainId);
     assert.equal(row.mainRevision, expected.mainRevision);
     const candidate = row.candidates.find(c => c.id === target.libraryId);
-    const action = candidate ? 'select' : 'add';
+    const action = candidate ? row.linkedIds ? 'associate' : 'select' : 'add';
     await manage(page);
     if (candidate) {
       checkSavedRoot(target, candidate.knowledgeRoot);
-      await page.click(button('choose') + '[data-id="' + target.libraryId + '"]');
+      if (row.linkedIds) await selectLinks(page, [target.libraryId]);
+      else await page.click(button('choose') + '[data-id="' + target.libraryId + '"]');
     } else {
       assert.equal(target, B);
       await page.click(button('external'));
       await page.fill('#kpDirectory', target.input);
-      await page.check('#kpPrimary');
+      if (!row.linkedIds) await page.check('#kpPrimary');
     }
     approval = { row, action, target };
     const [response] = await Promise.all([page.waitForResponse(r => r.url() === url
       && r.request().method() === 'POST' && r.request().postDataJSON().action === action), page.click(button(action))]);
     assert.equal(response.status(), 200);
+    if (!candidate && row.linkedIds) {
+      const added = await saved();
+      checkLinks(added, []);
+      checkSavedRoot(target, added.candidates.find(c => c.id === target.libraryId).knowledgeRoot);
+      await selectLinks(page, [target.libraryId]);
+      approval = { row: added, action: 'associate', target };
+      const [reply] = await Promise.all([page.waitForResponse(r => r.url() === url
+        && r.request().method() === 'POST' && r.request().postDataJSON().action === 'associate'), page.click(button('associate'))]);
+      assert.equal(reply.status(), 200);
+    }
     assert.equal((await saved()).mainId, target.libraryId);
-    if (!candidate) await page.click(dialog + ' footer [data-kp=close]');
+    if (!candidate && !row.linkedIds) await page.click(dialog + ' footer [data-kp=close]');
     await page.locator(dialog).waitFor({ state: 'hidden' });
   };
-  const title = card + ' .kp-binding strong';
+  const title = card + (config.linkedLibraries ? ' .kp-libs [data-kp=open]' : ' .kp-binding strong');
   const pathOn = (page, target) => page.waitForFunction(([title, value]) =>
     document.querySelector(title)?.title === value, [title, target]);
   try {
@@ -162,11 +181,14 @@ async function run(browser, config, smoke, dir) {
     evidence('lateScan', { before: first, after: first, retry: true });
     const q = await open();
     let switched;
-    await held('clear', async reply => {
+    await held(config.linkedLibraries ? 'associate' : 'clear', async reply => {
       const cleared = reply.projects.find(row => row.id === id);
       assert.ok(!cleared.mainId);
       assert.ok(!(await saved()).mainId);
-      await q.waitForSelector(card + ' h3 [data-kp=manage]');
+      if (config.linkedLibraries) {
+        checkLinks(cleared, []);
+        await q.waitForSelector(card + ' .kp-libs [data-kp=manage]');
+      } else await q.waitForSelector(card + ' h3 [data-kp=manage]');
       await choose(q, B, cleared);
       switched = await saved();
       const target = switched.candidates.find(c => c.id === B.libraryId).knowledgeRoot;
@@ -179,7 +201,7 @@ async function run(browser, config, smoke, dir) {
     assert.doesNotMatch(await p.locator('body').innerText(), /已取消项目主库/u);
     await shot('after-clear');
     if (await p.locator(dialog).isVisible()) await p.click(dialog + ' footer [data-kp=close]');
-    await p.click(card + ' h3 [data-kp=open]');
+    await p.click(card + (config.linkedLibraries ? ' [data-kp=open][data-library="' + B.libraryId + '"]' : ' h3 [data-kp=open]'));
     await p.click('[data-knowledge-view=cards]');
     await p.click('#knowledgeCardList [data-card-id="' + smoke.cardId + '"]');
     const detail = p.locator('#knowledgeCardDetail');
@@ -191,9 +213,15 @@ async function run(browser, config, smoke, dir) {
     await shot('late-edit-card');
     await p.click('#knowledgeProjectsBack');
     await choose(q, A, switched);
-    const final = inspectProjects(await state(), config);
+    const final = inspectProjects(await state(), config, dual);
     await pathOn(p, final.R.candidates.find(c => c.id === A.libraryId).knowledgeRoot);
     assert.equal(final.Q.mainRevision, initial.Q.mainRevision);
+    if (config.linkedLibraries) {
+      const grant = row => row.candidates.find(c => c.id === A.libraryId).revision;
+      assert.notEqual(grant(initial.R), grant(final.R));
+      assert.deepEqual(final.P.linkedIds, initial.P.linkedIds);
+      assert.equal(grant(initial.P), grant(final.P));
+    }
     assert.deepEqual(errors, []);
     evidence('lateEdit', { before: initial.R.mainRevision, selectedB: switched.mainRevision,
       afterRelease: after.mainRevision, restoredA: final.R.mainRevision, ...actual });

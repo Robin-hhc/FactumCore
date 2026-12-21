@@ -71,14 +71,64 @@ async function assertCliOutsideRoot({ command, args }, root, cwd) {
   }
 }
 
-async function canonicalKnowledgeRoot(root) {
-  if (typeof root !== 'string' || !path.isAbsolute(root)
+function requireNativePath(root) {
+  if (typeof root !== 'string' || !path.isAbsolute(root) || root.includes('\0')
       || (process.platform === 'win32' && path.parse(root).root.length < 3)) {
     throw new Error('Knowledge root must be a native absolute path.');
   }
+}
+
+async function canonicalKnowledgeRoot(root) {
+  requireNativePath(root);
   const directory = await realpath(root);
   if (!(await stat(directory)).isDirectory()) throw new Error('Knowledge root must be a directory.');
   return directory;
+}
+
+function rootId(execution, root) {
+  return createHash('sha256').update(`${execution}\0${root}`).digest('hex').slice(0, 32);
+}
+
+function rootDirectory(entries, execution_id) {
+  if (!Array.isArray(entries) || !entries.length || entries.length > 64) throw new Error('Expected 1–64 knowledge_roots.');
+  const seen = new Set();
+  return entries.map(entry => {
+    const { name, knowledge_root } = entry ?? {};
+    requireNativePath(knowledge_root);
+    if (typeof name !== 'string' || !name.trim() || name.length > 256 || /[\u0000-\u001f\u007f]/u.test(name)
+        || Object.keys(entry).some(k => !['knowledge_root', 'name'].includes(k))) throw new Error('Expected a named knowledge root.');
+    const root = path.resolve(knowledge_root);
+    const key = process.platform === 'win32' ? root.toLowerCase() : root;
+    if (seen.has(key)) throw new Error('Duplicate knowledge root.');
+    seen.add(key);
+    return { name, knowledge_root: root, root_id: rootId(execution_id, root), execution_id };
+  });
+}
+
+// Never resolve an arbitrary tool argument. Check only the exact startup grant,
+// including on cache hits, on delayed replies and before background usage sync.
+export async function checkRoot(config, grant, signal) {
+  signal?.throwIfAborted();
+  if (config.config_file) {
+    try {
+      const digest = createHash('sha256').update(await readFile(config.config_file, { signal })).digest('hex');
+      if (config.config_digest !== digest) config.revoked = true;
+    } catch { signal?.throwIfAborted(); config.revoked = true; }
+    if (config.revoked) return failure('KNOWLEDGE_CONFIGURATION_CHANGED', 'Trusted configuration changed. Reconnect.', 'blocked');
+  }
+  if (!grant) return;
+  try {
+    const root = grant.knowledge_root;
+    const actual = await realpath(root);
+    if (actual !== root) return failure('KNOWLEDGE_ROOT_MISMATCH', 'Use the original canonical root. Reconnect after a change.', 'blocked');
+    const entry = await stat(root, { bigint: true });
+    if (!entry.isDirectory()) throw new Error();
+    const identity = [entry.dev, entry.ino, entry.birthtimeNs].join(':');
+    const prior = config.identities.get(root);
+    if (prior && prior !== identity) return failure('KNOWLEDGE_ROOT_MISMATCH', 'Knowledge root changed. Reconnect.', 'blocked');
+    config.identities.set(root, identity);
+  } catch { return failure('KNOWLEDGE_ROOT_UNAVAILABLE', 'This knowledge root is unavailable.', 'blocked'); }
+  signal?.throwIfAborted();
 }
 
 export async function loadConfiguration(argv) {
@@ -88,11 +138,15 @@ export async function loadConfiguration(argv) {
     if (argv[i] === '--knowledge-root') { if (root) throw new Error('Duplicate knowledge root'); root = argv[i + 1]; }
     else { if (configPath) throw new Error('Duplicate config'); configPath = argv[i + 1]; }
   }
-  if (!root) throw Object.assign(new Error('Provide --knowledge-root with a native absolute path.'), { code: 'KNOWLEDGE_UNCONFIGURED' });
-  root = await canonicalKnowledgeRoot(root);
-  const configText = configPath ? await readFile(configPath, 'utf8') : (process.env.KNOWLEDGE_MCP_CONFIG_JSON ?? null);
+  const unconfigured = () => Object.assign(new Error('Provide --knowledge-root or a trusted knowledge_roots list.'), { code: 'KNOWLEDGE_UNCONFIGURED' });
+  let configText;
+  try { configText = configPath ? await readFile(configPath, 'utf8') : (process.env.KNOWLEDGE_MCP_CONFIG_JSON ?? null); }
+  catch (error) { if (!root) throw unconfigured(); throw error; }
   const config = configText ? JSON.parse(configText) : {};
   if (!config || Array.isArray(config) || typeof config !== 'object') throw new Error('Trusted configuration must be an object.');
+  if (root && config.knowledge_roots !== undefined) throw new Error('Choose either --knowledge-root or knowledge_roots.');
+  if (!root && config.knowledge_roots === undefined) throw unconfigured();
+  if (root) root = await canonicalKnowledgeRoot(root);
   const cli = config.cli || { command: 'knowledge', args: [] };
   if (!cli || typeof cli.command !== 'string' || !cli.command || !Array.isArray(cli.args)
       || cli.args.some(arg => typeof arg !== 'string' || arg.includes('\0')) || cli.command.includes('\0')) throw new Error('cli requires command and string argv; shell strings are unsupported.');
@@ -117,36 +171,50 @@ export async function loadConfiguration(argv) {
   const cache = config.cache ?? {};
   const bounds = { max_entries: 4096, max_bytes: 64 * 1024 * 1024, max_entry_bytes: 8 * 1024 * 1024 };
   if (!cache || typeof cache !== 'object' || Array.isArray(cache) || Object.entries(cache).some(([key, value]) => !Object.hasOwn(bounds, key) || !Number.isSafeInteger(value) || value < 0 || value > bounds[key])) throw new Error('cache requires bounded integer entry and byte limits.');
+  const shared = { execution_id, workflow_run_id, allowed_operations: config.allowed_operations, profile,
+    usage_origin: usage.origin ?? 'tool', cache, conversation_id: config.conversation_id ?? null, invocation_id: config.invocation_id ?? null,
+    config_file: configPath ? path.resolve(configPath) : null, config_digest: configText ? createHash('sha256').update(configText).digest('hex') : null };
+  if (!root) {
+    if (workflow_run_id) throw new Error('A workflow requires a single --knowledge-root.');
+    const knowledge_roots = rootDirectory(config.knowledge_roots, execution_id);
+    return { ...shared, knowledge_roots, identities: new Map(),
+      bind: grant => bindRoot(shared, grant.knowledge_root, config.cli, knowledge_roots) };
+  }
+  return bindRoot(shared, root, config.cli);
+}
+
+async function bindRoot(shared, root, configuredCli, roots) {
   let resolvedCli, cliError, installed;
   const toolRoot = path.join(os.homedir(), '.himate', 'knowledge');
   try {
-    installed = config.cli ? null : managedCli.findManagedCli(toolRoot, root);
-    const selected = installed ? { command: installed.argv[0], args: installed.argv.slice(1) } : cli;
+    installed = configuredCli ? null : managedCli.findManagedCli(toolRoot, root);
+    const selected = installed ? { command: installed.argv[0], args: installed.argv.slice(1) } : configuredCli || { command: 'knowledge', args: [] };
     resolvedCli = await resolveCli(selected, root);
+    for (const other of roots ?? []) {
+      if (root !== other.knowledge_root) await assertCliOutsideRoot(resolvedCli, other.knowledge_root, path.dirname(root));
+    }
   } catch (error) {
     cliError = failure('KNOWLEDGE_CLI_UNAVAILABLE', error.message, 'blocked');
   }
-  return { root, execution_id, root_id: createHash('sha256').update(`${execution_id}\0${root}`).digest('hex').slice(0, 32),
-    cli: resolvedCli, cliError, workflow_run_id, managedCliVerified: Boolean(installed && resolvedCli), allowed_operations: config.allowed_operations, profile, usage_origin: usage.origin ?? 'tool', cache,
-    conversation_id: config.conversation_id ?? null, invocation_id: config.invocation_id ?? null,
-    config_file: configPath ? path.resolve(configPath) : null, config_digest: configText ? createHash('sha256').update(configText).digest('hex') : null };
+  return { ...shared, root, root_id: rootId(shared.execution_id, root),
+    cli: resolvedCli, cliError, managedCliVerified: Boolean(installed && resolvedCli) };
 }
 
 export class CliRunner {
   constructor(config) { this.config = config; this.active = new Set(); this.closed = false; this.stopFailure = null; }
 
-  async run(words, request, signal, timeout = TIMEOUTS.read_ms) {
+  async run(words, request, signal, timeout = TIMEOUTS.read_ms, config = this.config) {
     timeout = remainingStageTimeout(signal, timeout);
     if (this.stopFailure) return this.stopFailure;
     if (this.closed || signal?.aborted) return failure('KNOWLEDGE_CANCELLED', 'The operation was cancelled.');
-    if (this.config.cliError) return this.config.cliError;
-    const { command, args } = this.config.cli;
-    const environment = Object.fromEntries(Object.entries(process.env).filter(([key]) => !['PYTHONPATH', 'PYTHONHOME', 'PYTHONSTARTUP', 'HIMATE_KNOWLEDGE_RUN_ID'].includes(key.toUpperCase())));
-    if (this.config.workflow_run_id) environment.HIMATE_KNOWLEDGE_RUN_ID = this.config.workflow_run_id;
+    if (config.cliError) return config.cliError;
+    const { command, args } = config.cli;
+    const environment = Object.fromEntries(Object.entries(process.env).filter(([key]) => !['PYTHONPATH', 'PYTHONHOME', 'PYTHONSTARTUP', 'HIMATE_KNOWLEDGE_RUN_ID', 'KNOWLEDGE_MCP_CONFIG_JSON'].includes(key.toUpperCase())));
+    if (config.workflow_run_id) environment.HIMATE_KNOWLEDGE_RUN_ID = config.workflow_run_id;
     return new Promise(resolve => {
       const environmentOperation = words[0] === 'setup' || (words[0] === 'doctor' && words.includes('--environment-only'));
-      const child = spawn(command, [...args, ...words, ...(environmentOperation ? [] : ['--knowledge-root', this.config.root]), '--json', ...(request === undefined ? [] : ['--input', '-'])], {
-        cwd: path.dirname(this.config.root), shell: false, windowsHide: true, detached: process.platform !== 'win32',
+      const child = spawn(command, [...args, ...words, ...(environmentOperation ? [] : ['--knowledge-root', config.root]), '--json', ...(request === undefined ? [] : ['--input', '-'])], {
+        cwd: path.dirname(config.root), shell: false, windowsHide: true, detached: process.platform !== 'win32',
         env: { ...environment, PYTHONUTF8: '1', PYTHONIOENCODING: 'utf-8', PYTHONDONTWRITEBYTECODE: '1' }, stdio: ['pipe', 'pipe', 'pipe'],
       });
       let output = '', bytes = 0, reason, stopTimer, osKiller, stopping = false;

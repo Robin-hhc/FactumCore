@@ -198,18 +198,21 @@ test('first publication is explicit, passes the guard to the CLI and keeps a pub
   } finally { await session.close(); }
 });
 
-test('older CLI cannot silently downgrade conditional initialization to a manual refresh', async () => {
-  const target = await counted('first-publication-old');
-  await writeFile(target.control, JSON.stringify({ doctor_metadata: { runtime_version: '0.26.36' } }));
-  const session = await connect(target.root, target.config);
-  try {
-    const info = (await session.client.callTool({ name: 'knowledge_system_info', arguments: {} })).structuredContent;
-    assert.equal(info.data.capabilities.index_initialization, false);
-    const result = await session.client.callTool({ name: 'knowledge_refresh', arguments: { initialize_only: true } });
-    assert.equal(result.structuredContent.diagnostics[0].code, 'KNOWLEDGE_CLI_UPDATE_REQUIRED');
+for (const version of ['0.26.36', '0.26.38']) {
+  test(`CLI ${version} refuses conditional initialization and still supports manual refresh`, async t => {
+    const target = await counted('first-publication-' + version);
+    await writeFile(target.control, JSON.stringify({ doctor_metadata: { runtime_version: version } }));
+    const session = await connect(target.root, target.config);
+    t.after(() => session.close());
+    const call = async (name, args = {}) => (await session.client.callTool({ name, arguments: args })).structuredContent;
+    assert.equal((await call('knowledge_system_info')).data.capabilities.index_initialization, false);
+    const result = await call('knowledge_refresh', { initialize_only: true });
+    assert.equal(result.diagnostics[0].code, 'KNOWLEDGE_CLI_UPDATE_REQUIRED');
     assert.equal((await target.calls()).some(c => c.argv[0] === 'maintain'), false);
-  } finally { await session.close(); }
-});
+    assert.equal((await call('knowledge_refresh')).status, 'ok');
+    assert.deepEqual((await target.calls()).filter(c => c.argv[0] === 'maintain').map(c => c.input), [{}]);
+  });
+}
 
 test('a body captured before concurrent refresh cannot repopulate the new cache', async () => {
   const target = await counted('late');

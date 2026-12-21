@@ -104,7 +104,9 @@ python control/dev/beta/registry.py --root "$REG" --verdaccio "$V" --port "$PORT
 
 **项目夹具。** 先按[宿主步骤](../../dev/beta/HOSTS.md)用三个工作区各建一个空会话，例如 Linux 上的 `fixtures/a`、`fixtures/b`、`fixtures/a/code`。P 以 A 为主库，B 为候选。Q 以 B 为主库，R 与 P 共用 A。首次访问前只创建工作区和会话，主库由浏览器操作建立。升级时沿用原会话，旧全局绑定在新版待分配时明确确认给 P。已有项目归属应原样保留。每次恢复测试也要核对原项目，不按列表顺序猜选第一个。
 
-**能力分开冻结。** `sources.json` 中 `projectBinding` 和 `linkedLibraries` 分别标识项目入口和关联集合。每个版本按自身控件运行。旧全局库需分配，旧项目主库升级成单元素集合，已有集合升级后保留原授权。升级专项在另一项目预先关联两库，重启后对照完整集合、每库授权、旧引用和实际回读。禁止将多库时的 `mainId: null` 解释为未绑定。`nativeRequests` 根据候选两仓的能力共同确定，表示模型是否要逐次指定知识根。宿主对外聚合查询时该值为假，底层仍可共享多根 MCP。用实际业务调用确认模式，不要手改能力字段以绕过失败。
+**能力分开冻结。** `sources.json` 中 `projectBinding` 和 `linkedLibraries` 分别标识项目入口和关联集合。每个版本按自身控件运行。旧全局库需分配，旧项目主库升级成单元素集合，已有集合升级后保留原授权。升级专项在另一项目预先关联两库，重启后对照完整集合、每库授权、旧引用和实际回读。禁止将多库时的 `mainId: null` 解释为未绑定。`nativeRequests` 表示模型是否逐次指定知识根，`sharedQuery` 表示宿主聚合时是否支持在同一执行端共享多根 MCP。两者均由候选两仓源码判定。用实际业务调用确认模式，不要手改能力字段。
+
+**冷装额外入口。** 若 `checks.json` 出现 `B08.partialPrompt`，请在 B07 的关联集合重启检查时使用下方 [B08 隔离启动命令](#b08-慢库取消与重连)，保持该进程完成故障与恢复问答。其余启动沿用统一启动器。
 
 1. **确认起点。** 按 B01–B04 切换开关、制造路径缺失与不可访问、检查三类引导。Windows 在首次成功前分别试未配 SSH、错误映射和掉线。修好后保持尚未绑定、Linux 未装两包。若历史版没有候选新增界面，历史行为单列，候选版仍须独立验证。
 2. **冷装。** 选本组对应的一条命令。浏览器点击实际按钮，检查缺失项目、执行端、安装会话、安装工具和实际绑定，保留 `cold/browser.json` 及截图。首次安装若卡在授权、网络、工具不可见，检查本轮会话与实际请求，不能手工预装后改判成功。
@@ -267,12 +269,34 @@ python3.12 control/dev/beta/fixture.py semantic "$F"
 - 聚合模式下，首查只发一次 `knowledge_search`，省略 `knowledge_root` 和 `library_id`。允许换关键词，但须在同一次搜索中看到 `searched = total = 2`、空 `failures` 和两个库的同号卡。逐条核对 `library_id`、`root_id`、`view_revision`，按对应库及版本读卡，回源沿用该库 ID。单库执行信息从读卡回执核验。不能用两次局部命中拼成全库覆盖。
 - 逐根模式下，每次单库请求核对 `knowledge_root`、执行端、根 ID 和版本。两种模式都要保存真实工具请求与回执，只有两条同名链接不足以证明搜过两库。
 
-**B08 慢库与取消专项。** 聚合查询、映射或取消逻辑有改动时，分别在 Linux 和 Windows 经 SMB、SSH 复测。复用 P 的两库样本，单独开会话，保留双库三轮的原始判据。只在本轮隔离宿主中延迟 B 的路径解析，让它超过路径解析预算。记录注入位置、持续时间和释放时刻。不要断开共享或停用公共 SSH 连接。Windows 下为同一共享的两个子目录分别配置映射，覆盖盘符和 UNC，确保存在 B 专属前缀。
+### B08 慢库、取消与重连
 
-1. 在 B 等待期间列工具，明确只查 A。工具列表和 A 的检索、读卡、引用应能独立完成。核对本次单库请求没有探测 B 的子目录，也没有向 B 发业务请求。
-2. 默认搜索一次，核对 `searched=1`、`total=2` 和 B 的超时记录，确认 A 的引用可预览。补查只传 B 的 `library_id`，不能把 B 记成无匹配。另测 B 路径立即报错，区分不可用和超时。
-3. 另起一轮，在 B 仍等待时点击停止。核对取消先于 B 释放，迟到的结果没有触发二次搜索或追加回答。恢复 B 后不重启、不换绑，重新提问应查全两库，双引可分别预览。单独保存调用、取消、恢复及进程退出证据，标明模拟延迟与真实网络故障的区别。
-4. 在 OpenFlow 的 `knowledge-multi-query` 和 `knowledge-ssh` 回归中核对四路已满时取消排队请求、读卡及回源等待同一连接时只取消其中一个请求、禁用子映射和冲突映射。程序测试与上述页面证据分开记录。
+只在支持共享多根 MCP 的 Linux 冷装及 Windows 经 SMB、SSH 冷装中各做一次。复用 B07 项目 P、同一执行账户和两个已发布库。先做以下故障首问，再做上文正常的双库三轮，之后才允许写入。升级组、旧聚合版和逐根版仍按原有主线执行。四组仍共 78 项。
+
+**隔离启动。** 在宿主机器使用本轮已登记的 `work` 下的 `home` 和全新 `stateFile`，按[宿主步骤](../../dev/beta/HOSTS.md)准备好 `launch.json`。Linux 若从控制机转发页面，传给启动器的候选配置副本使用宿主回环地址和真实端口，`playwright` 填宿主格式的绝对路径。Windows 的盘符如被规范化为 UNC，在配置中补齐 `canonicalRoot`、`otherCanonicalRoot`。两个库不能使用同一路径或别名。
+
+```sh
+node control/dev/openflow_host.cjs launch.json --check
+node control/dev/beta/query-delay.cjs launch.json "$C/candidate.json"
+```
+
+[测试启动脚本](../../dev/beta/query-delay.cjs)复用原宿主，只在本进程内延迟普通会话对 B 的目标解析。它不改产品文件、真实挂载或 SSH 配置。以下用 `S` 表示 `launch.json` 的 `stateFile` 完整路径。另开终端操作标记，勿移动原状态文件。
+
+| 顺序 | 操作及判据 | 在本格保存的证据 |
+|---|---|---|
+| 1 | 核对重启后 P 的 A、B 授权未变。新建空文件 `<S>.hold-b`。在 P 新开 coder 会话，发送 `B08.partialPrompt`。观察 `<S>.query.jsonl` 的 B 出现 `held`。只允许一次默认搜索，须返回 1/2、B 的 `timeout`，实读 A，回答说明 B 超时且仅引用 A。悬停核对正文。 | 把该会话 ID 单列到 `sessions.json` 的 `partialQuery` 数组，截图填 `partialPreview`。把超时解释成没有命中、错误引用 B、补查拼接均失败。 |
+| 2 | 看到搜索回执后移走本轮标记，等日志出现 `released` 且首问交付后再新建 P 的 `multiQuery` 会话。不要重启、换绑或刷新索引。用原双库三轮验证一次默认搜索重新命中 2/2、两库同号卡引用和预览。 | 将原始 JSONL 复制到本格，填 `queryDelay`。汇总核对两次调用 ID、时间顺序、实际 A/B 解析和读卡版本。60 秒保护超时出现 `expired` 时，移走标记并记录失败，不能判为正常释放。 |
+| 3 | 在独立测试调用中，对同一库并发两次读取，两个请求均已发出后只取消一个，另一个须成功。再让 B 等待，取消最后一个等待者，B 仍未释放时立即点查 A。核对列工具、点查、读卡不等待 B，放行后无迟发共享连接、业务重放或追加回答。 | `cancelIsolation` 保存请求 ID、发出/取消/释放顺序及存活请求结果。停止整个会话不能证明单请求取消。 |
+| 4 | 分别在共享和单库连接上让本轮测试 MCP 正常退出。在同一轮内显式重查，确认只建立一个替代连接，A 的根、卡和版本正确，未自动重放旧请求。正常业务错误不得重启进程。 | `clientRecovery` 保存两种模式的调用、进程退出与重连记录。仅关闭测试进程的标准输入，不结束用户的 MCP 或 SSH 服务。 |
+| 5 | 仅 Windows。A 使用正常 UNC，B 分别用同一共享下的子目录、独立盘符。另模拟无关盘符拒绝访问及子目录慢响应。确认 A 可用，不能把禁用或归属不明的受限子映射回退到父映射。 | `driveIsolation` 保存映射、拒绝和恢复结果，区分实际 SMB 访问与模拟延迟。不要断开共享、移除现有盘符或停用公共 SSH。 |
+
+以上键均位于 `checks.json` 的 `B08.proofs`，每项使用独立文件。除首问、恢复问答与日志交叉核验外，操作人还要检查截图、文字结论、取消、重连和映射证据。无条件控制并发或退出时记 `BLOCKED`，不可用合成结果代替真实部署。
+
+**改动相关时加测。** 在候选 OpenFlow 源码目录用该版依赖运行下列回归，保留独立日志。包含 HTTP 网关配测试子进程的八个对照，以及四路排队、混合读卡/回源、延迟释放、64 库撤权、拒绝错误回执和停止未确认等边界。上述真实网关步骤可以参照 `knowledge-native-query.test.js` 的取消和退出时机，连接本轮实际受管 MCP。另对照 B 即时报错与超时，恢复后仅传 B 的 `library_id` 补查，检查无重复请求。
+
+```sh
+node node_modules/jest/bin/jest.js --config jest.config.js --runInBand --testTimeout=30000 --verbose --runTestsByPath src/services/__tests__/knowledge-native-query.test.js src/services/__tests__/knowledge-multi-query.test.js src/services/__tests__/knowledge-ssh.test.js
+```
 
 **B08 回源追问。** 全局版及项目版均在同一会话紧接首问发送「请分别查阅原始手册和当前源码，确认对端一直 busy 时，正好 80 ms 的处理是否一致，并列出两边的依据。」保持绑定和材料不变。可沿用首问的卡片和版本，追问最终答复仍须引用该卡。采集器检查独立的追问调用、工具使用及最终引用。人工对照追问工具的实际返回内容，在两个文件中分别记录相同的会话 ID、追问调用 ID、库 A 执行路径和下列证据，填入 `B08.proofs`。全局版无需提供项目字段。
 
@@ -386,5 +410,5 @@ unset TOKEN
 ```sh
 python -B -m unittest discover -s dev/beta -p "test_*.py"
 python -B -m unittest discover -s dev/performance -p "test_*.py"
-node --test dev/beta/browser.test.cjs dev/beta/project-smoke.test.cjs dev/beta/skills.test.cjs
+node --test dev/openflow_host.test.cjs dev/beta/browser.test.cjs dev/beta/project-smoke.test.cjs dev/beta/skills.test.cjs dev/beta/query-delay.test.cjs
 ```

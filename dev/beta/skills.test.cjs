@@ -87,7 +87,7 @@ test('B12 requires the sole mixed workspace, fresh grants and distinct preview b
     assert.throws(() => checkPreview('A', '80 ms / 184 ms'));
 });
 
-test('B08 and B12 prove native or single project-wide search and retain both exact links', async () => {
+test('B08 and B12 prove native or single project-wide search and retain both exact links', async t => {
     const targets = ['A', 'B'].map(id => ({ phase: 'P-linked-' + id, projectId: 'P', libraryId: id,
         rootId: id.toLowerCase().repeat(32), execution: '/linux/' + id, libraryRevision: 'grant-' + id }));
     const smoke = { status: 'PASS', visits: targets, projects: { P: { projectId: 'P' } }, cardId: 'tx-profile1-peer-busy' };
@@ -156,6 +156,102 @@ test('B08 and B12 prove native or single project-wide search and retain both exa
         delete b.result.data.context;
     }
     assert.equal((await check(legacy, false)).mode, 'aggregate');
+    // Older adapters may identify the root without declaring an execution ID.
+    // A supplied path or ID must still agree with the selected library.
+    const partial = structuredClone(legacy);
+    partial[1].blocks[2].result.data.context = { root_id: targets[0].rootId };
+    partial[1].blocks[3].result.data.context = { knowledge_root: targets[1].execution };
+    assert.equal((await check(partial, false)).mode, 'aggregate');
+    for (const context of [{ root_id: targets[0].rootId }, { knowledge_root: targets[0].execution },
+        { root_id: null }, { knowledge_root: null }]) {
+        const input = structuredClone(legacy);
+        input[1].blocks.at(-1).result.data.context = context;
+        await assert.rejects(check(input, false), /Missing scoped search/);
+    }
+    for (const native of [true, false]) {
+        const input = rows(native).slice(0, 2);
+        input[0].content = cases.B12.contrastPrompt;
+        const after = () => inspectLinked(input, () => source, candidate, calls, targets, native,
+            [cases.B12.contrastPrompt], smoke.cardId);
+        const receipt = input[1].blocks.at(-1).result.data;
+        receipt.execution_id = 'ssh-1';
+        assert.equal((await after()).origins[1].executionId, 'ssh-1');
+        for (const other of ['ssh-2', '', null, 1]) {
+            receipt.execution_id = other;
+            await assert.rejects(after(), /Missing scoped search/);
+        }
+        delete receipt.execution_id;
+        for (const invalid of ['', null, 1]) {
+            receipt.context.execution_id = invalid;
+            await assert.rejects(after(), /Missing scoped search/);
+        }
+    }
+    // Cold B08. The same normal answer must not stand in for a real partial response.
+    function timeout() {
+        const input = rows(false).slice(0, 2);
+        input[0].content = cases.B08.partialPrompt;
+        const message = input[1];
+        const search = message.blocks[1].result.data;
+        search.matches.pop();
+        search.searched = 1;
+        search.failures = [{ library_id: targets[1].libraryId, reason: 'timeout' }];
+        message.blocks.pop();
+        message.content = message.content.split(' ')[0];
+        return input;
+    }
+    const inspectPartial = input => inspectMulti(input, () => source, candidate, calls, smoke, false, true);
+    const observed = await inspectPartial(timeout());
+    assert.deepEqual(observed.origins.map(o => o.libraryId), [targets[0].libraryId]);
+    assert.equal(observed.turns[0].searchAttempts, 1);
+    for (const change of [
+        (s, m) => { m.blocks.push({ ...m.blocks[1], status: 'error' }); },
+        (s, m) => { m.blocks.push(rows(false)[1].blocks.at(-1)); },
+        (s, m) => { m.content = rows(false)[1].content; },
+        (s, m) => { m.blocks[1].toolParams.library_id = targets[0].libraryId; },
+        s => { s.failures = []; },
+        s => { s.failures[0].library_id = targets[0].libraryId; },
+        s => { s.failures[0].reason = 'unavailable'; },
+        s => { s.searched = 2; },
+        s => { s.total = 1; },
+        s => { s.matches[0].view_revision = 'other'; }
+    ]) {
+        const input = timeout();
+        change(input[1].blocks[1].result.data, input[1]);
+        await assert.rejects(inspectPartial(input));
+    }
+    await t.test('only a shared cold candidate requires an independent partial session from P', async ctx => {
+        const server = http.createServer((req, res) => {
+            const { pathname, searchParams } = new URL(req.url, 'http://localhost');
+            const id = searchParams.get('convId') || pathname.split('/')[3];
+            const slow = id === 'conv_partial';
+            const send = data => res.end(JSON.stringify(data));
+            if (pathname.endsWith('/messages')) {
+                const messages = slow ? timeout() : rows(false);
+                if (slow) messages[1].invocationId = 'partial';
+                send({ messages, messagesPage: { total: messages.length } });
+            } else if (pathname.endsWith('/invocations')) {
+                send({ records: slow ? [{ ...calls[0], id: 'partial' }] : calls, pagination: { totalPages: 1 } });
+            } else if (pathname.endsWith('/openflow-ask-user')) send({ requests: [] });
+            else if (pathname.endsWith('/tool-results/ref1')) send({ result: source });
+            else send({ conversation: { id, createdAt: Date.parse(current.finishedAt) + 1, workspacePath: '/P' } });
+        });
+        await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+        ctx.after(() => server.close());
+        const config = { ...manifest, projectBinding: { candidate: true }, linkedLibraries: { candidate: true },
+            sharedQuery: true, nativeRequests: false };
+        const verified = { stage: 'verify', status: 'PASS', projectBinding: true,
+            projectProof: { rootId: targets[0].rootId, projectId: 'P' } };
+        const sessions = { multiQuery: ['conv_full'] };
+        const run = upgrade => collect('http://127.0.0.1:' + server.address().port, config, sessions,
+            upgrade, verified, { ...smoke, projects: { P: { projectId: 'P', workspacePath: '/P' } } });
+        await assert.rejects(run(), /slow-library conversation/);
+        assert.equal((await run(current)).sessions.length, 1);
+        sessions.partialQuery = ['conv_full'];
+        await assert.rejects(run(), /duplicate conversation/);
+        sessions.partialQuery = ['conv_partial'];
+        const proof = await run();
+        assert.deepEqual(proof.sessions.map(s => [s.group, s.origins.length]), [['multiQuery', 2], ['partialQuery', 1]]);
+    });
     const retry = rows(false);
     const empty = structuredClone(retry[1].blocks[1]);
     empty.result.data.matches = [];
@@ -395,6 +491,10 @@ test('upgrade requires the current update receipt and excludes older conversatio
     const report = await run();
     assert.equal(report.status, 'INCOMPLETE'); // Only query was sent to this fixture.
     assert.equal(report.sessions[0].calls, 2);
+    assert.equal(report.sessions[0].createdAt, new Date(createdAt).toISOString());
+    const firstCall = report.sessions[0].invocations.find(c => c.id === invocation.id);
+    assert.equal(firstCall.startedAt, new Date(invocation.startedAt).toISOString());
+    assert.equal(firstCall.finishedAt, new Date(invocation.finishedAt).toISOString());
     assert.equal(verifiedQuery(report.sessions[0]), true);
     assert.equal(report.sessions[0].queryCase, 'B08');
     assert.deepEqual(report.missing.filter(s => /^B\d+/u.test(s)).map(s => s.slice(0, 3)), ['B09', 'B12']);

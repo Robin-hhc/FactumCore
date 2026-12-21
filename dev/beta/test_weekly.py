@@ -98,20 +98,48 @@ class SourceTest(unittest.TestCase):
         linked = self.commit("public/js/knowledge-projects.js", "linkedIds")
         self.assertFalse(w.linked_libraries(self.repo, old))
         self.assertTrue(w.linked_libraries(self.repo, linked))
-        self.assertFalse(w.native_requests(self.repo, linked, self.repo, linked))
+        self.assertEqual(w.query_mode(self.repo, linked, self.repo, linked), "aggregate")
         old_cli = self.commit("himate/himate-tools/knowledge-mcp/src/cli.js", "fixed")
         self.commit("src/services/knowledge-native-query.js", "adapter")
         host = self.commit("src/services/knowledge-workflow-gateway.js", "multi_root createNativeQuery")
         new_cli = self.commit("himate/himate-tools/knowledge-mcp/src/cli.js", "knowledge_roots")
-        self.assertFalse(w.native_requests(self.repo, host, self.repo, old_cli))
-        self.assertFalse(w.native_requests(self.repo, linked, self.repo, new_cli))
-        self.assertTrue(w.native_requests(self.repo, host, self.repo, new_cli))
+        self.assertEqual(w.query_mode(self.repo, host, self.repo, old_cli), "aggregate")
+        self.assertEqual(w.query_mode(self.repo, linked, self.repo, new_cli), "aggregate")
+        self.assertEqual(w.query_mode(self.repo, host, self.repo, new_cli), "native")
         gateway = self.commit("src/services/knowledge-workflow-gateway.js",
                               "multi_root createNativeQuery createProjectQuery(")
-        self.assertTrue(w.native_requests(self.repo, gateway, self.repo, new_cli))
+        self.assertEqual(w.query_mode(self.repo, gateway, self.repo, new_cli), "native")
         project = self.commit("src/services/knowledge-native-query.js", "createMultiQuery(")
-        self.assertFalse(w.native_requests(self.repo, project, self.repo, new_cli))
-        self.assertFalse(w.native_requests(self.repo, project, self.repo, old_cli))
+        self.assertEqual(w.query_mode(self.repo, project, self.repo, new_cli), "shared")
+        self.assertEqual(w.query_mode(self.repo, project, self.repo, old_cli), "aggregate")
+
+    def test_shared_query_proofs_only_in_both_candidate_cold_cells(self):
+        previous = self.repo / "previous.json"
+        versions = {"cli": "0.26.39", "mcp": "0.4.17"}
+        w.save(previous, {**versions, "factumcore": self.start, "openflow": self.start})
+        frozen = {"previous": self.start, "candidate": self.current, "refs": {}}
+        host = self.repo / "openflow"
+        host.mkdir()
+        for mode in ("aggregate", "native", "shared"):
+            out = self.repo / mode
+            args = SimpleNamespace(previous=previous, out=out, factumcore=self.repo, openflow=host,
+                                   factumcore_pr=[], openflow_pr=[], legacy_022=False)
+            with patch.object(w, "pin", return_value=frozen), patch.object(w, "git", return_value=""), \
+                    patch.object(w, "project_binding", return_value=True), patch.object(w, "linked_libraries", return_value=True), \
+                    patch.object(w, "query_mode", return_value=mode), patch.object(w, "versions", return_value=versions), \
+                    patch.object(w, "inventory", return_value={"skill": "test"}), redirect_stdout(StringIO()):
+                w.prepare(args)
+            for cell in w.CELLS:
+                expected = mode == "shared" and cell.endswith("-cold")
+                cases = w.read(out / cell / "checks.json")
+                self.assertEqual(len(cases), 17 if cell.endswith("-cold") else 22)
+                self.assertEqual("partialQuery" in w.read(out / cell / "sessions.json"), expected)
+                self.assertEqual("partialPrompt" in cases["B08"], expected)
+                proofs = cases["B08"]["proofs"]
+                for name in ("queryDelay", "partialPreview", "cancelIsolation", "clientRecovery"):
+                    self.assertEqual(name in proofs, expected)
+                self.assertEqual("driveIsolation" in proofs, expected and cell.startswith("windows"))
+                self.assertIn("dualPreview", proofs)
 
     def test_prepare_separates_missing_mcp_from_normal_upgrade(self):
         old = {"cli": "0.26.33", "mcp": "0.4.10"}
@@ -185,7 +213,7 @@ class SourceTest(unittest.TestCase):
         with zipfile.ZipFile(args.out / "control.zip") as archive:
             self.assertEqual(archive.read("dev/acceptance/other.cjs"), b"candidate")
             for name in ("acceptance/openflow.cjs", "beta/mcp_benchmark.py", "beta/operations.py",
-                         "beta/project-matrix.cjs", "beta/project-revisit.cjs"):
+                         "beta/project-matrix.cjs", "beta/project-revisit.cjs", "beta/query-delay.cjs", "openflow_host.cjs"):
                 self.assertEqual(archive.namelist().count("dev/" + name), 1)
                 self.assertEqual(archive.read("dev/" + name), (w.HERE.parent / name).read_bytes())
 
@@ -394,9 +422,61 @@ class MultiQueryTest(unittest.TestCase):
         ):
             with self.subTest(fields=fields), patch.dict(obj, fields), self.assertRaises(ValueError):
                 audit(False)
+        for query in (first["queries"][1], first["queries"][-1]):
+            for key in ("execution", "contextPath", "contextRoot", "executionId"):
+                query.pop(key, None)
+        row["origins"][1].pop("executionId")
+        self.assertEqual(audit(False), "aggregate")
+        for change in ({"contextRoot": "a"*32}, {"contextPath": "/path/A"}, {"contextRoot": None},
+                       {"receiptExecutionId": ""}, {"executionId": None}):
+            with patch.dict(first["queries"][-1], change), self.assertRaises(ValueError):
+                audit(False)
+        with patch.dict(first["queries"][2], receiptExecutionId="other"), self.assertRaises(ValueError):
+            audit(False)
+
+        self.check_partial(smoke, row, first, batch)
         first["searches"].append(batch.copy())
         with patch.dict(first["queries"][1], searchIndex=1), self.assertRaises(ValueError):
             audit(False)
+
+
+    def check_partial(self, smoke, row, first, batch):
+        data = {"nativeRequests": False, "linkedLibraries": {"candidate": True}, "sharedQuery": True,
+                "prepared": "2026-01-02T01:00:00Z"}
+        smoke["finishedAt"] = "2026-01-02T01:00:30Z"
+        row.update(id="conv_restored", createdAt="2026-01-02T01:03:00Z")
+        search = dict(batch, invocation="fault", searched=1, failures=1, failed=[{"libraryId": "B", "reason": "timeout"}])
+        turn = dict(first, invocation="fault", searches=[search], searchAttempts=1)
+        for key, values in (("queries", first["queries"][::2]), ("citations", first["citations"][:1]),
+                            ("reads", first["reads"])):
+            turn[key] = [dict(r, invocation="fault") for r in values]
+        attempt = {"id": "fault", "startedAt": "2026-01-02T01:01:00Z", "finishedAt": "2026-01-02T01:02:00Z"}
+        partial = dict(row, id="conv_fault", group="partialQuery", turns=[turn], invocations=[attempt],
+                       origins=row["origins"][:1])
+        proof = {"sessions": [row, partial], "cell": "linux-cold"}
+        log = [{"event": event, "library": lib, "invocationId": call, "at": f"2026-01-02T01:{stamp}Z"}
+               for call, event, lib, stamp in [
+                   ("fault", "resolve", "A", "01:01"), ("fault", "resolve", "B", "01:01"),
+                   ("fault", "held", "B", "01:01"), ("fault", "released", "B", "02:01"),
+                   ("first", "resolve", "A", "03:01"), ("first", "resolve", "B", "03:01")]]
+
+        def audit():
+            return w.audit_multi_query(data, proof, smoke, log)
+
+        self.assertEqual(audit(), "aggregate")
+        for obj, change in (
+            (proof, {"sessions": [row]}), (partial, {"id": row["id"]}),
+            (turn, {"searchAttempts": 2}), (turn, {"citations": [*turn["citations"], first["citations"][1]]}),
+            (log[2], {"library": "A"}), (log[3], {"event": "expired"}), (log[5], {"event": "held"}),
+            (log[4], {"invocationId": "foreign"}), (log[3], {"at": row["createdAt"].replace("03:", "04:")}),
+            (turn, {"queries": first["queries"]}), (turn, {"queries": turn["queries"][:1]}),
+            (search, {"defaultScope": False}), (search, {"searched": True}), (search, {"total": 1}),
+            (search, {"failed": []}), (search["failed"][0], {"libraryId": "A"}),
+            (search["failed"][0], {"reason": "unavailable"}), (row, {"createdAt": smoke["finishedAt"]}),
+            (attempt, {"finishedAt": data["prepared"]}), (batch, {"searched": 1})
+        ):
+            with self.subTest(change=change), patch.dict(obj, change), self.assertRaises(ValueError):
+                audit()
 
 
 class ReportTest(unittest.TestCase):

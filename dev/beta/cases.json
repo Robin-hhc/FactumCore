@@ -71,6 +71,9 @@
     "proofs": ["sourceCheck", "codeCheck"],
     "projectProofs": ["revisitCitation"],
     "linkedProofs": ["dualSourceCheck", "dualPreview", "dualGraph"],
+    "recoveryProofs": ["queryDelay", "partialPreview", "cancelIsolation", "clientRecovery"],
+    "windowsRecoveryProofs": ["driveIsolation"],
+    "partialPrompt": "请用知识库查一下 Profile 1 对端一直 busy 时，正好 80 ms 怎么处理。只用 busy 做一次全库搜索，读取命中的相关卡并引用。如果有库不可用，请说明原因，这次不要重试或补查。",
     "multiPrompts": [
       "项目关联的两份资料里，Profile 1 对端一直 busy 时 79 ms 和 80 ms 的返回值一样吗？分别给出依据。",
       "请分别回查这两份资料的原文和代码，核对 80 ms 的边界。",

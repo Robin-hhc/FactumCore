@@ -50,6 +50,8 @@ function* blocks(rows) {
 }
 
 const stamp = value => typeof value === 'number' ? value : Date.parse(value);
+// OpenFlow stores conversation creation in milliseconds and may return ISO times for individual calls.
+const isoTime = value => new Date(stamp(value)).toISOString();
 
 // OpenFlow joins progress and delivery in msg.content. Only the text after
 // the last tool is the answer when ordered content blocks are available.
@@ -112,11 +114,25 @@ function queryIdentity(block, data, match = data) {
     // Only a single-root result can supply a shared root or revision for its hits.
     const single = Object.hasOwn(data, 'searched') ? undefined : data;
     return { rootId: match.root_id ?? single?.root_id, libraryId: match.library_id ?? single?.library_id,
-        execution: data.knowledge_root, executionId: data.context?.execution_id,
+        execution: data.knowledge_root, executionId: data.context?.execution_id, receiptExecutionId: data.execution_id,
         contextRoot: data.context?.root_id, contextPath: data.context?.knowledge_root,
         requestRoot: params?.knowledge_root, requestLibrary: params?.library_id,
         requestCard: params?.card_id, requestRevision: params?.view_revision,
         revision: match.view_revision || single?.view_revision };
+}
+
+// A legacy adapter can omit context. An explicit identity must still match,
+// even when the rest of the context (including execution_id) is missing.
+function matchingReceipt(q, target) {
+    const validId = value => typeof value === 'string' && value.trim().length > 0;
+    return q.rootId === target.rootId
+        && (q.execution === undefined || q.execution === target.execution)
+        && (q.contextPath === undefined || q.contextPath === target.execution)
+        && (q.contextRoot === undefined || q.contextRoot === target.rootId)
+        && (q.executionId === undefined || (validId(q.executionId)
+            && q.contextRoot === target.rootId && q.contextPath === target.execution))
+        && (q.receiptExecutionId === undefined || (validId(q.receiptExecutionId)
+            && (q.executionId === undefined || q.receiptExecutionId === q.executionId)));
 }
 
 // The source comparison may reuse the first turn's card. It cannot supply the
@@ -139,7 +155,7 @@ async function inspect(messages, resultFor, candidate, invocations, maintain = f
     const reads = [], tools = new Set(), citations = [], queries = [], searches = [];
     const calls = new Map(invocations.map(row => [row.id, row]));
     const users = messages.filter(m => m.senderType === 'user');
-    let followUp, audit;
+    let followUp, audit, searchAttempts = 0;
     if (users.length === 2 && queryCases.some(([, spec]) => spec.followUpPrompt
         && normalize(spec.queryPrompt) === normalize(users[0].content || '')
         && normalize(spec.followUpPrompt) === normalize(users[1].content || ''))) {
@@ -162,6 +178,7 @@ async function inspect(messages, resultFor, candidate, invocations, maintain = f
             const name = block.mcpIdentity?.toolName || tool.split('/').at(-1);
             const server = block.mcpIdentity?.serverName || tool.split('/')[0];
             const knowledge = ['openflow-knowledge', 'knowledge-mcp'].includes(server);
+            if (knowledge && name === 'knowledge_search') searchAttempts++;
             const checking = maintain && knowledge && call.aiId === 'coder' && users.length === 1
                 && call.triggerMessageId === question.id && name === 'knowledge_maintain_audit';
             if (block.status !== 'success' && !(checking && block.status === 'error')) continue;
@@ -208,7 +225,10 @@ async function inspect(messages, resultFor, candidate, invocations, maintain = f
                     searches.push({ invocation: call.id, defaultScope: typeof params?.query === 'string'
                         && Boolean(params.query.trim()) && !Object.hasOwn(params, 'knowledge_root')
                         && !Object.hasOwn(params, 'library_id'), searched: data.searched, total: data.total,
-                        failures: Array.isArray(data.failures) ? data.failures.length : undefined });
+                        failures: Array.isArray(data.failures) ? data.failures.length : undefined,
+                        ...(Array.isArray(data.failures) && data.failures.length && {
+                            failed: data.failures.map(f => ({ libraryId: f.library_id, reason: f.reason }))
+                        }) });
                     for (const match of data.matches) queries.push({ invocation: call.id, name, card: match.card_id,
                         searchIndex, ...queryIdentity(block, data, match) });
                 } else if (name === 'knowledge_read' && result.phase === 'read' && typeof data.body === 'string' && data.body) {
@@ -229,7 +249,8 @@ async function inspect(messages, resultFor, candidate, invocations, maintain = f
             }
         }
     }
-    return { reads, tools: [...tools], citations, queries, searches, queryCase, ...(followUp && { followUp }), ...(audit && { audit }) };
+    return { reads, tools: [...tools], citations, queries, searches, searchAttempts, queryCase,
+        ...(followUp && { followUp }), ...(audit && { audit }) };
 }
 
 // Match the exact citation returned by the MCP, including its optional passage.
@@ -259,14 +280,15 @@ function verifiedQuery(row, rootId, requireFollowUp = false) {
 
 // The first answer establishes provenance. Follow-ups may reuse the same
 // readings, but every delivered link must match the exact original receipt.
-async function inspectMulti(messages, resultFor, candidate, invocations, smoke, native) {
+async function inspectMulti(messages, resultFor, candidate, invocations, smoke, native, partial = false) {
     const targets = ['P-linked-A', 'P-linked-B'].map(phase => smoke.visits.find(v => v.phase === phase));
     assert.equal(smoke.status, 'PASS');
     assert.ok(targets.every(v => v?.projectId === smoke.projects.P.projectId && v.execution && v.libraryRevision));
-    return inspectLinked(messages, resultFor, candidate, invocations, targets, native, multiPrompts, smoke.cardId);
+    const prompts = partial ? [require('./cases.json').B08.partialPrompt] : multiPrompts;
+    return inspectLinked(messages, resultFor, candidate, invocations, targets, native, prompts, smoke.cardId, partial);
 }
 
-async function inspectLinked(messages, resultFor, candidate, invocations, targets, native, prompts, cardId) {
+async function inspectLinked(messages, resultFor, candidate, invocations, targets, native, prompts, cardId, partial = false) {
     const users = messages.filter(m => m.senderType === 'user');
     assert.deepEqual(users.map(m => normalize(m.content)), prompts.map(normalize), 'Unexpected dual-library turns');
     assert.equal(targets.length, 2);
@@ -289,23 +311,28 @@ async function inspectLinked(messages, resultFor, candidate, invocations, target
     // Refining a keyword is allowed. Both same-ID hits must come from
     // one complete response, followed by reads of those exact versions.
     const batches = first.searches.map((s, i) => ({ ...s, index: i })).filter(s => s.invocation === first.invocation);
-    const batch = native ? undefined : batches.find(s => s.defaultScope && s.searched === targets.length
-        && s.total === targets.length && s.failures === 0 && targets.every(t => first.queries.some(hit =>
+    // The isolated failure turn must expose B's timeout, never a stitched or retried answer.
+    const expected = partial ? [targets[0]] : targets;
+    if (partial) {
+        assert.ok(!native && first.searchAttempts === 1 && batches.length === 1, 'Expected one partial search');
+        assert.deepEqual(batches[0].failed, [{ libraryId: targets[1].libraryId, reason: 'timeout' }]);
+        assert.ok(first.queries.every(q => q.libraryId === targets[0].libraryId && matchingReceipt(q, targets[0])),
+            'Unexpected source while B is unavailable');
+    }
+    const batch = native ? undefined : batches.find(s => s.defaultScope && s.searched === expected.length
+        && s.total === targets.length && s.failures === targets.length - expected.length && expected.every(t => first.queries.some(hit =>
             hit.searchIndex === s.index && hit.card === cardId && hit.libraryId === t.libraryId
             && hit.rootId === t.rootId && hit.revision && (!t.viewRevision || t.viewRevision === hit.revision))));
-    if (!native) assert.ok(batches[0]?.defaultScope && batch, 'Missing unscoped search covering both libraries');
-    const origins = targets.map(target => {
-        const matches = q => q.invocation === first.invocation && q.card === cardId && q.rootId === target.rootId
+    if (!native) assert.ok(batches[0]?.defaultScope && batch, 'Missing unscoped search covering the expected libraries');
+    const origins = expected.map(target => {
+        const matches = q => q.invocation === first.invocation && q.card === cardId && matchingReceipt(q, target)
             && q.revision && (native
-                ? q.requestRoot === target.execution && q.execution === target.execution && q.executionId
-                    && q.contextRoot === target.rootId && q.contextPath === target.execution && !q.requestLibrary
+                ? q.requestRoot === target.execution && q.execution === target.execution && q.executionId && !q.requestLibrary
                 : q.requestRoot === undefined && q.libraryId === target.libraryId);
         const card = first.queries.find((q, i) => q.name === 'knowledge_read' && matches(q)
             && q.requestRevision === q.revision && q.requestCard === cardId
             && (!target.viewRevision || target.viewRevision === q.revision)
-            && (native || (q.requestLibrary === target.libraryId
-                && (q.execution === undefined || q.execution === target.execution)
-                && (!q.executionId || (q.contextRoot === target.rootId && q.contextPath === target.execution))))
+            && (native || q.requestLibrary === target.libraryId)
             && first.queries.slice(0, i).some(hit => hit.name === 'knowledge_search' && matches(hit)
                 && hit.revision === q.revision && (native ? hit.executionId === q.executionId
                     : hit.searchIndex === batch.index && hit.requestLibrary === undefined))
@@ -316,6 +343,8 @@ async function inspectLinked(messages, resultFor, candidate, invocations, target
             execution: target.execution, executionId: card.executionId, rootId: card.rootId,
             card: card.card, revision: card.revision, uris: card.uris };
     });
+    if (partial) assert.ok(first.citations.every(c => origins[0].uris.includes(c.uri)
+        && matchesRoot(origins[0], c.uri, targets[0].rootId)), 'Only cite the healthy library');
     return { mode: native ? 'native' : 'aggregate', origins, turns };
 }
 
@@ -416,7 +445,12 @@ async function collect(base, manifest, sessions, upgrade, verification, smoke) {
         assert.equal(smoke?.projects?.P?.projectId, verification.projectProof.projectId);
         assert.equal(typeof manifest.nativeRequests, 'boolean');
     }
-    for (const group of linked ? [...groups, 'multiQuery'] : groups) {
+    const partial = linked && manifest.sharedQuery && !upgrade;
+    if (partial) assert.equal(sessions.partialQuery?.length, 1, 'Expected one slow-library conversation');
+    const selectedGroups = [...groups];
+    if (linked) selectedGroups.push('multiQuery');
+    if (partial) selectedGroups.push('partialQuery');
+    for (const group of selectedGroups) {
         const ids = sessions[group] || [];
         assert.ok(Array.isArray(ids), group);
         for (const id of ids) {
@@ -437,10 +471,12 @@ async function collect(base, manifest, sessions, upgrade, verification, smoke) {
                 'Pending user action in ' + id);
             const resultFor = async ref => (await get(base, prefix + '/tool-results/' + encodeURIComponent(ref))).result;
             if (linked && group === 'query') assert.equal(conversation.workspacePath, smoke.projects.R.workspacePath);
-            if (group === 'multiQuery') assert.equal(conversation.workspacePath, smoke.projects.P.workspacePath);
+            const projectQuery = group === 'multiQuery' || group === 'partialQuery';
+            if (projectQuery) assert.equal(conversation.workspacePath, smoke.projects.P.workspacePath);
             if (linked && group === 'maintain') assert.equal(conversation.workspacePath, smoke.projects.R.workspacePath);
-            const evidence = group === 'multiQuery'
-                ? await inspectMulti(messages, resultFor, candidate, invocations, smoke, manifest.nativeRequests)
+            const evidence = projectQuery
+                ? await inspectMulti(messages, resultFor, candidate, invocations, smoke, manifest.nativeRequests,
+                    group === 'partialQuery')
                 : await inspect(messages, resultFor, candidate, invocations, group === 'maintain');
             const exits = [];
             if (routes['hs-knowledge-' + group]) {
@@ -448,8 +484,9 @@ async function collect(base, manifest, sessions, upgrade, verification, smoke) {
                 assert.equal(rt.flowState, 'completed', id);
                 for (const { node, exitId } of rt.pathHistory) exits.push({ node, exitId });
             }
-            proof.push({ id, group, createdAt: conversation.createdAt, calls: invocations.length,
-                invocations: invocations.map(({ id, aiId, startedAt, finishedAt }) => ({ id, aiId, startedAt, finishedAt })),
+            proof.push({ id, group, createdAt: isoTime(conversation.createdAt), calls: invocations.length,
+                invocations: invocations.map(({ id, aiId, startedAt, finishedAt }) =>
+                    ({ id, aiId, startedAt: isoTime(startedAt), finishedAt: isoTime(finishedAt) })),
                 exits, ...evidence });
         }
     }

@@ -528,7 +528,7 @@ def test_temporary_cleanup_failure_is_reported_and_retains_reports(runner, monke
     unlink = Path.unlink
 
     def file_access(path, *args, **kwargs):
-        if path == busy and problem == "file_busy":
+        if problem == "file_busy" and path.name == busy.name and path.samefile(busy):
             raise PermissionError("fixture is busy")
         return unlink(path, *args, **kwargs)
 

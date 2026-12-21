@@ -2,10 +2,13 @@
 
 from __future__ import annotations
 
+from hashlib import sha256
 import json
 import os
 from pathlib import Path
+import re
 import stat
+import sys
 import uuid
 
 
@@ -52,26 +55,122 @@ def _check_knowledge_ancestors(path):
             raise ValueError(f"Temporary files must be outside a knowledge root: {parent}")
 
 
-def _remove_owned_tree(path, boundary):
-    """Unlink directory links themselves, without traversing external targets."""
-    if path != boundary and boundary not in path.parents:
-        raise ValueError("Temporary cleanup escaped its owned root")
-    info = path.lstat()
-    if _linked(info):
-        if stat.S_ISLNK(info.st_mode):
-            path.unlink()
-        elif getattr(info, "st_file_attributes", 0) & DIRECTORY:
-            # Windows directory junction: rmdir removes this entry, not target data.
-            os.rmdir(path)
-        else:
-            path.unlink()
-        return
-    if stat.S_ISDIR(info.st_mode):
-        for child in path.iterdir():
-            _remove_owned_tree(child, boundary)
-        path.rmdir()
-    else:
+def _io_path(path):
+    """Use the Win32 extended namespace only for I/O below the verified absolute root."""
+    if os.name != "nt" or str(path).startswith("\\\\?\\"):
+        return path
+    name = str(path)
+    return Path("\\\\?\\UNC\\" + name[2:] if name.startswith("\\\\") else "\\\\?\\" + name)
+
+
+def _unlink_file(path):
+    try:
         path.unlink()
+    except PermissionError:
+        # Git objects are read-only on Windows. Changing a shared file's mode
+        # would also change every hardlink outside this run.
+        info = path.lstat()
+        if (os.name != "nt" or _linked(info) or not stat.S_ISREG(info.st_mode)
+                or info.st_nlink != 1 or info.st_mode & stat.S_IWRITE):
+            raise
+        path.chmod(info.st_mode | stat.S_IWRITE)
+        path.unlink()
+
+
+def _check_linux_mounts(directory):
+    # ismount() alone misses same-device bind mounts. The standalone runner
+    # must protect these even when dev/lab.py is not part of the CLI checkout.
+    if sys.platform.startswith("linux"):
+        rows = Path("/proc/self/mountinfo").read_bytes().splitlines()
+        if not rows:
+            raise ValueError("Cannot verify temporary mounts")
+        for line in rows:
+            fields = line.split()
+            if len(fields) < 6:
+                raise ValueError("Malformed mountinfo")
+            mount = re.sub(rb"\\([0-7]{3})", lambda m: bytes([int(m[1], 8)]), fields[4])
+            if Path(os.fsdecode(mount)).is_relative_to(directory):
+                raise ValueError("Mount inside temporary directory")
+
+
+def _visit(path, *, remove):
+    """Inspect first, then recheck each entry on removal. Do not traverse links."""
+    info = path.lstat()
+    if path.name.casefold() == ".git":
+        if _linked(info):
+            raise ValueError("Linked Git metadata in temporary directory")
+        if stat.S_ISREG(info.st_mode):
+            # A mapping fixture contains a plain .git file, not a worktree.
+            with path.open("rb") as stream:
+                if stream.read(7).lower() == b"gitdir:":
+                    raise ValueError("Remove linked Git worktrees with git worktree first")
+    if path.parent.name.casefold() == ".git" and path.name.casefold() == "worktrees":
+        raise ValueError("Temporary repository has registered worktrees")
+    if _linked(info):
+        if remove:
+            if not stat.S_ISLNK(info.st_mode) and getattr(info, "st_file_attributes", 0) & DIRECTORY:
+                os.rmdir(path)  # Directory junction, never its target.
+            else:
+                path.unlink()
+        return 0
+    if stat.S_ISDIR(info.st_mode):
+        if os.name != "nt" and os.path.ismount(path):
+            raise ValueError("Mount inside temporary directory")
+        size = sum(_visit(child, remove=remove) for child in path.iterdir())
+        if remove:
+            path.rmdir()
+        return size
+    if os.name == "nt" and not info.st_mode & stat.S_IWRITE and info.st_nlink > 1:
+        raise ValueError("Shared read-only file. Inspect before cleanup")
+    if remove:
+        _unlink_file(path)
+    return info.st_size
+
+
+def cleanup_temporary(temporary, output, identity, marker_digest, *, apply):
+    """One cleanup contract for the runner and a later lab.py clean retry."""
+    directory = _io_path(temporary)
+    marker = directory / MARKER
+
+    def verify_root():
+        _check_ancestors(marker)
+        current = directory.stat()
+        if not current.st_ino or (current.st_dev, current.st_ino) != tuple(identity):
+            raise ValueError("Temporary root identity changed")
+        info = marker.lstat()
+        if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
+            raise ValueError("Invalid temporary ownership marker")
+        raw = marker.read_bytes()
+        if sha256(raw).hexdigest() != marker_digest:
+            raise ValueError("Temporary ownership marker changed")
+        owner = json.loads(raw)
+        if owner.get("temp_dir") != str(temporary) or owner.get("report_dir") != str(output):
+            raise ValueError("Temporary ownership paths changed")
+        return raw
+
+    raw = verify_root()
+    _check_linux_mounts(directory)
+    children = [child for child in directory.iterdir() if child != marker]
+    size = len(raw) + sum(_visit(child, remove=False) for child in children)
+    if apply:
+        verify_root()
+        _check_linux_mounts(directory)
+        for child in children:
+            _visit(child, remove=True)
+        verify_root()
+        marker.unlink()
+        try:
+            directory.rmdir()
+        except OSError:
+            # An unexpected new sibling or busy directory must survive. Never
+            # adopt a replacement root or overwrite another process's marker.
+            _check_ancestors(directory)
+            current = directory.stat()
+            if (current.st_dev, current.st_ino) == tuple(identity):
+                with marker.open("xb") as stream:
+                    stream.write(raw)
+            raise
+    return size
 
 
 class RunStorage:
@@ -99,12 +198,16 @@ class RunStorage:
                 "report_dir": str(self.output), "temp_dir": str(self.temporary),
                 "owner_pid": os.getpid(),
             }
-            (self.temporary / MARKER).write_text(json.dumps(self.marker), encoding="utf-8")
-            self.identity = self.temporary.stat()
+            raw = json.dumps(self.marker).encode("utf-8")
+            (self.temporary / MARKER).write_bytes(raw)
+            self.marker_digest = sha256(raw).hexdigest()
+            info = self.temporary.stat()
+            self.identity = [info.st_dev, info.st_ino]
         (self.temporary / "t").mkdir()
 
     def describe(self):
         return {"report_dir": str(self.output), "temp_dir": str(self.temporary),
+                **({"owner_sha256": self.marker_digest, "work_identity": self.identity} if self.separate else {}),
                 "cleanup_policy": self.policy, "cleanup_status": "retained"}
 
     def finish(self, passed):
@@ -112,13 +215,7 @@ class RunStorage:
         if not passed or self.policy == "never":
             return report
         try:
-            _check_ancestors(self.temporary)
-            current = self.temporary.stat()
-            if (current.st_dev, current.st_ino) != (self.identity.st_dev, self.identity.st_ino):
-                raise ValueError("Temporary root identity changed")
-            if json.loads((self.temporary / MARKER).read_text(encoding="utf-8")) != self.marker:
-                raise ValueError("Temporary ownership marker changed")
-            _remove_owned_tree(self.temporary, self.temporary)
+            cleanup_temporary(self.temporary, self.output, self.identity, self.marker_digest, apply=True)
             report["cleanup_status"] = "removed"
         except (OSError, ValueError) as error:
             report.update(cleanup_status="failed", cleanup_error=str(error))

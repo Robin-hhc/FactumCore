@@ -86,6 +86,24 @@ class SourceTest(unittest.TestCase):
         self.assertTrue(w.project_binding(self.repo, new))
         self.assertIn("beta/projects.cjs", w.CONTROLS)
         self.assertIn("beta/project-smoke.cjs", w.CONTROLS)
+        self.assertIn("beta/mcp_benchmark.py", w.CONTROLS)
+        self.assertIn("acceptance/openflow.cjs", w.CONTROLS)
+
+    def test_project_links_and_native_requests_are_independent_capabilities(self):
+        for directory in ("public/js", "src/services", "himate/himate-tools/knowledge-mcp/src"):
+            (self.repo / directory).mkdir(parents=True)
+        old = self.commit("public/js/knowledge-projects.js", "mainId")
+        linked = self.commit("public/js/knowledge-projects.js", "linkedIds")
+        self.assertFalse(w.linked_libraries(self.repo, old))
+        self.assertTrue(w.linked_libraries(self.repo, linked))
+        self.assertFalse(w.native_requests(self.repo, linked, self.repo, linked))
+        old_cli = self.commit("himate/himate-tools/knowledge-mcp/src/cli.js", "fixed")
+        self.commit("src/services/knowledge-native-query.js", "adapter")
+        host = self.commit("src/services/knowledge-workflow-gateway.js", "multi_root createNativeQuery")
+        new_cli = self.commit("himate/himate-tools/knowledge-mcp/src/cli.js", "knowledge_roots")
+        self.assertFalse(w.native_requests(self.repo, host, self.repo, old_cli))
+        self.assertFalse(w.native_requests(self.repo, linked, self.repo, new_cli))
+        self.assertTrue(w.native_requests(self.repo, host, self.repo, new_cli))
 
     def test_prepare_separates_missing_mcp_from_normal_upgrade(self):
         old = {"cli": "0.26.33", "mcp": "0.4.10"}
@@ -136,6 +154,32 @@ class SourceTest(unittest.TestCase):
                     self.assertEqual(w.read(folder / "candidate.json")["previousMcpVersion"], old["mcp"])
                     self.assertEqual(w.read(folder / "previous.json")["cliVersion"], old["cli"])
 
+    def test_export_uses_only_the_frozen_driver_when_candidate_has_an_older_one(self):
+        paths = [*w.SAMPLE_PATHS, "src", "public", "config", "extensions", "resources", "scripts",
+                 "package.json", "package-lock.json", "start.js", "vendor", "message-ui", "workflow-modeler",
+                 "dev/acceptance/other.cjs", "dev/acceptance/openflow.cjs", "dev/openflow_host.cjs",
+                 "dev/package_knowledge_tools.py", "himate/himate-skills", "himate/himate-tools/knowledge-mcp/src",
+                 "himate/himate-tools/knowledge-cli/distribution/models"]
+        for name in paths:
+            path = self.repo / name
+            if not path.suffix:
+                path /= "file"
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text("candidate")
+        self.git("add", *paths)
+        sha = self.git("commit-tree", self.git("write-tree"), "-p", self.start, "-m", "Candidate")
+        args = SimpleNamespace(run=self.repo, out=self.repo / "out", factumcore=self.repo, openflow=self.repo)
+        item = {"previous": sha, "candidate": sha, "refs": {"refs/heads/test": sha}}
+        w.save(self.repo / "sources.json", {"controls": w.controls(), "skills": {},
+                                          "sources": {"factumcore": item, "openflow": item}})
+        with redirect_stdout(StringIO()):
+            w.export(args)
+        with zipfile.ZipFile(args.out / "control.zip") as archive:
+            self.assertEqual(archive.read("dev/acceptance/other.cjs"), b"candidate")
+            for name in ("acceptance/openflow.cjs", "beta/mcp_benchmark.py", "beta/operations.py"):
+                self.assertEqual(archive.namelist().count("dev/" + name), 1)
+                self.assertEqual(archive.read("dev/" + name), (w.HERE.parent / name).read_bytes())
+
     def test_test_branch_is_data_only(self):
         for name in w.SAMPLE_PATHS:
             path = self.repo / name
@@ -157,6 +201,51 @@ class SourceTest(unittest.TestCase):
             self.assertIn(w.LIBRARY + "/governance/sample.txt", archive.namelist())
             self.assertNotIn("base", archive.namelist())
             self.assertNotIn("two", archive.namelist())
+
+
+class MultiQueryTest(unittest.TestCase):
+    def test_each_turn_needs_both_exact_origins_even_if_card_and_revision_are_equal(self):
+        card = "tx-profile1-peer-busy"
+        smoke = {"cardId": card, "visits": []}
+        turns = [{"invocation": i, "citations": []} for i in ("first", "follow", "short")]
+        row = {"group": "multiQuery", "mode": "native", "turns": turns, "origins": []}
+        turns[0]["reads"] = [{"skill": "hs-knowledge-query", "role": "coder", "invocation": "first"}]
+        turns[0]["queries"] = []
+        for label in ("A", "B"):
+            root = label.lower()*32
+            target = {"rootId": root, "execution": "/path/" + label, "libraryId": label,
+                      "libraryRevision": "grant-" + label, "projectId": "P"}
+            smoke["visits"].append({**target, "phase": "P-linked-" + label})
+            uri = f"knowledge://{root}/card/{card}?revision=same"
+            origin = {**target, "executionId": "remote", "uris": [uri], "card": card, "revision": "same"}
+            row["origins"].append(origin)
+            match = {**origin, "invocation": "first", "requestRoot": target["execution"],
+                     "contextPath": target["execution"], "contextRoot": root}
+            turns[0]["queries"].extend([{**match, "name": "knowledge_search"},
+                                       {**match, "name": "knowledge_read", "requestCard": card, "requestRevision": "same"}])
+            for turn in turns:
+                turn["citations"].append({"invocation": turn["invocation"], "uri": uri})
+
+        def audit(native=True):
+            return w.audit_multi_query({"nativeRequests": native}, {"sessions": [row]}, smoke)
+
+        self.assertEqual(audit(), "native")
+        for turn in turns:
+            with patch.dict(turn, citations=[turn["citations"][0]]), self.assertRaises(ValueError):
+                audit()
+        for q in turns[0]["queries"]:
+            for key in ("requestRoot", "contextPath", "executionId", "rootId", "revision"):
+                with patch.dict(q, {key: "other"}), self.assertRaises(ValueError):
+                    audit()
+        with self.assertRaises(ValueError):
+            audit(False)
+        row["mode"] = "aggregate"
+        for q in turns[0]["queries"]:
+            del q["requestRoot"]
+            q["requestLibrary"] = q["libraryId"]
+        self.assertEqual(audit(False), "aggregate")
+        with self.assertRaises(ValueError):
+            audit()
 
 
 class ReportTest(unittest.TestCase):
@@ -219,8 +308,12 @@ class ReportTest(unittest.TestCase):
                     self.put(base / phase / "restart/browser.json", {**common, "stage": "verify", "installs": 0})
             refusal = {"cli": "KNOWLEDGE_ROOT_UNAVAILABLE", "mcp": "KNOWLEDGE_UNCONFIGURED"}
             self.put(base / "commands.json", {"deployment": deployment, "fixture": cell, "startedAt": self.at,
+                     "mcp_exits": [0] * 5,
                      "root_isolation": {"clean": refusal, "legacy": refusal, "cli": ["seven", "three", "seven"],
                                         "mcp": ["seven", "three", "seven"]},
+                     "multi_root_isolation": {"pid": 42, "initializations": 1, "roots": ["a"*32, "b"*32],
+                         "sequence": ["seven", "three", "seven"], "parallel": ["three", "seven", "three", "seven"],
+                         "rejected": ["missing", "unbound"], "recovered": "seven", "sources": [7, 3]},
                      "collector": {"first_upload": 1, "repeated_upload": 0, "dashboard_reachable": True},
                      "status": "PASS", "cli": ["c"], "mcp": ["m"], "advertised_cli": ["c"], "advertised_mcp": ["m"],
                      "cli_version": pair["cli"], "mcp_version": pair["mcp"],
@@ -339,6 +432,40 @@ class ReportTest(unittest.TestCase):
                 "status": "PASS", "startedAt": self.at, "finishedAt": self.at, "deployment": cell.rsplit("-", 1)[0],
                 "projects": projects, "visits": visits, "cardId": "tx-profile1-peer-busy", "added": ["Q", "R"]})
         self.preflight()
+
+    def test_association_grants_and_three_additional_visits_are_required_on_a_linked_host(self):
+        self.use_project_candidate()
+        data = w.read(self.root / "sources.json")
+        data["linkedLibraries"] = {"candidate": True}
+        record = w.read(self.cell / "project-smoke/project-smoke.json")
+        rebind = w.read(self.cell / "rebind/browser.json")
+        verify = w.read(self.cell / "verify/browser.json")
+        for browser in (rebind, verify):
+            browser["linkedLibraries"] = True
+            p = browser["projectProof"]
+            for item in [p, *p.get("visits", [])]:
+                item.update(linkedIds=[item["libraryId"]], libraryRevision="grant-" + item["mainRevision"])
+            w.audit_project(data, browser, "candidate")
+        with patch.dict(rebind["projectProof"]["visits"][2], libraryRevision="revoked"), self.assertRaises(ValueError):
+            w.audit_project(data, rebind, "candidate")
+        visits = record["visits"]
+        for v in visits:
+            v["execution"] = rebind["remoteRoot" if v["libraryId"] == "A" else "otherRemoteRoot"]
+            v["linkedIds"] = ["B"] if v["phase"].startswith("Q") else ["A"]
+            v["libraryRevision"] = None if v["preview"] else "grant-" + v["mainRevision"]
+
+        def audit():
+            return w.audit_project_smoke(data, lambda _: record, rebind, verify)
+
+        with self.assertRaises(ValueError):
+            audit()
+        for i, phase in ((0, "P-linked-A"), (1, "P-linked-B"), (0, "P-reloaded-A")):
+            visits.append({**visits[i], "phase": phase, "projectId": visits[0]["projectId"],
+                           "mainRevision": "r4", "linkedIds": ["A", "B"]})
+        self.assertEqual(audit()["visits"], 12)
+        for key, wrong in (("linkedIds", ["A"]), ("execution", "/other"), ("libraryRevision", "revoked")):
+            with patch.dict(visits[-1], {key: wrong}), self.assertRaises(ValueError):
+                audit()
 
     def test_global_upgrade_to_project_preserves_matrix_and_records_install_latency(self):
         self.use_project_candidate()
@@ -509,6 +636,9 @@ class ReportTest(unittest.TestCase):
             ("commands.json", lambda d: d["steps"].pop()),
             ("commands.json", lambda d: d["advertised_cli"].append("new")),
             ("commands.json", lambda d: d.pop("root_isolation")),
+            ("commands.json", lambda d: d.pop("multi_root_isolation")),
+            ("commands.json", lambda d: d.pop("mcp_exits")),
+            ("commands.json", lambda d: d["mcp_exits"].append(1)),
             ("commands.json", lambda d: d["root_isolation"]["legacy"].update(mcp="ok")),
             ("commands.json", lambda d: d["root_isolation"]["cli"].__setitem__(1, "seven")),
             ("commands.json", lambda d: d.update(fixture="windows-ssh-cold")),

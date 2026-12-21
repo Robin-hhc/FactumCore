@@ -8,6 +8,7 @@ const assert = require('node:assert/strict');
 const { allMessages, allInvocations } = require('../acceptance/openflow.cjs');
 const routes = require('./routes.json');
 const queryCases = Object.entries(require('./cases.json')).filter(([, spec]) => spec.queryPrompt);
+const multiPrompts = require('./cases.json').B08.multiPrompts;
 const hash = str => createHash('sha256').update(str).digest('hex');
 const read = file => JSON.parse(fs.readFileSync(file, 'utf8').replace(/^\uFEFF/u, ''));
 const groups = ['setup', 'query', 'capture', 'maintain', 'commit', 'ingest', 'lint'];
@@ -88,6 +89,22 @@ function queryResult(body) {
     }
 }
 
+function queryIdentity(block, data, match = data) {
+    const decode = value => typeof value === 'string' ? JSON.parse(value) : value;
+    let params;
+    try {
+        params = decode(block.toolParams ?? block.arguments);
+        // The gateway wraps the request. Its outer fields are transport metadata.
+        if (params && Object.hasOwn(params, 'arguments')) params = decode(params.arguments);
+    } catch { params = undefined; }
+    return { rootId: match.root_id ?? data.root_id, libraryId: match.library_id ?? data.library_id,
+        execution: data.knowledge_root, executionId: data.context?.execution_id,
+        contextRoot: data.context?.root_id, contextPath: data.context?.knowledge_root,
+        requestRoot: params?.knowledge_root, requestLibrary: params?.library_id,
+        requestCard: params?.card_id, requestRevision: params?.view_revision,
+        revision: match.view_revision || data.view_revision };
+}
+
 // The source comparison may reuse the first turn's card. It cannot supply the
 // first turn's missing Skill, search, read or delivery. Verify the two files
 // separately in the manual evidence, regardless of native or SSH tool names.
@@ -143,10 +160,11 @@ async function inspect(messages, resultFor, candidate, invocations) {
                 if (!result?.data) continue;
                 const data = result.data;
                 if (name === 'knowledge_search' && result.phase === 'searched' && Array.isArray(data.matches)) {
-                    for (const match of data.matches) queries.push({ invocation: call.id, name, card: match.card_id });
+                    for (const match of data.matches) queries.push({ invocation: call.id, name, card: match.card_id,
+                        ...queryIdentity(block, data, match) });
                 } else if (name === 'knowledge_read' && result.phase === 'read' && typeof data.body === 'string' && data.body) {
                     queries.push({ invocation: call.id, name, card: data.card_id, relevant: relevantCard(queryCase, data),
-                        revision: data.view_revision,
+                        ...queryIdentity(block, data),
                         uris: [data.citation_uri, ...(data.passages || []).map(p => p.citation_uri)].filter(Boolean) });
                 }
                 continue;
@@ -180,11 +198,59 @@ function matchesRoot(card, uri, rootId) {
 function verifiedQuery(row, rootId, requireFollowUp = false) {
     return row.reads.some(read => read.skill === 'hs-knowledge-query' && read.role === 'coder'
         && row.queries.some((card, index) => card.name === 'knowledge_read' && card.invocation === read.invocation && card.relevant
-            && row.queries.slice(0, index).some(hit => hit.name === 'knowledge_search' && hit.invocation === read.invocation && hit.card === card.card)
+            && (!rootId || !card.rootId || card.rootId === rootId)
+            && row.queries.slice(0, index).some(hit => hit.name === 'knowledge_search' && hit.invocation === read.invocation
+                && hit.card === card.card && (!rootId || !hit.rootId || hit.rootId === rootId)
+                && (!hit.revision || hit.revision === card.revision))
             && row.citations.some(ref => ref.invocation === read.invocation && card.uris.includes(ref.uri)
                 && matchesRoot(card, ref.uri, rootId))
             && (!requireFollowUp || (row.followUp?.invocation && row.followUp.invocation !== read.invocation
                 && row.followUp.uris.some(uri => card.uris.includes(uri) && matchesRoot(card, uri, rootId))))));
+}
+
+// The first answer establishes provenance. Follow-ups may reuse the same
+// readings, but every delivered link must match the exact original receipt.
+async function inspectMulti(messages, resultFor, candidate, invocations, smoke, native) {
+    const users = messages.filter(m => m.senderType === 'user');
+    assert.deepEqual(users.map(m => normalize(m.content)), multiPrompts.map(normalize), 'Expected three dual-library turns');
+    const targets = ['P-linked-A', 'P-linked-B'].map(phase => smoke.visits.find(v => v.phase === phase));
+    assert.equal(smoke.status, 'PASS');
+    assert.ok(targets.every(v => v?.projectId === smoke.projects.P.projectId && v.execution && v.libraryRevision));
+    for (const key of ['rootId', 'libraryId', 'execution']) assert.notEqual(targets[0][key], targets[1][key]);
+    const turns = [];
+    for (const [index, user] of users.entries()) {
+        const slice = messages.slice(messages.indexOf(user), index + 1 === users.length ? undefined : messages.indexOf(users[index + 1]));
+        const turn = await inspect(slice, resultFor, candidate, invocations);
+        const id = turn.citations[0]?.invocation;
+        assert.ok(id && !turns.some(t => t.invocation === id), 'Expected citations in a distinct successful answer');
+        if (index === 1) {
+            const followUp = sourceFollowUp(slice, new Map(invocations.map(v => [v.id, v])));
+            assert.equal(followUp?.invocation, id, 'Missing separate source check on follow-up');
+        }
+        turns.push({ invocation: id, ...turn });
+    }
+    const first = turns[0];
+    assert.ok(first.reads.some(r => r.role === 'coder' && r.skill === 'hs-knowledge-query' && r.invocation === first.invocation),
+        'Missing candidate Query Skill in first dual-library turn');
+    const origins = targets.map(target => {
+        const matches = q => q.invocation === first.invocation && q.card === smoke.cardId && q.rootId === target.rootId
+            && q.revision && (native
+                ? q.requestRoot === target.execution && q.execution === target.execution && q.executionId
+                    && q.contextRoot === target.rootId && q.contextPath === target.execution && !q.requestLibrary
+                : !q.requestRoot && q.libraryId === target.libraryId);
+        const card = first.queries.find((q, i) => q.name === 'knowledge_read' && matches(q)
+            && q.requestRevision === q.revision && q.requestCard === smoke.cardId
+            && (native || q.requestLibrary === target.libraryId)
+            && first.queries.slice(0, i).some(hit => hit.name === 'knowledge_search' && matches(hit)
+                && hit.revision === q.revision && hit.executionId === q.executionId)
+            && turns.every(turn => turn.citations.some(c => c.invocation === turn.invocation && q.uris.includes(c.uri)
+                && matchesRoot(q, c.uri, target.rootId))));
+        assert.ok(card, 'Missing scoped search, read or citations for ' + target.phase);
+        return { projectId: target.projectId, libraryId: target.libraryId, libraryRevision: target.libraryRevision,
+            execution: target.execution, executionId: card.executionId, rootId: card.rootId,
+            card: card.card, revision: card.revision, uris: card.uris };
+    });
+    return { mode: native ? 'native' : 'aggregate', origins, turns };
 }
 
 function validate(proof, expected, rootId) {
@@ -254,7 +320,7 @@ function candidateStart(manifest, upgrade) {
     return stamp(upgrade.finishedAt);
 }
 
-async function collect(base, manifest, sessions, upgrade, verification) {
+async function collect(base, manifest, sessions, upgrade, verification, smoke) {
     const u = new URL(base);
     assert.ok(u.protocol === 'http:' && ['localhost', '127.0.0.1', '[::1]'].includes(u.hostname)
         && base === u.origin, 'Use an isolated loopback host origin');
@@ -267,7 +333,13 @@ async function collect(base, manifest, sessions, upgrade, verification) {
         assert.match(queryRootId, /^[a-f0-9]{32}$/u, 'Missing or invalid verified project root');
     }
     const candidate = candidateFiles(manifest.skills);
-    for (const group of groups) {
+    const linked = manifest.linkedLibraries?.candidate === true;
+    if (linked) {
+        assert.equal(sessions.multiQuery?.length, 1, 'Expected one dual-library conversation');
+        assert.equal(smoke?.projects?.P?.projectId, verification.projectProof.projectId);
+        assert.equal(typeof manifest.nativeRequests, 'boolean');
+    }
+    for (const group of linked ? [...groups, 'multiQuery'] : groups) {
         const ids = sessions[group] || [];
         assert.ok(Array.isArray(ids), group);
         for (const id of ids) {
@@ -286,8 +358,11 @@ async function collect(base, manifest, sessions, upgrade, verification) {
                 'Stale, unfinished or failed call in ' + id);
             assert.ok(Array.isArray(asks.requests) && asks.requests.every(v => ['answered', 'cancelled', 'expired'].includes(v.status)),
                 'Pending user action in ' + id);
-            const evidence = await inspect(messages, async ref =>
-                (await get(base, prefix + '/tool-results/' + encodeURIComponent(ref))).result, candidate, invocations);
+            const resultFor = async ref => (await get(base, prefix + '/tool-results/' + encodeURIComponent(ref))).result;
+            if (group === 'multiQuery') assert.equal(conversation.workspacePath, smoke.projects.P.workspacePath);
+            const evidence = group === 'multiQuery'
+                ? await inspectMulti(messages, resultFor, candidate, invocations, smoke, manifest.nativeRequests)
+                : await inspect(messages, resultFor, candidate, invocations);
             const exits = [];
             if (routes['hs-knowledge-' + group]) {
                 const rt = (await get(base, prefix + '/workflow-runtime')).workflowRuntime;
@@ -309,7 +384,8 @@ async function main(base, run, cell, list) {
     const upgrade = cell.endsWith('-upgrade') ? read(path.join(run, cell, 'update', 'browser.json')) : null;
     const manifest = read(path.join(run, 'sources.json'));
     const verification = manifest.projectBinding?.candidate ? read(path.join(run, cell, 'verify', 'browser.json')) : null;
-    const proof = await collect(base, manifest, read(list), upgrade, verification);
+    const smoke = manifest.linkedLibraries?.candidate ? read(path.join(run, cell, 'project-smoke/project-smoke.json')) : null;
+    const proof = await collect(base, manifest, read(list), upgrade, verification, smoke);
     proof.cell = cell;
     const file = path.join(run, cell, 'skills.json');
     const target = proof.status === 'PASS' ? file : file + '.' + Date.now() + '.partial';
@@ -317,5 +393,5 @@ async function main(base, run, cell, list) {
     console.log(target, proof.status, proof.skills.length, proof.missing);
     if (proof.status !== 'PASS') process.exitCode = 1;
 }
-module.exports = { candidateFiles, candidateStart, inspect, validate, collect, verifiedQuery };
+module.exports = { candidateFiles, candidateStart, inspect, inspectMulti, validate, collect, verifiedQuery };
 if (require.main === module) main(...process.argv.slice(2)).catch(e => { console.error(e); process.exitCode = 1; });

@@ -5,7 +5,8 @@ const { test } = require('node:test');
 const path = require('node:path');
 const fs = require('node:fs');
 const os = require('node:os');
-const { settings, inspectProjects, allowedAdd, allowedRefresh, checkCard, main } = require('./project-smoke.cjs');
+const { settings, inspectProjects, allowedAdd, allowedAssociation, allowedRefresh, checkCard, main } = require('./project-smoke.cjs');
+const { checkLinks, scopeHeaders } = require('./projects.cjs');
 const { guard, permits } = require('./project-races.cjs');
 
 function fixture(windows = false) {
@@ -117,6 +118,50 @@ test('only a scoped add to a still empty project may leave the page', () => {
     { expectedMain: 'other' }, { expectedMain: undefined }, { knowledgeRoot: '/elsewhere' }]) {
     assert.equal(allowedAdd({ ...add, ...change }, approval), false);
   }
+});
+
+test('linked sets preserve individual grant revisions and cannot silently enter legacy mode', () => {
+  const { input, rebind, verify, snapshot } = fixture();
+  for (const item of [input, rebind, verify]) item.linkedLibraries = true;
+  const config = settings(input, rebind, verify);
+  const [p, q, r] = snapshot.projects;
+  assert.throws(() => inspectProjects(snapshot, config));
+  p.linkedIds = [p.mainId];
+  q.linkedIds = []; r.linkedIds = [];
+  p.candidates[0].revision = 'ga';
+  inspectProjects(snapshot, config);
+  const a = scopeHeaders(p);
+  assert.equal(a['X-OpenFlow-Main-Revision'], 'ga');
+  const b = config.B.libraryId;
+  assert.throws(() => scopeHeaders(p, b));
+  assert.equal(scopeHeaders(p, b, true)['X-OpenFlow-Main-Revision'], 'r3');
+  p.mainId = null; p.linkedIds.push(b); p.mainRevision = 'r4'; p.candidates[1].revision = 'gb';
+  inspectProjects(snapshot, config, 'r4');
+  assert.throws(() => inspectProjects(snapshot, config));
+  assert.throws(() => scopeHeaders(p));
+  assert.deepEqual(scopeHeaders(p, config.A.libraryId), a);
+  assert.equal(scopeHeaders(p, b)['X-OpenFlow-Main-Revision'], 'gb');
+  assert.throws(() => scopeHeaders(p, b, true));
+  assert.throws(() => checkLinks(p, [b, b]));
+  delete p.candidates[1].revision;
+  assert.throws(() => inspectProjects(snapshot, config, 'r4'));
+});
+
+test('new add is candidate-only, association is fenced to the planned exact set and revision', () => {
+  const approval = { id: 'R', input: '/week/a', linked: true };
+  const add = { action: 'add', projectId: 'R', expectedMain: null, expectedRevision: null,
+    alias: '', primary: false, knowledgeRoot: approval.input };
+  assert.ok(allowedAdd(add, approval));
+  assert.ok(!allowedAdd({ ...add, primary: true }, approval));
+  const grant = { id: 'P', main: 'A', revision: 'r1', ids: ['A', 'B'] };
+  const change = { action: 'associate', projectId: 'P', expectedMain: 'A', expectedRevision: 'r1', libraryIds: ['B', 'A'] };
+  assert.ok(allowedAssociation(change, grant));
+  for (const edits of [{ expectedRevision: 'old' }, { projectId: 'Q' }, { libraryIds: ['A'] },
+    { libraryIds: ['B', 'B'] }, { libraryIds: ['A', 'C'] }]) assert.ok(!allowedAssociation({ ...change, ...edits }, grant));
+  const clear = { ...change, projectId: 'R', libraryIds: [] };
+  const planned = { row: { id: 'R', mainId: 'A', linkedIds: ['A'], mainRevision: 'r1' }, action: 'associate' };
+  assert.ok(permits(clear, planned));
+  assert.ok(!permits({ ...clear, libraryIds: ['B'] }, planned));
 });
 
 test('index initialization requires advance approval and the exact project, library and revision', () => {

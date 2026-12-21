@@ -59,13 +59,49 @@ async function runtimeFiles(root, signal) {
   return paths.filter(Boolean).slice(0, 4096);
 }
 
+// Health and publication stamps belong to one directory. Card memory and
+// eviction order belong to the connection, even when many libraries are hot.
+export class CardStore {
+  constructor(limits) {
+    this.limits = { ...CACHE_DEFAULTS, ...limits };
+    this.entries = new Map(); this.bytes = 0;
+    this.hits = 0; this.misses = 0; this.evictions = 0;
+  }
+
+  clear(root) {
+    for (const [key, entry] of this.entries) {
+      if (entry.root !== root) continue;
+      this.entries.delete(key);
+      this.bytes -= entry.bytes;
+    }
+  }
+
+  get(key) {
+    const entry = this.entries.get(key);
+    if (!entry) { this.misses++; return null; }
+    this.entries.delete(key); this.entries.set(key, entry); this.hits++;
+    return structuredClone(entry.result);
+  }
+
+  put(root, key, result) {
+    const bytes = Buffer.byteLength(JSON.stringify(result));
+    if (!this.limits.max_entries || bytes > this.limits.max_entry_bytes || bytes > this.limits.max_bytes) return;
+    const previous = this.entries.get(key);
+    if (previous) { this.entries.delete(key); this.bytes -= previous.bytes; }
+    while (this.entries.size && (this.entries.size >= this.limits.max_entries || this.bytes + bytes > this.limits.max_bytes)) {
+      const first = this.entries.keys().next().value; this.bytes -= this.entries.get(first).bytes; this.entries.delete(first); this.evictions++;
+    }
+    this.entries.set(key, { root, result: structuredClone(result), bytes }); this.bytes += bytes;
+  }
+
+  summary() { return { ...this.limits, entries: this.entries.size, bytes: this.bytes, hits: this.hits, misses: this.misses, evictions: this.evictions }; }
+}
+
 export class ReadCache {
-  constructor(config, runner, probe, timeouts = TIMEOUTS) {
+  constructor(config, runner, probe, timeouts = TIMEOUTS, store = new CardStore(config.cache)) {
     this.config = config; this.runner = runner; this.probe = probe;
     this.readTimeout = timeouts.read_ms;
-    this.limits = { ...CACHE_DEFAULTS, ...config.cache };
-    this.entries = new Map(); this.bytes = 0; this.generation = 0;
-    this.hits = 0; this.misses = 0; this.evictions = 0;
+    this.store = store; this.generation = 0;
     this.healthPaths = [config.root, ...(config.cli ? [config.cli.command, ...config.cli.args.filter(path.isAbsolute)] : [])];
     for (let current = config.root; ; current = path.dirname(current)) {
       this.healthPaths.push(path.join(current, 'config.yml'));
@@ -74,7 +110,7 @@ export class ReadCache {
     this.indexPaths = ['artifacts/knowledge.sqlite', 'artifacts/knowledge.sqlite-wal'].map(file => path.join(config.root, file));
   }
 
-  invalidate() { this.entries.clear(); this.bytes = 0; this.published = null; this.generation++; }
+  invalidate() { this.store.clear(this.config.root); this.published = null; this.generation++; }
 
   async health(signal, force = false) {
     signal?.throwIfAborted();
@@ -136,23 +172,7 @@ export class ReadCache {
 
   key(context, cardId) { return JSON.stringify([context.root_id, context.execution_id, context.view_revision, context.projection_version, cardId]); }
 
-  get(key) {
-    const entry = this.entries.get(key);
-    if (!entry) { this.misses++; return null; }
-    this.entries.delete(key); this.entries.set(key, entry); this.hits++;
-    return structuredClone(entry.result);
-  }
-
-  put(key, result) {
-    const bytes = Buffer.byteLength(JSON.stringify(result));
-    if (!this.limits.max_entries || bytes > this.limits.max_entry_bytes || bytes > this.limits.max_bytes) return;
-    const previous = this.entries.get(key);
-    if (previous) { this.entries.delete(key); this.bytes -= previous.bytes; }
-    while (this.entries.size && (this.entries.size >= this.limits.max_entries || this.bytes + bytes > this.limits.max_bytes)) {
-      const first = this.entries.keys().next().value; this.bytes -= this.entries.get(first).bytes; this.entries.delete(first); this.evictions++;
-    }
-    this.entries.set(key, { result: structuredClone(result), bytes }); this.bytes += bytes;
-  }
-
-  summary() { return { ...this.limits, entries: this.entries.size, bytes: this.bytes, hits: this.hits, misses: this.misses, evictions: this.evictions }; }
+  get(key) { return this.store.get(key); }
+  put(key, result) { this.store.put(this.config.root, key, result); }
+  summary() { return this.store.summary(); }
 }

@@ -18,6 +18,45 @@ else:
 
 
 class CommandsTest(unittest.TestCase):
+    def test_batch_preserves_request_identity_in_reverse_order(self):
+        client = object.__new__(operations.Stdio)
+        replies = iter([{'method': 'notifications/progress'}, {'id': 9, 'result': 'A'},
+                        {'id': 7, 'result': 'B'}])
+        client.receive = lambda _timeout: next(replies)
+        self.assertEqual(client.collect([7, 9]), ['B', 'A'])
+        with self.assertRaisesRegex(ValueError, 'Duplicate'):
+            client.collect([1, 1])
+        client.receive = lambda _timeout: {'id': 7, 'result': 'B'}
+        with self.assertRaisesRegex(RuntimeError, 'Unexpected'):
+            client.collect([7, 9])
+
+    def test_multi_root_requires_independent_evidence_on_one_initialized_session(self):
+        proof = {'pid': 42, 'initializations': 1, 'roots': ['a' * 32, 'b' * 32],
+                 'sequence': ['seven', 'three', 'seven'], 'parallel': ['three', 'seven'] * 2,
+                 'sources': [7, 3], 'rejected': ['missing', 'unbound'], 'recovered': 'seven'}
+        operations.validate_multi_root(proof)
+        for key, bad in [('initializations', 2), ('pid', 0), ('roots', ['a' * 32] * 2),
+                         ('sequence', ['seven'] * 3), ('parallel', ['seven', 'three'] * 2),
+                         ('sources', [7, 7]), ('rejected', ['missing']), ('recovered', 'three')]:
+            with self.subTest(key=key), self.assertRaises(ValueError):
+                operations.validate_multi_root({**proof, key: bad})
+
+    def test_completed_business_calls_still_require_a_clean_shutdown(self):
+        runner = operations.Matrix(Namespace(run=self.base / 'shutdown', deployment='linux',
+                                             node='node', mcp='mcp'))
+        runner.env = {}
+        runner.report['command_map'] = {'system-info': 'knowledge_system_info'}
+        with patch.object(operations, 'Stdio') as client:
+            session = client.return_value
+            session.send.return_value = {'tools': [{'name': 'knowledge_system_info'}]}
+            session.stream.returncode = 1
+            with self.assertRaisesRegex(RuntimeError, 'shutdown failed'), runner.connected(runner.library):
+                pass
+            with self.assertRaisesRegex(ValueError, 'business error'), runner.connected(runner.library):
+                raise ValueError('business error')
+            self.assertEqual(session.close.call_count, 2)
+            self.assertEqual(runner.report['mcp_exits'], [1])
+
     def setUp(self):
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)

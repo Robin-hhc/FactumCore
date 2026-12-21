@@ -11,6 +11,12 @@ import re
 import subprocess
 import sys
 import zipfile
+from urllib.parse import quote
+
+if __package__:
+    from . import operations
+else:
+    import operations
 
 HERE = Path(__file__).resolve().parent
 PROJECT = HERE.parents[1]
@@ -36,8 +42,8 @@ RECOVERY_PATHS = {
 CONTROLS = tuple("beta/" + item for item in (
     "weekly.py", "branches.cjs", "routes.json", "cases.json", "browser.cjs", "projects.cjs", "project-smoke.cjs",
     "project-races.cjs", "fixture.py",
-    "skills.cjs", "registry.py", "operations.py", "samples.py", "storage.py"
-)) + ("lab.py", "performance/check.py", "performance/generate.py", "performance/fixtures.json")
+    "skills.cjs", "registry.py", "operations.py", "samples.py", "mcp_benchmark.py", "storage.py"
+)) + ("lab.py", "acceptance/openflow.cjs", "performance/check.py", "performance/generate.py", "performance/fixtures.json")
 LIBRARY = "himate/himate-knowledge-wifi-mp"
 SAMPLE_PATHS = ["main"] + [f"{LIBRARY}/{name}" for name in (
     "config.yml", "AGENTS.md", "docs-raw", "knowledge", "governance"
@@ -151,8 +157,25 @@ def project_binding(repo, ref):
     return "js/knowledge-projects.js" in git(repo, "show", ref + ":public/index.html")
 
 
-def proof_names(item, project_binding):
-    return [*item.get("proofs", []), *(item.get("projectProofs", []) if project_binding else [])]
+def linked_libraries(repo, ref):
+    source = git(repo, "show", ref + ":public/js/knowledge-projects.js")
+    return "linkedIds" in source
+
+
+def native_requests(host, host_ref, repo, ref):
+    gateway = "src/services/knowledge-workflow-gateway.js"
+    route = "src/services/knowledge-native-query.js"
+    cli = "himate/himate-tools/knowledge-mcp/src/cli.js"
+    if not git(host, "ls-tree", host_ref, "--", route):
+        return False
+    source = git(host, "show", host_ref + ":" + gateway)
+    return ("createNativeQuery" in source and "multi_root" in source
+            and "knowledge_roots" in git(repo, "show", ref + ":" + cli))
+
+
+def proof_names(item, project_binding, linked=False):
+    return [*item.get("proofs", []), *(item.get("projectProofs", []) if project_binding else []),
+            *(item.get("linkedProofs", []) if linked else [])]
 
 
 def prepare(args):
@@ -190,9 +213,13 @@ def prepare(args):
            pinned["openflow"][key] + ":public/js/mcp-hub.js") for key in ("previous", "candidate")}
     if legacy:
         projects["legacy"] = project_binding(repos["openflow"], legacy["openflow"])
+    linked = {k: enabled and linked_libraries(repos["openflow"], legacy["openflow"] if k == "legacy"
+                                            else pinned["openflow"][k]) for k, enabled in projects.items()}
+    native = linked["candidate"] and native_requests(repos["openflow"], pinned["openflow"]["candidate"],
+                                                    kb, pinned["factumcore"]["candidate"])
     root.mkdir(parents=True)
     data = {"prepared": datetime.now(timezone.utc).isoformat(), "sources": pinned, "hubBinding": hub,
-            "projectBinding": projects,
+            "projectBinding": projects, "linkedLibraries": linked, "nativeRequests": native,
             "previous": before, "candidate": after, "skills": skills, "cases": matrix, "legacy": legacy,
             "controls": controls()}
     save(root / "sources.json", data)
@@ -207,18 +234,23 @@ def prepare(args):
                 for prompt in ("queryPrompt", "followUpPrompt"):
                     if prompt in item:
                         cases[key][prompt] = item[prompt]
-                proofs = proof_names(item, projects["candidate"])
+                if linked["candidate"] and "multiPrompts" in item:
+                    cases[key]["multiPrompts"] = item["multiPrompts"]
+                proofs = proof_names(item, projects["candidate"], linked["candidate"])
                 if proofs:
                     cases[key]["proofs"] = dict.fromkeys(proofs, "")
         save(folder / "checks.json", cases)
-        save(folder / "sessions.json", {g: [] for g in ("setup", "query", "capture", "maintain", "commit", "ingest", "lint")})
+        groups = ["setup", "query", "capture", "maintain", "commit", "ingest", "lint"]
+        if linked["candidate"]:
+            groups.append("multiQuery")
+        save(folder / "sessions.json", {g: [] for g in groups})
         deployment, scenario = cell.rsplit("-", 1)
         template = {"baseUrl": "", "deployment": deployment, "root": "", "otherRoot": "", "playwright": ""}
         if deployment == "windows-ssh":
             template.update(remoteRoot="", otherRemoteRoot="")
         def browser(version):
             return {**template, "cliVersion": data[version]["cli"], "mcpVersion": data[version]["mcp"],
-                    "hubBinding": hub[version], "projectBinding": projects[version],
+                    "hubBinding": hub[version], "projectBinding": projects[version], "linkedLibraries": linked[version],
                     **({"workspacePath": ""} if projects[version] else {})}
 
         upgrade = scenario == "upgrade"
@@ -276,10 +308,13 @@ def export(args):
     control = args.out / "control.zip"
     git(args.factumcore, "-c", "core.autocrlf=false", "archive", "--format=zip", "--output=" + str(control.absolute()),
         data["sources"]["factumcore"]["candidate"], "--", "dev/acceptance", "dev/openflow_host.cjs",
-        "dev/package_knowledge_tools.py", "himate/himate-tools/knowledge-mcp/src")
+        "dev/package_knowledge_tools.py", "himate/himate-tools/knowledge-mcp/src", ":(exclude)dev/acceptance/openflow.cjs")
     with zipfile.ZipFile(control, "a", compression=zipfile.ZIP_DEFLATED) as archive:
         for name in CONTROLS:
-            archive.write(HERE.parent / name, "dev/" + name)
+            content = (HERE.parent / name).read_bytes()
+            if hashlib.sha256(content).hexdigest() != data["controls"][name] or "dev/" + name in archive.namelist():
+                raise ValueError("Unexpected or changed test driver: " + name)
+            archive.writestr("dev/" + name, content)
         for blob in data["skills"].values():
             if not SHA.fullmatch(blob):
                 raise ValueError("Invalid Skill object")
@@ -365,6 +400,9 @@ def audit_project(data, record, version, previous=None):
     enabled = data["projectBinding"][version]
     if type(enabled) is not bool or record.get("projectBinding") is not enabled:
         raise ValueError("Wrong host binding mode: " + stage)
+    linked = data.get("linkedLibraries", {}).get(version, False)
+    if record.get("linkedLibraries", False) is not linked or (linked and not enabled):
+        raise ValueError("Wrong project associations mode: " + stage)
     if not enabled:
         return None
     proof = record["projectProof"]
@@ -384,6 +422,15 @@ def audit_project(data, record, version, previous=None):
         raise ValueError("Missing project identity: " + stage)
     current = identity(proof)
     visits = proof["visits"] if stage == "rebind" else [proof]
+    if linked:
+        grants = [v.get("libraryRevision") for v in visits]
+        if (any(v.get("linkedIds") != [v["libraryId"]] or not v.get("mainRevision")
+                or not isinstance(v.get("libraryRevision"), str) or not v["libraryRevision"].strip()
+                for v in [proof, *visits]) or not grants or grants[-1] != proof["libraryRevision"]
+                or stage == "rebind" and (len(grants) != 4 or len(set(grants[:3])) != 3 or grants[2] != grants[3])
+                or previous and previous.get("libraryRevision") and stage != "rebind"
+                and previous["libraryRevision"] != grants[-1]):
+            raise ValueError("Invalid linked library grant: " + stage)
     # Cross-check the declared visits against actual scoped binding reads.
     # On Windows the host path can be a mapped drive or UNC; compare Linux roots.
     ssh = record["mode"] == "ssh_mcp"
@@ -476,23 +523,89 @@ def audit_project_smoke(data, passed, rebind, verify):
         ("P-restored-A", main), ("P-preview-B-again", other), ("Q-still-B", other),
         ("R-still-A", main), ("P-final-A", main),
     ]
+    linked = data.get("linkedLibraries", {}).get("candidate", False)
+    if linked:
+        expected.extend([("P-linked-A", main), ("P-linked-B", other), ("P-reloaded-A", main)])
     if len(record["visits"]) != len(expected):
         raise ValueError("Incomplete B07 project visits")
     revisions = {"P": main.get("mainRevision")}
+    grants = {("P", main["libraryId"]): main.get("libraryRevision")}
     for visit, (phase, target) in zip(record["visits"], expected):
         key = phase[0]
         preview = phase.startswith("P-preview-")
         revision = visit.get("mainRevision")
+        dual = phase.startswith(("P-linked-", "P-reloaded-"))
+        if linked:
+            target_id = target["libraryId"]
+            expected_ids = [main["libraryId"], other["libraryId"]] if dual else [
+                other["libraryId"] if key == "Q" else main["libraryId"]]
+            grant = visit.get("libraryRevision")
+            remote = verify["deployment"] == "windows-ssh"
+            execution = rebind[("remoteRoot" if remote else "root") if target is main else
+                               ("otherRemoteRoot" if remote else "otherRoot")]
+            if (sorted(visit["linkedIds"]) != sorted(expected_ids)
+                    or posixpath.normpath(visit["execution"]) != posixpath.normpath(execution)
+                    or dual and revision == revisions["P"]
+                    or preview and grant is not None
+                    or not preview and (not grant or grants.setdefault((key, target_id), grant) != grant)):
+                raise ValueError("Wrong B07 linked set, execution path or grant at " + phase)
         docs = ["baseline-handbook.md", "profile2-change.md"] if target is main else [
             "baseline-handbook.docx", "profile2-change.pdf"]
         links = [] if target is main else ["tx-profile1-queue-admission", "tx-profile2-queue-watermark"]
         if (visit["phase"] != phase or visit["projectId"] != projects[key]["projectId"]
                 or visit["libraryId"] != target["libraryId"] or visit["rootId"] != target["rootId"]
-                or revisions.setdefault(key, revision) != revision or bool(revision) != bool(revisions["P"])
+                or revisions.setdefault("dual" if dual else key, revision) != revision or bool(revision) != bool(revisions["P"])
                 or visit["preview"] is not preview or visit["docs"] != docs or visit["links"] != links
                 or visit.get("blocked") != ("KNOWLEDGE_READ_ONLY" if preview else None)):
             raise ValueError("Wrong B07 binding, preview guard or card content at " + phase)
     return {"projects": len(projects), "visits": len(expected), "readOnlyPreviews": 2}
+
+
+def audit_multi_query(data, proof, smoke):
+    rows = [s for s in proof["sessions"] if s["group"] == "multiQuery"]
+    native = data["nativeRequests"]
+    if type(native) is not bool or len(rows) != 1 or rows[0]["mode"] != ("native" if native else "aggregate"):
+        raise ValueError("Expected one dual-library conversation on the pinned capability")
+    row = rows[0]
+    turns = row["turns"]
+    if (len(row["origins"]) != 2 or len(turns) != 3 or len({t["invocation"] for t in turns}) != 3
+            or any(not t["invocation"] for t in turns)):
+        raise ValueError("Missing multi-library origin or answer")
+    first = turns[0]
+    if not any(r["skill"] == "hs-knowledge-query" and r["role"] == "coder"
+               and r["invocation"] == first["invocation"] for r in first["reads"]):
+        raise ValueError("Missing dual-library Query Skill")
+    visits = [v for v in smoke["visits"] if v["phase"] in ("P-linked-A", "P-linked-B")]
+    if len(visits) != 2 or len({v["rootId"] for v in visits}) != 2:
+        raise ValueError("Missing linked library visits")
+    for origin, target in zip(row["origins"], visits):
+        if (any(origin[k] != target[k] for k in ("projectId", "libraryId", "libraryRevision", "rootId", "execution"))
+                or not origin["revision"] or origin["card"] != smoke["cardId"]):
+            raise ValueError("Wrong dual-library project, grant or card")
+
+        def matches(q):
+            if any(q.get(k) != origin[k] for k in ("card", "rootId", "revision")) or q["invocation"] != first["invocation"]:
+                return False
+            if native:
+                return (q.get("requestRoot") == q.get("execution") == q.get("contextPath") == origin["execution"]
+                        and q.get("contextRoot") == origin["rootId"] and not q.get("requestLibrary")
+                        and origin.get("executionId") and q.get("executionId") == origin["executionId"])
+            return not q.get("requestRoot") and q.get("libraryId") == origin["libraryId"]
+
+        hits = first["queries"]
+        if not any(q["name"] == "knowledge_read" and matches(q) and q["uris"] == origin["uris"]
+                   and q.get("requestRevision") == origin["revision"] and q.get("requestCard") == origin["card"]
+                   and (native or q.get("requestLibrary") == origin["libraryId"])
+                   and any(h["name"] == "knowledge_search" and matches(h) for h in hits[:i])
+                   for i, q in enumerate(hits)):
+            raise ValueError("Missing scoped search and matching read")
+        base = f"knowledge://{origin['rootId']}/card/{origin['card']}?revision=" + quote(origin["revision"], safe="")
+        for turn in turns:
+            if not any(c["invocation"] == turn["invocation"] and c["uri"] in origin["uris"]
+                       and re.fullmatch(re.escape(base) + r"(&paragraph=[1-9]\d*)?", c["uri"])
+                       for c in turn["citations"]):
+                raise ValueError("Missing exact citation to a read library in a delivered answer")
+    return row["mode"]
 
 
 def audit_recovery(data, deployment, upgrade, passed, unique, earliest, timings):
@@ -553,7 +666,8 @@ def audit_cell(folder, data, used, digests, totals):
             for name in row["evidence"]:
                 document(folder, name)
             proofs = [document(folder, row["proofs"][name])
-                      for name in proof_names(cases[key], data["projectBinding"]["candidate"])]
+                      for name in proof_names(cases[key], data["projectBinding"]["candidate"],
+                                              data.get("linkedLibraries", {}).get("candidate", False))]
             if len(set(proofs)) != len(proofs):
                 raise ValueError("Provide separate observations for each proof")
         except (OSError, ValueError, TypeError, KeyError) as e:
@@ -637,6 +751,12 @@ def audit_cell(folder, data, used, digests, totals):
     expected = ["seven", "three", "seven"]
     if commands.get("root_isolation") != {"clean": refusal, "legacy": refusal, "cli": expected, "mcp": expected}:
         raise ValueError("Missing isolation evidence for explicit roots and ignored legacy state")
+    operations.validate_multi_root(commands.get("multi_root_isolation"))
+    exits = commands.get("mcp_exits")
+    # Three fixed-root reads, one multi-root session and one business session.
+    if (not isinstance(exits, list) or len(exits) < 5
+            or any(type(code) is not int or code != 0 for code in exits)):
+        raise ValueError("Missing or unsuccessful MCP shutdown")
     negatives = set()
     for item in commands["steps"]:
         if item["channel"] not in ("cli", "mcp"):
@@ -677,6 +797,9 @@ def audit_cell(folder, data, used, digests, totals):
                 or any(not any(c["uri"].startswith(f"knowledge://{root_id}/card/") for c in row["citations"])
                        for row in proof["sessions"] if row["group"] == "query")):
             raise ValueError("Query citations do not match the verified project main")
+    dual = data.get("linkedLibraries", {}).get("candidate", False)
+    if dual:
+        audit_multi_query(data, proof, passed("project-smoke/project-smoke.json"))
     for row in proof["sessions"]:
         if row.get("group") == "query" and cases[row["queryCase"]].get("followUpPrompt"):
             follow = row["followUp"]
@@ -690,6 +813,7 @@ def audit_cell(folder, data, used, digests, totals):
     totals[folder.name] = {**datasets, "recovery": list(recovery_stages(upgrade)), "cases": len(checks),
                            "projectBinding": data["projectBinding"]["candidate"], "updateTiming": timings,
                            **({"projectSmoke": smoke} if smoke else {}),
+                           **({"queryMode": "native" if data["nativeRequests"] else "aggregate"} if dual else {}),
                            "skills": len(proof["skills"]), "sessions": len(proof["sessions"]),
                            "cli": len(commands["cli"]), "mcp": len(commands["mcp"]),
                            "calls": len(commands["steps"]), "expectedBlocks": len(negatives)}

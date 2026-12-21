@@ -4,7 +4,7 @@ const assert = require('node:assert/strict');
 const http = require('node:http');
 const { execFileSync } = require('node:child_process');
 const path = require('node:path');
-const { candidateFiles, candidateStart, collect, inspect, validate, verifiedQuery } = require('./skills.cjs');
+const { candidateFiles, candidateStart, collect, inspect, inspectMulti, validate, verifiedQuery } = require('./skills.cjs');
 const routes = require('./routes.json');
 const cases = require('./cases.json');
 const query = 'hs-knowledge-query';
@@ -62,6 +62,58 @@ test('same-call query must retrieve and cite a real hit from Knowledge MCP', asy
     const failed = { ...hit, result: { ...hit.result, status: 'failed' } };
     for (const invalid of [empty, foreign, failed, { ...hit, status: 'error' }]) {
         assert.equal(await inspectQuery([reply([read, invalid, card])]), false);
+    }
+});
+
+test('B08 dual answers prove actual native routing, separate legacy routing, and retain both exact links', async () => {
+    const targets = ['A', 'B'].map(id => ({ phase: 'P-linked-' + id, projectId: 'P', libraryId: id,
+        rootId: id.toLowerCase().repeat(32), execution: '/linux/' + id, libraryRevision: 'grant-' + id }));
+    const smoke = { status: 'PASS', visits: targets, projects: { P: { projectId: 'P' } }, cardId: 'tx-profile1-peer-busy' };
+    const calls = cases.B08.multiPrompts.map((_, i) => ({ ...invocation, id: 'turn' + i, triggerMessageId: 'u' + i }));
+    function rows(native) {
+        const links = targets.map(t => '[busy](knowledge://' + t.rootId + '/card/' + smoke.cardId + '?revision=same)');
+        const first = [read];
+        for (const t of targets) {
+            const meta = { view_revision: 'same', root_id: t.rootId, ...(native ? { knowledge_root: t.execution,
+                context: { root_id: t.rootId, knowledge_root: t.execution, execution_id: 'ssh-1' } } : { library_id: t.libraryId }) };
+            const target = native ? { knowledge_root: t.execution } : { library_id: t.libraryId };
+            const search = mcp('knowledge_search', 'searched', { ...meta, matches: [{ card_id: smoke.cardId }] });
+            const result = mcp('knowledge_read', 'read', { ...meta, card_id: smoke.cardId, body: 'busy',
+                citation_uri: 'knowledge://' + t.rootId + '/card/' + smoke.cardId + '?revision=same' });
+            first.push({ ...search, toolParams: native ? target : {} },
+                { ...result, toolParams: { ...target, card_id: smoke.cardId, view_revision: 'same' } });
+        }
+        return cases.B08.multiPrompts.flatMap((content, i) => [
+            { id: 'u' + i, senderType: 'user', content },
+            reply(i === 0 ? first : i === 1 ? [{ type: 'tool', status: 'success', toolName: 'Command' }] : [],
+                { invocationId: calls[i].id, id: 'm' + i, content: links.join(' ') })]);
+    }
+    const check = (input, native) => inspectMulti(input, () => source, candidate, calls, smoke, native);
+    for (const native of [true, false]) {
+        assert.equal((await check(rows(native), native)).mode, native ? 'native' : 'aggregate');
+        // Codex through the OpenFlow gateway records an MCP envelope in toolParams.
+        const wrapped = rows(native);
+        for (const b of wrapped[1].blocks.slice(1)) {
+            b.toolParams = { ...b.mcpIdentity, arguments: b.toolParams, status: 'in_progress' };
+        }
+        assert.equal((await check(wrapped, native)).mode, native ? 'native' : 'aggregate');
+        const firstRead = wrapped[1].blocks[2].toolParams;
+        Object.assign(firstRead, firstRead.arguments);
+        firstRead.arguments = wrapped[1].blocks[4].toolParams.arguments;
+        await assert.rejects(check(wrapped, native));
+        await assert.rejects(check(rows(native), !native));
+        for (const mutate of [
+            r => { r[1].blocks[3] = r[1].blocks[1]; },
+            r => { r[1].blocks[4].toolParams = r[1].blocks[2].toolParams; },
+            r => { r[1].blocks[4].toolParams.view_revision = 'old'; },
+            r => { r[3].blocks = []; },
+            r => { r[3].content = r[3].content.split(' ')[0]; },
+            r => { r[5].content = r[5].content.replace('same', 'old'); }
+        ]) {
+            const input = rows(native);
+            mutate(input);
+            await assert.rejects(check(input, native));
+        }
     }
 });
 

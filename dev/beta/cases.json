@@ -62,6 +62,7 @@
     "scope": "all",
     "title": "切库、项目隔离与重启",
     "projectProofs": ["lateScan", "lateEdit", "directoryErrors"],
+    "linkedProofs": ["linkedRestart", "removedGrant"],
     "expect": "A→B→A→A，换库轮换主库版本，同根不变，重启后归属保留。项目版 P、R 共用 A，Q 用 B，P 预览候选 B 只能读。交叉打开同 ID 卡，旧请求不覆盖新主库，迟到扫描不覆盖引用错误。全局版按实际 Hub 能力换绑。B 独有内容在 A 不命中。"
   },
   "B08": {
@@ -69,6 +70,12 @@
     "title": "自然提问与预览",
     "proofs": ["sourceCheck", "codeCheck"],
     "projectProofs": ["revisitCitation"],
+    "linkedProofs": ["dualSourceCheck", "dualPreview", "dualGraph"],
+    "multiPrompts": [
+      "项目关联的两份资料里，Profile 1 对端一直 busy 时 79 ms 和 80 ms 的返回值一样吗？分别给出依据。",
+      "请分别回查这两份资料的原文和代码，核对 80 ms 的边界。",
+      "一句话总结这两个来源的结论，保留各自依据。"
+    ],
     "queryPrompt": "Profile 1 对端一直 busy，79 ms 和 80 ms 的返回值一样吗？为什么？",
     "followUpPrompt": "请分别查阅原始手册和当前源码，确认对端一直 busy 时，正好 80 ms 的处理是否一致，并列出两边的依据。",
     "expect": "新会话首问自然触发 Query Skill 和 MCP 搜索、读卡，79、80 ms 分别返回 1、-1。同会话追问，单独核对手册原文、Linux 实现及阈值。两轮最终回答均引用对应的 busy 卡，悬停定位并打开整卡。项目版核对链接根 ID、卡 ID、版本与实际精读一致，切到 Q 后复看 P 的引用仍指向 A。"
@@ -76,6 +83,7 @@
   "B09": {
     "scope": "all",
     "title": "上传和 Capture",
+    "linkedProofs": ["uploadTarget", "captureTarget", "analysisTarget"],
     "queryPrompt": "Sirius 交接单第一行填什么，多久内要确认？",
     "expect": "上传 Markdown 和附件。自动建议失败时手选分类，核验原件，重复与不支持文件有提示。B10 入库完成后新会话自然触发 Query Skill 和 MCP 搜索、读卡，最终回答 SIRIUS-BETA、19 分钟并引用可预览的新卡。会话和源码分析分别起草，取消无写入，确认后保存，不自动入库。"
   },
@@ -83,6 +91,7 @@
     "scope": "all",
     "title": "文档入库",
     "projectProofs": ["sharedWrite", "otherRoot", "mainGuard"],
+    "linkedProofs": ["unrelatedLink", "activeGrantGuard", "handoffRoot", "siblingDigest"],
     "expect": "从完成弹窗启动入库，同库工作流不得并发。项目版 P 正写 A 时，R 不能并发写 A 或接管 P 的草稿，Q 写 B 可继续。P 被禁止切主库且有任务指引，完成后限制解除。P1 到 P5 有真实作者、独审和发布。核对新增卡、来源登记、索引和新会话检索。"
   },
   "B11": {
@@ -105,12 +114,13 @@
     "scope": "all",
     "title": "工作台和使用统计",
     "projectProofs": ["sharedUsage", "isolatedUsage"],
+    "linkedProofs": ["dualRefresh", "dualUsage", "splitLateRead"],
     "expect": "概览、最近更新、原件、卡片、全局和局部图、搜索、重建及增量、引用预览均可用。核对一次空查和有效查，预取不虚增，重启保留。项目版 P 和 R 看到同一库的增量，Q 不变。切库后历史统计不改投，迟到访问仍记入原库。"
   },
   "B15": {
     "scope": "all",
     "title": "全命令矩阵",
-    "expect": "在对应 Linux 安装上运行独立 CLI 与 stdio MCP 命令测试。显式指定 A→B→A，以同 ID 卡片不同正文验证隔离。全新与残留旧配置两种情况下，库外省略根的业务 CLI 和未传根的 MCP 都须明确拒绝。回环上报、补传、去重另核。"
+    "expect": "在对应 Linux 安装上运行独立 CLI 与 stdio MCP 命令测试。显式指定 A→B→A，以同 ID 卡片不同正文验证隔离。全新与残留旧配置两种情况下，库外省略根的业务 CLI 和无配置的 MCP 都须明确拒绝。另在双根连接内单次初始化，逐库与并发读卡、同名回源、缺根及越权拒绝后复读。回环上报、补传、去重另核。"
   },
   "B17": {
     "scope": "all",

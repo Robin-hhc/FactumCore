@@ -522,6 +522,27 @@ def remove_readonly_file(operation, name, error):
     raise error[1]
 
 
+def runner_cleanup(manifest, run, report):
+    """Only regular CLI runs with a matching receipt may clean test fixtures."""
+    storage = manifest.get("storage") or {}
+    if (manifest.get("purpose") or not storage.get("owner_sha256")
+            or storage.get("cleanup_status") == "removed"):
+        return None
+    work = run / "work"
+    summary = report / "summary.json"
+    no_links(summary)
+    if (storage.get("work_identity") != manifest.get("work_identity")
+            or not manifest.get("work_identity") or storage.get("temp_dir") != str(work)
+            or storage.get("report_dir") != str(report)
+            or json.loads(summary.read_text(encoding="utf-8")).get("storage") != storage):
+        raise ValueError("Runner receipt changed. Keep for inspection")
+    # Weekly control archives and manual sessions do not ship the CLI test runner.
+    from functools import partial
+    from runpy import run_path
+    cleanup = run_path(str(RUNNER.parent / "support/run_storage.py"))["cleanup_temporary"]
+    return partial(cleanup, work, report, manifest["work_identity"], storage["owner_sha256"])
+
+
 def clean_owned_run(root, identity, apply, *, stopped_weekly=None, completed_receipt=None,
                     stopped_session=None, receipt=None):
     data = load_lab(root)
@@ -563,11 +584,15 @@ def clean_owned_run(root, identity, apply, *, stopped_weekly=None, completed_rec
             path = Path(value).resolve()
             if path == run or run in path.parents or path in run.parents:
                 raise ValueError("Run overlaps a registered resource; resources are never cleanup targets")
+    cleanup = runner_cleanup(manifest, run, report)
     todo, total = [run], 0
     while todo:
         directory = todo.pop()
         with os.scandir(directory) as entries:
             for entry in entries:
+                if cleanup is not None and directory == run and entry.name == "work":
+                    total += cleanup(apply=False)
+                    continue
                 # Linux npm creates relative bin links into the same disposable
                 # prefix. Never traverse them. rmtree removes only the link.
                 if stopped_weekly is not None and os.name == "posix" and entry.is_symlink():
@@ -601,7 +626,9 @@ def clean_owned_run(root, identity, apply, *, stopped_weekly=None, completed_rec
         report.mkdir(exist_ok=True)
         # Keep the registration for a retry if a file is in use. Never sweep
         # siblings that may have appeared while deleting a large work directory.
-        if completed_receipt is None and (run / "work").exists():
+        if cleanup is not None:
+            cleanup(apply=True)
+        elif completed_receipt is None and (run / "work").exists():
             shutil.rmtree(run / "work", onerror=remove_readonly_file)
         if any(child.name != "run.json" for child in run.iterdir()):
             raise ValueError("Unexpected files appeared. Registration retained")

@@ -29,7 +29,7 @@ python evals/run_acceptance.py --groups ingest query --output-dir "<新报告目
 
 省略 `--groups ingest query` 时，默认 `full` 按功能目录发现全部已注册的测试组，各组在独立进程收集测试。可用 `--groups deploy` 检查安装，或用 `--profile quick` 局部冒烟。只检查单个目录时也可执行 `python -m pytest evals/ingest -q`。
 
-`--cleanup-temp` 默认为 `never`，保留旧调用的取证语义。`on-success` 仅在显式提供独立 `--temp-dir` 时可用。报告留在 output，pytest 临时夹具、缓存和 unittest 临时目录转入 temp。失败、超时或退出未确认时保留现场。回收失败单独报告，检查 `summary.storage` 的路径、策略和结果。运行器只回收本轮创建并登记的临时根，不扫描旧输出、共享依赖、宿主数据或业务库。
+`--cleanup-temp` 默认为 `never`，保留旧调用的取证语义。`on-success` 仅在显式提供独立 `--temp-dir` 时可用。报告留在 output，pytest 临时夹具、缓存和 unittest 临时目录转入 temp。失败、超时或退出未确认时保留现场。回收失败单独报告，检查 `summary.storage` 的路径、策略和结果。运行器只回收本轮创建并登记的临时根，不扫描旧输出、共享依赖、宿主数据或业务库。 回收前核对临时目录身份和所有权标记，遇到文件占用时保留标记以便重试。通过日常开发入口启动的运行可在解除占用后用该入口按原运行 ID 预览并重试清理。
 
 Workflow 和跨节点 CLI 验证默认从配套的能力包 读取能力源码。能力源码另存时，验收入口与 `evals/validate_design.py` 都支持 `--capabilities-root <能力源码目录>`。直接运行这组 pytest 时也可通过测试环境变量 `HIMATE_TEST_CAPABILITIES_ROOT` 提供该目录。报告中的测试路径相对工具根。仅有独立工具包时，实际检查组合工作区 Git 忽略规则的用例标记为跳过。
 

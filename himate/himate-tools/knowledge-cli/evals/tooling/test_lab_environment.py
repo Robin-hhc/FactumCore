@@ -150,6 +150,50 @@ def test_failed_run_retains_evidence_clean_is_preview_then_explicit(lab, monkeyp
     assert (root / "reports/failed-one/environment.json").is_file()
 
 
+def test_registered_runner_retry_requires_matching_ownership_and_retains_evidence(lab, tmp_path, monkeypatch):
+    from support.run_storage import MARKER, RunStorage
+
+    root = prepare(lab, tmp_path)
+    run, report = lab.run_paths(root, "retry")
+    run.mkdir()
+    work = run / "work"
+    owner = RunStorage(report, work, "on-success", [])
+    fixture = work / "t/.git"
+    fixture.write_bytes(b"unrelated repository-manager metadata")
+    marker = work / MARKER
+    original = marker.read_bytes()
+    unlink = Path.unlink
+
+    def in_use(path, *args, **kwargs):
+        if path.name == ".git":
+            raise PermissionError("file busy")
+        return unlink(path, *args, **kwargs)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(Path, "unlink", in_use)
+        storage = owner.finish(True)
+    assert storage["cleanup_status"] == "failed" and marker.read_bytes() == original
+    lab.json_write(report / "summary.json", {"storage": storage})
+    lab.json_write(run / "run.json", {
+        "schema_version": lab.SCHEMA, "owner_id": lab.load_lab(root)["owner_id"], "run_id": "retry",
+        "run_dir": str(run), "report_dir": str(report), "status": "failed", "process_cleanup_confirmed": True,
+        "agent": lab.current_agent(), "work_identity": lab.work_identity(work), "storage": storage,
+    })
+    assert not lab.clean(root, "retry", False)["applied"]
+    assert fixture.is_file()
+    marker.write_text("{}")
+    with pytest.raises(ValueError, match="ownership marker"):
+        lab.clean(root, "retry", True)
+    marker.write_bytes(original)
+    lab.json_write(report / "summary.json", {"storage": {}})
+    with pytest.raises(ValueError, match="receipt"):
+        lab.clean(root, "retry", True)
+    lab.json_write(report / "summary.json", {"storage": storage})
+    assert fixture.is_file()
+    assert lab.clean(root, "retry", True)["applied"]
+    assert not run.exists() and (report / "summary.json").is_file()
+
+
 def test_keep_temp_pins_run_until_explicit_release(lab, monkeypatch, tmp_path):
     root = prepare(lab, tmp_path)
     monkeypatch.setattr(lab, "RUNNER", runner_script(tmp_path))

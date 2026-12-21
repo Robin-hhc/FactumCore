@@ -59,12 +59,16 @@ def paths(root, identity):
     return lab.run_paths(root, lab.checked_id(identity))
 
 
-def load_run(root, identity):
+def load_run(root, identity, *, abandoning=False):
     data = lab.load_lab(root)
     run, report, owner = lab.read_run(root, data, identity)
     manifest = read(report / "acceptance.json")
-    if owner.get("purpose") != "workflow-acceptance" or manifest.get("runRoot") != str(run / "work"):
+    if (owner.get("purpose") != "workflow-acceptance" or not isinstance(manifest, dict)
+            or manifest.get("runId") != identity or manifest.get("reportRoot") != str(report)
+            or manifest.get("runRoot") != str(run / "work")):
         raise ValueError("Not a managed workflow acceptance run")
+    if manifest.get("preparationComplete") is False and not abandoning:
+        raise ValueError("Preparation incomplete. Retain the run or abandon explicitly with finish --reason")
     return run, report, manifest
 
 
@@ -87,11 +91,7 @@ def entry_paths(root, args):
 
 
 def prepare(root, args):
-    from quality_fixture import CASE_IDS, build_case
-    data = lab.load_lab(root)
-    run, report = paths(root, args.run)
-    if run.exists() or report.exists():
-        raise ValueError("Use a new run ID; existing states/reports are preserved")
+    from quality_fixture import CASE_IDS
     cases = args.cases if args.cases is not None else list(CASE_IDS)
     if args.suite == "stability":
         if args.cases:
@@ -107,18 +107,46 @@ def prepare(root, args):
         url = urlsplit(args.base_url)
         if url.scheme not in {"http", "https"} or not url.hostname or url.username or url.password or url.query or url.fragment or url.path not in {"", "/"}:
             raise ValueError("--base-url must be an HTTP origin without credentials, query or path")
-    run.mkdir()
-    report.mkdir()
+    with lab.registry_lock(root, wait=5):
+        data = lab.load_lab(root)
+        run, report = paths(root, args.run)
+        if run.exists() or report.exists():
+            raise ValueError("Use a new run ID; existing states/reports are preserved")
+        report.mkdir()
+        run.mkdir()
+    with lab.registry_lock(report):
+        return prepare_cases(args, data, run, report, cases)
+
+
+def prepare_cases(args, data, run, report, cases):
+    (run / "work").mkdir()
+    token, lease_digest = lab.new_lease()
     owner = {"schema_version": lab.SCHEMA, "owner_id": data["owner_id"], "run_id": args.run,
              "run_dir": str(run), "report_dir": str(report), "purpose": "workflow-acceptance",
              "created_at": now(), "status": "prepared", "pinned": True, "pid": None,
-             "process_cleanup_confirmed": False}
+             "process_cleanup_confirmed": False, "initial_pin": True, "lease_digest": lease_digest,
+             "work_identity": lab.work_identity(run / "work"), "agent": lab.current_agent()}
     lab.json_write(run / "run.json", owner)
     manifest = {"schemaVersion": 1, "suite": args.suite, "runId": args.run,
                 "runRoot": str(run / "work"), "reportRoot": str(report), "createdAt": now(),
-                "source": lab.code_revision(), "cases": {}, "preparationIsNotAcceptance": True}
+                "cases": {}, "preparationIsNotAcceptance": True, "preparationComplete": False}
     write_new(report / "acceptance.json", manifest)
-    # Partial preparation is retained on failure; never silently erase a failed fixture.
+    receipt = {"run": args.run, "report": str(report), "cleanup_token": token}
+    try:
+        manifest["source"] = lab.code_revision()
+        populate_cases(args, run, report, cases, manifest)
+        manifest["preparationComplete"] = True
+        lab.json_write(report / "acceptance.json", manifest)
+    except (Exception, KeyboardInterrupt) as error:
+        # Keep partial fixtures pinned. Return the lease only to the creator, even on failure.
+        return {**receipt, "status": "PREPARATION_FAILED", "error": str(error) or type(error).__name__,
+                "next": "Inspect the retained run. Only finish --reason can abandon an incomplete preparation."}
+    return {**receipt, "status": "PREPARED_NOT_RUN", "cases": list(manifest["cases"]),
+            "next": "snapshot before; freeze; actual UI or explicit host launch"}
+
+
+def populate_cases(args, run, report, cases, manifest):
+    from quality_fixture import build_case
     for identity in cases:
         case_report = report / "cases" / identity
         first_entry = "query" if identity.startswith("query-") else "direct"
@@ -148,8 +176,6 @@ def prepare(root, args):
         if args.expected_cli_version:
             runtime["expectedCliVersion"] = args.expected_cli_version
         write_new(report / "runtime.json", runtime)
-    return {"status": "PREPARED_NOT_RUN", "run": args.run, "cases": list(manifest["cases"]),
-            "report": str(report), "next": "snapshot before; freeze; actual UI or explicit host launch"}
 
 
 def freeze(root, args):
@@ -211,7 +237,9 @@ def snapshot_entry(root, args):
     command = [sys.executable, "-B", str(HERE / "acceptance/collect.py"), str(workspace / "library"), str(evidence / args.stage), "--workspace-root", str(workspace)]
     if args.stage == "after":
         command += ["--before", str(evidence / "before")]
-    result = subprocess.run(command, cwd=HERE.parent, capture_output=True, text=True, encoding="utf-8")
+    run, _ = paths(root, args.run)
+    result = subprocess.run(command, cwd=HERE.parent, env=lab.run_environment(root, run),
+                            capture_output=True, text=True, encoding="utf-8")
     if result.returncode:
         raise ValueError("Read-only snapshot failed: " + result.stderr[-1800:])
     return json.loads(result.stdout)
@@ -261,8 +289,7 @@ def review(root, args):
     return {"status": "REVIEW_TEMPLATE_NOT_RUN", "path": str(target)}
 
 
-def report_run(root, args):
-    _, report, manifest = load_run(root, args.run)
+def summary(report, manifest, at):
     review_file = report / "quality-review.json"
     quality = read(review_file) if review_file.is_file() else {"cases": []}
     for file in report.glob("cases/*/entries/*/rounds/*/quality-review.json"):
@@ -312,17 +339,118 @@ def report_run(root, args):
         for row in stability["cases"].values():
             if row.get("status") not in STATUSES or (row.get("status") == "PASS" and not row.get("evidence")):
                 raise ValueError("Stability PASS also requires actual evidence")
-    result = {"schemaVersion": 1, "at": now(), "suite": manifest["suite"], "qualityDimensionCounts": counts,
-              "qualityEntries": len(expected), "qualityCases": assessments, "stability": stability,
-              "note": "No combined green verdict: independent quality and stability results; NOT_RUN/EXEMPT are not PASS"}
+    return {"schemaVersion": 1, "at": at, "suite": manifest["suite"], "qualityDimensionCounts": counts,
+            "runId": manifest["runId"], "manifestSha256": lab.digest(report / "acceptance.json"),
+            "qualityEntries": len(expected), "qualityCases": assessments, "stability": stability,
+            "note": "No combined green verdict: independent quality and stability results; NOT_RUN/EXEMPT are not PASS"}
+
+
+def report_run(root, args):
+    _, report, manifest = load_run(root, args.run)
+    result = summary(report, manifest, now())
     target = report / "summaries" / (datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ") + ".json")
     write_new(target, result)
+    receipt = report / "last-summary.json"
+    lab.no_links(receipt)
+    lab.json_write(receipt, {"summary": target.name, "sha256": lab.digest(target)})
     return {"summary": str(target), **result}
+
+
+def saved_summary(run, report, manifest):
+    receipt = report / "last-summary.json"
+    if not receipt.is_file():
+        raise ValueError("Generate this run's report first or explicitly abandon with --reason")
+    expected = read(receipt)
+    lab.no_links(report / "summaries")
+    latest = max((report / "summaries").glob("*.json"), default=None)
+    if latest is None or not isinstance(expected, dict) or expected.get("summary") != latest.name:
+        raise ValueError("Missing or mismatched acceptance report")
+    saved = read(latest)
+    if (not isinstance(saved, dict) or lab.digest(latest) != expected.get("sha256")
+            or saved != summary(report, manifest, saved.get("at"))):
+        raise ValueError("Acceptance report changed or stale; regenerate before cleanup")
+    # A failed review can contain the only evidence of a defect. Check all statuses and rounds.
+    scores = [score for case in saved["qualityCases"] for score in case["dimensions"].values()]
+    if saved["stability"]:
+        scores.extend(saved["stability"]["cases"].values())
+    disposable = run.resolve()
+    for score in scores:
+        references = score.get("evidence", [])
+        if isinstance(references, str):
+            references = [references]
+        if not isinstance(references, list) or not all(isinstance(ref, str) for ref in references):
+            raise ValueError("Expected a list of review evidence paths")
+        for reference in references:
+            if (report / reference).resolve().is_relative_to(disposable):
+                raise ValueError("Review evidence would be removed; archive it in the report, update the review and regenerate")
+    return latest
+
+
+def failed_query(latest):
+    # Queries have no workflow state. A timeout or a single successful poll does not establish failure.
+    workflow = latest.get("workflow")
+    invocations = latest.get("invocations")
+    if (latest.get("entry") != "query" or not isinstance(workflow, dict)
+            or "workflowRuntime" not in workflow or workflow["workflowRuntime"] is not None
+            or not isinstance(invocations, list) or not invocations):
+        return False
+    failed = False
+    for item in invocations:
+        if not isinstance(item, dict) or (item.get("convId") or item.get("conversationId")) != latest.get("conversationId"):
+            return False
+        if item.get("status") in {"failed", "interrupted", "cancelled", "canceled"}:
+            failed = True
+        elif item.get("status") != "succeeded":
+            return False
+    return failed
+
+
+def check_observers(run, report, evidence):
+    abandoning = evidence is None
+    for pattern in ("cases/*/entries/*/observer", "cases/*/entries/*/rounds/*/observer"):
+        for directory in report.glob(pattern):
+            lab.no_links(directory)
+            launch = read(directory / "launch.json")
+            entry = directory.relative_to(report).parts[:4]
+            library = run / "work" / Path(*entry) / "workspace/library"
+            if not isinstance(launch, dict) or launch.get("knowledgeRoot") != str(library):
+                raise ValueError("OpenFlow launch uses another workspace")
+            current = directory / "latest.json"
+            if (abandoning and not current.exists() and launch.get("dispatchAttempted") is False
+                    and launch.get("dispatched") is False and not launch.get("normalPromptObserved")):
+                continue
+            if not current.is_file():
+                raise ValueError("Missing OpenFlow observation; verify and refresh before cleanup")
+            latest = read(current)
+            if evidence and current.stat().st_mtime_ns > evidence.stat().st_mtime_ns:
+                raise ValueError("OpenFlow observation is newer than the report; regenerate before cleanup")
+            if not isinstance(latest, dict) or not isinstance(latest.get("observation"), dict):
+                raise ValueError("Invalid OpenFlow observation")
+            state = latest["observation"]
+            cancelled = abandoning and state.get("flowState") in {"cancelled", "canceled", "failed", "stopped"}
+            if abandoning and entry[3] == "query":
+                cancelled = failed_query(latest)
+            if (not launch.get("conversationId") or latest.get("conversationId") != launch["conversationId"]
+                    or latest.get("knowledgeRoot") != str(library)
+                    or state.get("active") != 0 or state.get("unanswered") != 0
+                    or (state.get("terminalNoActivity") is not True and not cancelled)):
+                raise ValueError("OpenFlow activity or missing terminal observation; refresh before cleanup")
+
+
+def finish(root, args):
+    if args.reason is not None and not args.reason.strip():
+        raise ValueError("An explicit reason is required to abandon a run")
+    run, report, manifest = load_run(root, args.run, abandoning=bool(args.reason))
+    evidence = None if args.reason else saved_summary(run, report, manifest)
+    check_observers(run, report, evidence)
+    return lab.finish_session(root, args.run, token=args.token, purpose="workflow-acceptance",
+                              stopped=args.stopped, apply=args.apply, reason=args.reason, evidence=evidence,
+                              release_pin=args.release_pin)
 
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--root", help="Absolute lab test root; defaults to FACTUM_TEST_ROOT or repository sibling")
+    parser.add_argument("--root", help="Absolute lab root, or FACTUM_TEST_ROOT; defaults to .lab in the main checkout")
     commands = parser.add_subparsers(dest="command", required=True)
     listing = commands.add_parser("list")
     listing.add_argument("--suite", choices=["stability", "quality", "all"], default="all")
@@ -334,6 +462,14 @@ def main(argv=None):
     preparing.add_argument("--runtime-home")
     preparing.add_argument("--expected-model")
     preparing.add_argument("--expected-cli-version")
+    finishing = commands.add_parser("finish", allow_abbrev=False,
+                                    help="Preview cleanup of this session's stopped acceptance run")
+    finishing.add_argument("--run", required=True)
+    finishing.add_argument("--token", default=os.environ.get("FACTUM_RUN_TOKEN"), help="Prefer FACTUM_RUN_TOKEN")
+    finishing.add_argument("--stopped", action="store_true", help="Confirm hosts, bindings and processes are detached")
+    finishing.add_argument("--release-pin", action="store_true", help="Release only the initial pin on apply")
+    finishing.add_argument("--reason", help="Explicitly abandon the run without a final report")
+    finishing.add_argument("--apply", action="store_true", help="Apply cleanup instead of previewing it")
     for name in ("freeze", "review", "report"):
         command = commands.add_parser(name)
         command.add_argument("--run", required=True)
@@ -359,12 +495,23 @@ def main(argv=None):
                 "quality": list(CASE_IDS) if args.suite != "stability" else [],
                 "guides": GUIDES}
     root = lab.root_path(args.root)
-    return {"prepare": prepare, "freeze": freeze, "snapshot": snapshot, "audit": audit, "review": review, "report": report_run}[args.command](root, args)
+    if args.command == "prepare":
+        return prepare(root, args)
+    _, report = paths(root, args.run)
+    # The report survives finish. Locking here also prevents racing commands from recreating the run.
+    with lab.registry_lock(report):
+        if args.command in {"finish", "report"} and any(report.glob(".openflow-*.lock")):
+            raise ValueError("An OpenFlow driver is active; check its lock before continuing")
+        return {"freeze": freeze, "snapshot": snapshot, "audit": audit, "review": review,
+                "report": report_run, "finish": finish}[args.command](root, args)
 
 
 if __name__ == "__main__":
     try:
-        print(json.dumps(main(), ensure_ascii=False))
+        result = main()
+        print(json.dumps(result, ensure_ascii=False))
+        if result.get("status") == "PREPARATION_FAILED":
+            raise SystemExit(2)
     except (OSError, ValueError, KeyError, subprocess.SubprocessError) as error:
         print(str(error), file=sys.stderr)
         raise SystemExit(2)

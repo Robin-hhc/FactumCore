@@ -70,16 +70,15 @@ def check(data, **expected):
     return expected
 
 
-def run(args, report):
+def run(args, report, env):
     root = args.run
-    node = args.node.resolve(strict=True)
+    node = args.node
     cli = args.cli.resolve(strict=True)
     prefix = cli.parents[2]
     metadata = json.loads((prefix / "package.json").read_text(encoding="utf8"))
     if (metadata["name"] != "@himate/knowledge-cli" or cli != prefix / "distribution/npm/knowledge.js"
             or (prefix / "runtime/deployment/team-usage-policy.json").exists()):
         raise ValueError("Use an ordinary isolated test installation of the CLI")
-    env = isolated_environment(root, node)
 
     def execute(command, payload=None):
         return subprocess.run(command, cwd=root, env=env, input=payload, capture_output=True,
@@ -147,7 +146,9 @@ def main():
     report = {"startedAt": datetime.now(timezone.utc).isoformat(), "deployment": args.deployment,
               "scope": "Linux execution host CLI elapsed time", "fixtures": {}, "results": {}, "status": "FAIL"}
     try:
-        run(args, report)
+        args.node = args.node.resolve(strict=True)
+        with isolated_environment(root, args.node) as env:
+            run(args, report, env)
         report["status"] = "PASS"
     except Exception as exc:
         report["error"] = f"{type(exc).__name__}: {str(exc)[:500]}"

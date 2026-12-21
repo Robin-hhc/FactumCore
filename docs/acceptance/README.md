@@ -22,7 +22,7 @@
 
 验收程序的子命令、输入和报告见[验收工具说明](../../dev/acceptance/README.md)。周版使用独立的[周版运行器](../../dev/beta/weekly.py)，下方 `acceptance.py` 的 all 只覆盖稳定性与入库质量。
 
-先查看 `git status --short --branch` 和 `python dev/lab.py status`，按[资源复用规则](../README.md#复用资源隔离可写状态)选择已登记解释器、依赖和宿主。默认测试根由主仓确定，可设置 `FACTUM_TEST_ROOT` 或给准备工具传 `--root <绝对路径>`。
+先查看 `git status --short --branch` 和 `python dev/lab.py status`，按[资源复用规则](../README.md#复用资源隔离可写状态)选择已登记解释器、依赖和宿主。默认测试根是 `<主仓>/.lab/`，可设置 `FACTUM_TEST_ROOT` 或给准备工具传 `--root <绝对路径>`。
 
 ```text
 <开发仓>/
@@ -31,7 +31,7 @@
   docs/acceptance/README.md                # 本页
   docs/acceptance/openflow-e2e.md              # 稳定性流程
   docs/acceptance/ingest-quality.md            # 质量流程
-<测试根>/
+<主仓>/.lab/
   runs/<run-id>/work/               # 本轮可写状态
     cases/<case>/entries/<entry>/workspace/{library,code}/
   reports/<run-id>/                 # 冻结判据、正常请求、原始证据与独立结论
@@ -42,9 +42,12 @@
 
 查看可复用用例和准备质量运行：
 
-```text
+```powershell
 python dev/acceptance.py list --suite all
-python dev/acceptance.py prepare --suite all --run <新run-id>
+$runId = "accept-" + [guid]::NewGuid().ToString("N")
+$prepared = python dev/acceptance.py prepare --suite all --run $runId | ConvertFrom-Json
+if ($LASTEXITCODE) { throw '准备失败，保留本轮记录并核查' }
+$prepared.report
 ```
 
 `--suite all` 同时准备质量素材和稳定性待填表；只测一类时使用 `--suite quality` 或 `--suite stability`。质量可传 `--cases <case-id> ...` 选择子集，不传即准备全部；稳定性 S/G 选择记录在 `stability-review.json`，不由 `--cases` 参数选择。准备不会启动模型或安装环境。后续按[质量操作顺序](ingest-quality.md#可重复执行的操作顺序)配置实际宿主、冻结输入并执行。稳定性仍由负责人按既有页面操作清单启动；不能为了统一入口而用 API 替代真实用户操作。
@@ -74,6 +77,6 @@ python dev/acceptance.py prepare --suite all --run <新run-id>
 
 报告保留完整证据索引及必要的小型原件、前后快照。失败现场保留复现；共享资源、历史目录、正式知识库和宿主数据不自动清理。先确认无活动任务，再按[回收规则](../README.md#回收与证据)处理有所有权登记的状态，不假定任意旧目录都可被 `lab.py clean` 管理。
 
-`prepare` 创建的运行默认 pin，且 `process_cleanup_confirmed=false`。本工具负责准备、取证和评分，`report` 不将其自动标为已结束或可清理，也不确认实际宿主已解绑、进程已结束或资料可删除。不能仅解除 pin 就执行 clean；回收须另核实际绑定、进程、唯一资料和证据，遵守开发规范。只完成准备/冻结的工具冒烟轮次保持 prepared/frozen，模型结果保持 NOT_RUN，不改作业务验收通过。
+`prepare` 默认 pin，保管本轮 `$prepared.cleanup_token`，不记录完整准备输出。`report` 只汇总评分。按[质量操作顺序](ingest-quality.md#可重复执行的操作顺序)核实绑定、进程和证据，使用 `acceptance.py finish` 单独收尾。工具冒烟仍将未执行的模型结果记为 NOT_RUN。准备中断且返回 `PREPARATION_FAILED` 时保留现场，如确认放弃，仅可按中止路径收尾。
 
 开发者将新增发现补入对应套件；新用例给出明确输入和允许结果，避免只增加一个“应该拆成几张卡”的断言。历史结果用于比较，不作为下一轮通过证据。

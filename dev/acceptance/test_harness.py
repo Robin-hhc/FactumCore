@@ -2,13 +2,17 @@
 from __future__ import annotations
 
 import argparse
+from contextlib import redirect_stderr
 from datetime import datetime, timezone
 import hashlib
 import importlib.util
+import io
 import json
+import os
 from pathlib import Path
 import tempfile
 import unittest
+from unittest.mock import patch
 
 SPEC = importlib.util.spec_from_file_location("acceptance_harness", Path(__file__).resolve().parents[1] / "acceptance.py")
 harness = importlib.util.module_from_spec(SPEC)
@@ -30,6 +34,196 @@ class HarnessTests(unittest.TestCase):
 
     def call(self, *args):
         return harness.main(["--root", str(self.root), *args])
+
+    def test_finish_requires_own_token_stopped_and_explicit_pin_release_and_preserves_not_run(self):
+        token = self.call("prepare", "--suite", "quality", "--run", "q", "--cases", "baseline")["cleanup_token"]
+        run = self.root / "runs/q"
+        original = (run / "run.json").read_bytes()
+        saved = Path(self.call("report", "--run", "q")["summary"])
+        archived = saved.read_bytes()
+        self.assertIn(b"NOT_RUN", archived)
+        command = ("finish", "--run", "q")
+        with patch.object(os, "environ", {**os.environ, "FACTUM_RUN_TOKEN": token}):
+            for flags in [("--stopped",), ("--release-pin",), ("--stopped", "--release-pin", "--token", "other")]:
+                with self.assertRaises(ValueError):
+                    self.call(*command, *flags, "--apply")
+            flags = ("--stopped", "--release-pin")
+            self.assertFalse(self.call(*command, *flags)["applied"])
+            self.assertEqual((run / "run.json").read_bytes(), original)
+            self.assertFalse((saved.parent.parent / "cleanup.json").exists())
+            self.assertTrue(self.call(*command, *flags, "--apply")["applied"])
+        self.assertFalse(run.exists())
+        self.assertEqual(saved.read_bytes(), archived)
+        receipt = harness.read(saved.parent.parent / "cleanup.json")
+        self.assertEqual(receipt["sha256"], harness.lab.digest(saved))
+        for path in saved.parent.parent.rglob("*"):
+            if path.is_file():
+                self.assertNotIn(token.encode(), path.read_bytes())
+        with self.assertRaises((OSError, ValueError)):
+            self.call("report", "--run", "q")
+        self.assertFalse(run.exists())
+
+    def test_abandon_requires_reason_and_never_fabricates_a_report(self):
+        token = self.call("prepare", "--suite", "stability", "--run", "abort")["cleanup_token"]
+        command = ("finish", "--run", "abort", "--token", token, "--stopped", "--release-pin", "--apply")
+        with redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as rejected:
+            self.call(*command[:-1], "--reason", "stopped", "--app")
+        self.assertEqual(rejected.exception.code, 2)
+        with self.assertRaises(ValueError):
+            self.call(*command)
+        with self.assertRaises(ValueError):
+            self.call(*command, "--reason", " ")
+        result = self.call(*command, "--reason", "Fixture trial stopped before model execution")
+        self.assertEqual(result["outcome"], "abandoned")
+        self.assertFalse((self.root / "reports/abort/summaries").exists())
+        self.assertFalse((self.root / "runs/abort").exists())
+
+    def test_failed_preparation_returns_lease_but_allows_only_explicit_abandonment(self):
+        def interrupt(case, workspace):
+            dump(workspace / "partial.json", {"case": case})
+            raise ValueError("fixture interrupted")
+        with patch("quality_fixture.build_case", side_effect=interrupt):
+            failed = self.call("prepare", "--run", "partial", "--cases", "baseline")
+        self.assertEqual(failed["status"], "PREPARATION_FAILED")
+        self.assertIn("fixture interrupted", failed["error"])
+        run = self.root / "runs/partial"
+        self.assertTrue(harness.read(run / "run.json")["pinned"])
+        command = ("finish", "--run", "partial", "--token", failed["cleanup_token"], "--stopped", "--release-pin")
+        with self.assertRaisesRegex(ValueError, "incomplete"):
+            self.call("report", "--run", "partial")
+        with self.assertRaisesRegex(ValueError, "incomplete"):
+            self.call(*command, "--apply")
+        self.assertTrue(run.exists())
+        result = self.call(*command, "--reason", "partial fixture archived", "--apply")
+        self.assertEqual(result["outcome"], "abandoned")
+        self.assertFalse(run.exists())
+        self.assertFalse(harness.read(self.root / "reports/partial/acceptance.json")["preparationComplete"])
+
+    def test_query_without_workflow_requires_confirmed_failure_to_abandon(self):
+        token = self.call("prepare", "--run", "failed", "--cases", "query-mld")["cleanup_token"]
+        command = ("finish", "--run", "failed", "--token", token, "--stopped", "--release-pin", "--apply")
+        observer = self.root / "reports/failed/cases/query-mld/entries/query/observer"
+        launch = {"entry": "query", "conversationId": "conv_test",
+                  "knowledgeRoot": str(self.root / "runs/failed/work/cases/query-mld/entries/query/workspace/library")}
+        dump(observer / "launch.json", launch)
+        latest = {**launch, "workflow": {"workflowRuntime": None, "unbound": True},
+                  "observation": {"active": 0, "unanswered": 0, "terminalNoActivity": False}}
+        for states in [[], ["succeeded"], ["failed", "queued"], ["failed", "unknown"]]:
+            latest["invocations"] = [{"convId": "conv_test", "status": status} for status in states]
+            dump(observer / "latest.json", latest)
+            with self.assertRaisesRegex(ValueError, "terminal"):
+                self.call(*command, "--reason", "watch timed out")
+        latest["invocations"] = [{"convId": "conv_test", "status": "succeeded"},
+                                 {"conversationId": "conv_test", "status": "failed"}]
+        dump(observer / "latest.json", latest)
+        self.call("report", "--run", "failed")
+        with self.assertRaisesRegex(ValueError, "terminal"):
+            self.call(*command)
+        self.assertEqual(self.call(*command, "--reason", "failed query archived")["outcome"], "abandoned")
+
+    def test_finish_rejects_foreign_or_stale_report_and_manual_pin(self):
+        token = self.call("prepare", "--suite", "stability", "--run", "a")["cleanup_token"]
+        self.call("prepare", "--suite", "stability", "--run", "b")
+        command = ("finish", "--run", "a", "--token", token, "--stopped", "--release-pin", "--apply")
+        saved = Path(self.call("report", "--run", "a")["summary"])
+        original = saved.read_bytes()
+        saved.write_bytes(Path(self.call("report", "--run", "b")["summary"]).read_bytes())
+        with self.assertRaisesRegex(ValueError, "report"):
+            self.call(*command)
+        saved.write_bytes(original)
+        review = self.root / "reports/a/stability-review.json"
+        changed = harness.read(review)
+        changed["cases"]["S00"]["status"] = "FAIL"
+        dump(review, changed)
+        with self.assertRaisesRegex(ValueError, "report"):
+            self.call(*command)
+        self.call("report", "--run", "a")
+        harness.lab.pin_run(self.root, "a", False, token=token)
+        with self.assertRaisesRegex(ValueError, "pinned"):
+            self.call(*command)
+        self.assertTrue((self.root / "runs/a/work").is_dir())
+
+    def test_abandon_cannot_bypass_session_manifest_or_workspace_ownership(self):
+        token = self.call("prepare", "--suite", "stability", "--run", "a")["cleanup_token"]
+        other = self.call("prepare", "--suite", "stability", "--run", "b")["cleanup_token"]
+        command = ("finish", "--run", "a", "--stopped", "--release-pin", "--apply", "--reason", "stopped")
+        with self.assertRaises(ValueError):
+            self.call(*command, "--token", other)
+        manifest = self.root / "reports/a/acceptance.json"
+        original = manifest.read_bytes()
+        manifest.write_bytes((self.root / "reports/b/acceptance.json").read_bytes())
+        with self.assertRaises(ValueError):
+            self.call(*command, "--token", token)
+        manifest.write_bytes(original)
+        work = self.root / "runs/a/work"
+        work.rename(self.root / "moved")
+        (self.root / "runs/b/work").rename(work)
+        with self.assertRaises(ValueError):
+            self.call(*command, "--token", token)
+        self.assertTrue(work.exists())
+
+    def test_finish_requires_archiving_quality_and_stability_evidence_outside_disposable_run(self):
+        token = self.call("prepare", "--suite", "all", "--run", "trial", "--cases", "baseline")["cleanup_token"]
+        report = self.root / "reports/trial"
+        source = self.root / "runs/trial/work/observed.json"
+        dump(source, {"finding": "retain this evidence"})
+        self.call("review", "--run", "trial")
+        command = ("finish", "--run", "trial", "--token", token, "--stopped", "--release-pin")
+        archived = report / "evidence.json"
+        for name in ("quality", "stability"):
+            review = report / (name + "-review.json")
+            document = harness.read(review)
+            item = (document["cases"][0]["dimensions"]["facts_scope"] if name == "quality"
+                    else document["cases"]["S00"])
+            item["status"] = "FAIL" if name == "quality" else "PASS"
+            for reference in (str(source), os.path.relpath(source, report)):
+                item["evidence"] = [reference]
+                dump(review, document)
+                self.call("report", "--run", "trial")
+                with self.assertRaisesRegex(ValueError, "archive"):
+                    self.call(*command)
+                with self.assertRaisesRegex(ValueError, "archive"):
+                    self.call(*command, "--apply")
+                self.assertTrue(source.is_file())
+            archived.write_bytes(source.read_bytes())
+            item["evidence"] = [archived.name]
+            dump(review, document)
+        self.call("report", "--run", "trial")
+        self.assertTrue(self.call(*command, "--apply")["applied"])
+        self.assertFalse(source.exists())
+        self.assertEqual(harness.read(archived), {"finding": "retain this evidence"})
+
+    def test_finish_does_not_race_reports_drivers_or_pending_work(self):
+        token = self.call("prepare", "--suite", "stability", "--run", "busy")["cleanup_token"]
+        command = ("finish", "--run", "busy", "--token", token, "--stopped", "--release-pin", "--apply")
+        report = self.root / "reports/busy"
+        self.call("report", "--run", "busy")
+        marker = report / ".openflow-123.lock"
+        marker.touch()
+        with self.assertRaisesRegex(ValueError, "driver"):
+            self.call(*command)
+        marker.unlink()
+        with harness.lab.registry_lock(report):
+            with self.assertRaises(ValueError):
+                self.call(*command)
+            with self.assertRaises(ValueError):
+                self.call("report", "--run", "busy")
+        observer = report / "cases/test/entries/direct/rounds/retry/observer"
+        session = {"knowledgeRoot": str(self.root / "runs/busy/work/cases/test/entries/direct/workspace/library"),
+                   "conversationId": "conv_real"}
+        dump(observer / "launch.json", session)
+        with self.assertRaisesRegex(ValueError, "observation"):
+            self.call(*command, "--reason", "timeout")
+        for active, unanswered, terminal in [(1, 0, True), (0, 1, True), (0, 0, False)]:
+            dump(observer / "latest.json", {**session, "observation": {
+                "active": active, "unanswered": unanswered, "terminalNoActivity": terminal}})
+            with self.assertRaisesRegex(ValueError, "terminal"):
+                self.call(*command, "--reason", "timeout")
+        self.assertTrue((self.root / "runs/busy/work").exists())
+        dump(observer / "latest.json", {**session, "observation": {
+            "active": 0, "unanswered": 0, "terminalNoActivity": True}})
+        self.call("report", "--run", "busy")
+        self.assertTrue(self.call(*command)["applied"])
 
     def test_stability_is_not_automatically_passed_or_dispatched(self):
         self.call("prepare", "--suite", "stability", "--run", "stable")

@@ -37,12 +37,19 @@ python dev/beta/weekly.py export --run "$R" --openflow "$OF" --out "$W/export"
 
 在 Windows 本机（当前 E 盘）、Linux 本地、SSH 的 Linux 对端分别执行一次。使用各端已登记的测试根和对应仓库中的脚本。没有完整仓库的执行端，可把本轮 `dev/lab.py`、`dev/beta/storage.py` 按原结构放入工作目录外的固定控制目录，按开发指南初始化独立测试根。不要重新初始化已有登记。将同一份 `sources.json` 原样分发，各端使用不同的端侧 ID。每个独立账户或额外测试卷分别登记。
 
+`begin`、B16 的 `finish` 和中止时的 `abort` 默认使用 `<主仓>/.lab/`，Windows 示例为 `E:/FactumCore/.lab`。若指定其他根，始终使用相同的 `FACTUM_TEST_ROOT`，或在 `--id` 前传 `--root <本端已登记的绝对路径>`。
+
 ```sh
-# SIDE 依次为 windows、linux、ssh。示例 TEST_ROOT 为 E:/FactumCore-Test，ID 为 week-01-win
-python dev/beta/storage.py --root "$TEST_ROOT" --id "$ID" begin --side "$SIDE" --sources "$R/sources.json"
+# SIDE 依次为 windows、linux、ssh。Windows 端 ID 示例为 week-01-win
+START=$(python dev/beta/storage.py --id "$ID" begin --side "$SIDE" --sources "$R/sources.json") || exit 1
+W=$(printf '%s' "$START" | python -c 'import json,sys; print(json.load(sys.stdin)["work"])')
+TOKEN=$(printf '%s' "$START" | python -c 'import json,sys; print(json.load(sys.stdin)["cleanup_token"])')
+unset START
 ```
 
-以输出的 `work` 为本端 W，`report` 为本端收据目录。把各端的 `before.json` 复制到总报告的 `storage/<端侧ID>/before.json`。记录可用空间，按格串行，至少为导出、解压、安装和万卡生成留出实际所需空间。测试状态、安装缓存、解压副本、万卡及临时语音包都放在 W 内。涉及共享路径时在授权的 Linux 共享测试根单独登记，仅放可丢弃的夹具。证据、私有配置、公共依赖和正式资料均留在 W 外。
+`begin` 只返回一次本端、本 ID 的中止令牌 `cleanup_token`。关闭命令跟踪，按 ID 保管在执行者的私有会话中。不要记录完整输出、把令牌传给测试进程或写入总报告。PowerShell 可用 `$start = python dev/beta/storage.py --id "$ID" begin --side "$SIDE" --sources "$R/sources.json" | ConvertFrom-Json`，从 `$start` 取各字段。正常收尾无需令牌。
+
+以输出的 `work` 为本端 W，`report` 为本端收据目录（默认 `.lab/reports/<端侧ID>/`）。把各端的 `before.json` 复制到总报告的 `storage/<端侧ID>/before.json`，原件留在本端。记录可用空间，按格串行，至少为导出、解压、安装和万卡生成留出实际所需空间。测试状态、安装缓存、解压副本、万卡及临时语音包都放在 W 内。涉及共享路径时在授权的 Linux 共享测试根单独登记，仅放可丢弃的夹具。证据、私有配置、公共依赖和正式资料均留在 W 外。
 
 ## 四组必须都跑
 
@@ -57,11 +64,13 @@ python dev/beta/storage.py --root "$TEST_ROOT" --id "$ID" begin --side "$SIDE" -
 
 ### 准备真实软件包和测试源
 
-按[宿主恢复步骤 1–2](../../dev/beta/HOSTS.md)解压为 `control`、`site-previous`、`site-candidate`、`dist-previous` 和 `dist-candidate`。同一台机器从冻结源码各打一次普通包，各格分发相同的 tgz。以下 `W` 为 Git 外绝对路径。
+按[宿主恢复步骤 1–2](../../dev/beta/HOSTS.md)解压为 `control`、`site-previous`、`site-candidate`、`dist-previous` 和 `dist-candidate`。同一台机器从冻结源码各打一次普通包，各格分发相同的 tgz。
+
+打包器要求输出位于所有 Git 工作树外，主仓中的 `.lab/` 也受此限制。优先将 `PACK_ROOT` 设为 Linux 端已登记且位于 Git 外的本轮 `W` 绝对路径。若各端 `W` 都在仓内，为本轮打包单独准备仓外临时目录作为 `PACK_ROOT`。分发时将两组普通包和清单复制到各端 `W`，核对摘要后回收额外的打包临时目录。使用已登记的 `W` 时仍由 B16 回收。
 
 ```sh
-python dist-previous/dev/package_knowledge_tools.py pack --output-dir "$W/pack-previous"
-python dist-candidate/dev/package_knowledge_tools.py pack --output-dir "$W/pack-candidate"
+python dist-previous/dev/package_knowledge_tools.py pack --output-dir "${PACK_ROOT:?}/pack-previous"
+python dist-candidate/dev/package_knowledge_tools.py pack --output-dir "${PACK_ROOT:?}/pack-candidate"
 node control/dev/beta/branches.cjs site-candidate dist-candidate/himate/himate-skills "$R/branches.json"
 ```
 
@@ -265,11 +274,11 @@ B15 在**本格实际安装的 Linux 执行端**另建空白工作目录。`PY` 
 python dev/beta/weekly.py report --run "$R" --preflight
 ```
 
-按[宿主收尾步骤](../../dev/beta/HOSTS.md)确认目录归属、唯一资料、依赖和进程。每个端侧 ID 在原机、原登记根分别预览，核对路径、字节数与保留报告位置，确认后加 `--apply` 执行。Windows 在 E 盘本地执行，SSH 组还须登录 Linux 对端执行。控制脚本在回收目标外运行。`--stopped` 是操作人对进程已退出的确认。
+按[宿主收尾步骤](../../dev/beta/HOSTS.md)确认目录归属、唯一资料、依赖和进程。每个端侧 ID 在原机、原登记根分别预览，核对路径、字节数与保留报告位置，确认后加 `--apply` 执行。Windows 在 E 盘本地执行，SSH 组还须登录 Linux 对端执行。控制脚本在回收目标外运行。使用 `--stopped` 前，执行者须确认本轮所有进程已退出，其他人及并行任务不再使用目录，唯一资料和必要证据已转存到目录外。
 
 ```sh
-python dev/beta/storage.py --root "$TEST_ROOT" --id "$ID" finish --preflight "$PREFLIGHT" --stopped
-python dev/beta/storage.py --root "$TEST_ROOT" --id "$ID" finish --preflight "$PREFLIGHT" --stopped --apply
+python dev/beta/storage.py --id "$ID" finish --preflight "$PREFLIGHT" --stopped
+python dev/beta/storage.py --id "$ID" finish --preflight "$PREFLIGHT" --stopped --apply
 ```
 
 将各端收据目录的 `storage.json` 复制到 `$R/storage/<端侧ID>/`，与 `before.json` 放在一起，最后汇总。只有原运行目录确实消失才有回收收据，预览和 `cleanup.json` 不能替代。按卷分列开始、清理前和清理后可用字节。逻辑文件大小会受硬链接影响，并行任务也会占用或释放空间，不把可用空间净增量当成本轮删除量。
@@ -277,6 +286,20 @@ python dev/beta/storage.py --root "$TEST_ROOT" --id "$ID" finish --preflight "$P
 ```sh
 python dev/beta/weekly.py report --run "$R"
 ```
+
+### 中止一轮未完成的验收
+
+失败现场默认保留。仅当负责人决定放弃本轮、已记录失败原因并完成上述 `--stopped` 核对时，才可在原机使用本 ID 的令牌回收临时目录。先预览再执行。下例只为中止命令设置 `FACTUM_RUN_TOKEN`，也可在能保护命令行参数的执行器中使用 `--token`。
+
+```sh
+FACTUM_RUN_TOKEN="$TOKEN" python dev/beta/storage.py --id "$ID" abort --stopped --reason "测试机断连，已留存日志并停止重试"
+FACTUM_RUN_TOKEN="$TOKEN" python dev/beta/storage.py --id "$ID" abort --stopped --reason "测试机断连，已留存日志并停止重试" --apply
+unset TOKEN
+```
+
+每个端侧 ID 分开处理。未确认停机、仍需复现、已固定保留、登记不符、旧运行没有令牌或令牌遗失时保留现场，单独核查。中止成功后，本端报告保留 `before.json` 和状态为 `ABORTED` 的 `abort.json`，没有 `storage.json`。记录中止原因，该轮不能通过周版验收。重跑须用新的报告目录和 ID。
+
+### 验收脚本自测
 
 脚本变更后先在开发目录自测。Linux 执行端用同样的 Python 命令复核 Linux 专项。以下测试只验证脚本自身。
 

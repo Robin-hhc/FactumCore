@@ -20,6 +20,68 @@ function fixture(t) {
   return { config, filename, write };
 }
 
+function runFixture(t) {
+  const f = fixture(t), root = path.dirname(f.filename), run = path.join(root, 'runs/cold-1');
+  const work = path.join(run, 'work');
+  fs.mkdirSync(work, { recursive: true });
+  const lab = { schema_version: 1, owner_id: 'owned-test' };
+  fs.writeFileSync(path.join(root, 'lab.json'), JSON.stringify(lab));
+  fs.writeFileSync(path.join(run, 'run.json'), JSON.stringify({ ...lab, run_id: 'cold-1', run_dir: run }));
+  f.config.home = path.join(work, 'cell/app');
+  f.config.data = path.join(f.config.home, 'data');
+  f.write();
+  return { ...f, work, run };
+}
+
+test('only registered runs isolate scratch paths and retain an explicit in-run npm cache', t => {
+  const f = runFixture(t), config = loadConfig(f.filename);
+  const cache = path.join(f.work, 'cell/account/npm-cache');
+  const inherited = { TMP: 'old', TMPDIR: 'old', temp: 'old', NPM_CONFIG_CACHE: cache,
+    npm_config_cache: 'other', PIP_CACHE_DIR: path.dirname(f.filename), Factum_Run_Token: 'private' };
+  const platform = path.join(config.home, 'platform-data');
+  const env = environment(config, inherited);
+  for (const key of ['TMP', 'TEMP', 'TMPDIR']) assert.equal(env[key], path.join(platform, 'tmp'));
+  assert.equal(env.NPM_CONFIG_CACHE, cache);
+  assert.equal(environment(config, { npm_config_cache: cache }).NPM_CONFIG_CACHE, cache);
+  assert.equal(env.PIP_CACHE_DIR, path.join(platform, 'pip-cache'));
+  assert.equal(env.npm_config_cache, undefined);
+  assert.equal(env.Factum_Run_Token, undefined);
+  assert.equal(fs.existsSync(config.home), false);
+  fs.writeFileSync(path.join(f.run, 'run.json'), '{}');
+  const unrelated = environment(loadConfig(f.filename), inherited);
+  assert.equal(unrelated.TMPDIR, 'old');
+  assert.equal(unrelated.PIP_CACHE_DIR, inherited.PIP_CACHE_DIR);
+  assert.equal(unrelated.Factum_Run_Token, undefined);
+});
+
+test('launched run creates local scratch directories and strips the controller token from process.env', t => {
+  const f = runFixture(t);
+  fs.writeFileSync(path.join(f.config.site, 'src/master/master.js'), `
+    const keys = ['TMP', 'TEMP', 'TMPDIR', 'NPM_CONFIG_CACHE', 'PIP_CACHE_DIR'];
+    const dirs = keys.map(key => process.env[key]);
+    for (const dir of dirs) require('node:assert')(require('node:fs').statSync(dir).isDirectory());
+    console.log(JSON.stringify({dirs, leaked: Object.keys(process.env).some(k => /^FACTUM_RUN_TOKEN$/i.test(k))}));
+  `);
+  const env = { ...process.env, FACTUM_RUN_TOKEN: 'controller', factum_run_token: 'lower', npm_config_cache: 'old' };
+  const result = spawnSync(process.execPath, [path.join(__dirname, 'openflow_host.cjs'), f.filename],
+    { env, encoding: 'utf8', timeout: 10000 });
+  assert.equal(result.status, 0, result.stderr);
+  assert.deepEqual(JSON.parse(result.stdout), { leaked: false,
+    dirs: ['tmp', 'tmp', 'tmp', 'npm-cache', 'pip-cache'].map(name => path.join(f.config.home, 'platform-data', name)) });
+});
+
+test('registered run rejects redirected temporary directories and explicit cache ancestors', t => {
+  const f = runFixture(t), config = loadConfig(f.filename);
+  const target = path.join(f.work, 'target');
+  fs.mkdirSync(target);
+  const alias = path.join(config.home, 'platform-data/tmp');
+  fs.mkdirSync(path.dirname(alias), { recursive: true });
+  fs.symlinkSync(target, alias, process.platform === 'win32' ? 'junction' : 'dir');
+  assert.throws(() => loadConfig(f.filename), /cannot use directory links/);
+  assert.throws(() => environment(config, { NPM_CONFIG_CACHE: path.join(alias, 'npm') }), /cannot use directory links/);
+  assert.deepEqual(fs.readdirSync(target), []);
+});
+
 test('public check validates resources without creating or resetting host data', t => {
   const f = fixture(t);
   const result = spawnSync(process.execPath, [__dirname+'/openflow_host.cjs', f.filename, '--check'], { encoding: 'utf8' });
@@ -27,6 +89,29 @@ test('public check validates resources without creating or resetting host data',
   assert.equal(JSON.parse(result.stdout).status, 'valid');
   assert.equal(fs.existsSync(f.config.home), false);
   assert.equal(fs.existsSync(f.config.stateFile), false);
+});
+
+test('a lab fixture cannot discover the development checkout but its own Git repo still works', t => {
+  const f = fixture(t);
+  const base = path.dirname(f.filename);
+  const host = loadConfig(f.filename);
+  const workspace = path.join(host.home, 'sample');
+  fs.mkdirSync(workspace, { recursive: true });
+  const git = (cwd, args, env = process.env) => spawnSync('git', args, { cwd, env, encoding: 'utf8' });
+  assert.equal(git(base, ['init', '--quiet']).status, 0);
+  const prior = path.join(base, 'other');
+  const inherited = { ...process.env, GIT_CEILING_DIRECTORIES: prior };
+  const before = environment(host, inherited).GIT_CEILING_DIRECTORIES.split(path.delimiter);
+  assert.equal(before.at(-1), prior);
+  assert(!before.includes(base));
+  fs.writeFileSync(path.join(base, 'lab.json'), '{}');
+  const env = environment(host, inherited);
+  assert.equal(env.GIT_CEILING_DIRECTORIES, [base, prior].join(path.delimiter));
+  assert.equal(git(workspace, ['rev-parse', '--show-toplevel'], env).status, 128);
+  assert.equal(git(workspace, ['init', '--quiet'], env).status, 0);
+  const local = git(workspace, ['rev-parse', '--show-toplevel'], env);
+  assert.equal(local.status, 0, local.stderr);
+  assert.equal(fs.realpathSync(local.stdout.trim()), fs.realpathSync(workspace));
 });
 
 test('explicit cold-install mode can launch without inventing a Knowledge toolkit', t => {
@@ -52,8 +137,10 @@ test('cold-install mode rejects nonboolean values and a legacy toolkit override'
 
 test('shared runtime retains independent OpenFlow data and removes inherited instance tokens', t => {
   const f = fixture(t);
+  fs.writeFileSync(path.join(path.dirname(f.filename), 'lab.json'), '{}');
   const config = loadConfig(f.filename);
-  const inherited = { PATH: 'original', CODEX_HOME: path.join(path.dirname(f.filename), 'oauth'), OPENFLOW_DB_PATH: 'wrong-db', OPENFLOW_ASK_INTERNAL_TOKEN: 'wrong-token' };
+  const inherited = { PATH: 'original', CODEX_HOME: path.join(path.dirname(f.filename), 'oauth'), OPENFLOW_DB_PATH: 'wrong-db', OPENFLOW_ASK_INTERNAL_TOKEN: 'wrong-token',
+    FACTUM_RUN_TOKEN: 'private', TMPDIR: 'existing-temp', NPM_CONFIG_CACHE: 'existing-cache' };
   const first = environment(config, inherited);
   const second = environment({ ...config, home: config.home+'2', data: config.data+'2', port: 58881 }, inherited);
   assert.equal(first.HOME, second.HOME);
@@ -67,10 +154,14 @@ test('shared runtime retains independent OpenFlow data and removes inherited ins
   assert.equal(first.CODEX_HOME, inherited.CODEX_HOME);
   assert.equal(first.OPENFLOW_DB_PATH, undefined);
   assert.equal(first.OPENFLOW_ASK_INTERNAL_TOKEN, undefined);
+  assert.equal(first.FACTUM_RUN_TOKEN, undefined);
+  assert.equal(first.TMPDIR, inherited.TMPDIR);
+  assert.equal(first.NPM_CONFIG_CACHE, inherited.NPM_CONFIG_CACHE);
 });
 
 test('real npm global prefix remains the selected account despite isolated APPDATA', t => {
-  const npmEntry = path.join(path.dirname(process.execPath), 'node_modules/npm/bin/npm-cli.js');
+  const npmEntry = path.join(path.dirname(process.execPath), process.platform === 'win32' ? '.' : '../lib',
+    'node_modules/npm/bin/npm-cli.js');
   if (!fs.existsSync(npmEntry)) { t.skip('Registered Node has no adjacent npm CLI'); return; }
   const f = fixture(t), config = loadConfig(f.filename);
   const root = path.dirname(f.filename);

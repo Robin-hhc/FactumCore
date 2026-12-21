@@ -254,8 +254,7 @@ async function main([file, dir, ...extra] = process.argv.slice(2)) {
     throw error;
   } finally {
     report.finishedAt = new Date().toISOString();
-    save();
-    await browser?.close();
+    try { save(); } finally { await browser?.close(); }
   }
 }
 

@@ -701,8 +701,7 @@ async function main(args = process.argv.slice(2)) {
   } finally {
     clearTimeout(timeout);
     report.finishedAt = new Date().toISOString();
-    save();
-    await browser?.close();
+    try { save(); } finally { await browser?.close(); }
   }
   console.log(JSON.stringify({ stage, status: report.status, output }));
 }

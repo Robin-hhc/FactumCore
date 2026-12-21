@@ -91,6 +91,30 @@ test('public help and dry-run do not touch host, freeze or launch evidence', asy
   assert.equal(ready.status, 'prepared-only');
   assert.equal(fs.existsSync(f.ctx.launchFile), false);
 });
+test('driver honours finish lock and cannot recreate a released workspace', async t => {
+  const f = fixture(t);
+  const call = () => driver.main(['launch', '--config', f.configFile, '--case', f.ctx.caseId, '--entry', 'direct', '--execute']);
+  const lock = path.join(f.config.reportRoot, '.lab.lock');
+  write(lock, '123');
+  await assert.rejects(call(), /locked/);
+  fs.unlinkSync(lock);
+  fs.renameSync(f.config.runRoot, path.join(f.temporary, 'released'));
+  await assert.rejects(call(), /already released/);
+  assert.equal(fs.existsSync(f.config.runRoot), false);
+  assert.equal(fs.readdirSync(f.config.reportRoot).some(name => name.endsWith('.lock')), false);
+});
+test('driver publishes a cleanup guard until the host request has returned', async t => {
+  const f = fixture(t); f.freeze();
+  const guards = () => fs.readdirSync(f.config.reportRoot).filter(name => name.startsWith('.openflow-'));
+  let guarded = false;
+  await server(t, f, () => {
+    guarded = guards().length === 1;
+    return { activity: { conversationId: 'conv_existing' } };
+  });
+  await assert.rejects(driver.main(['launch', '--config', f.configFile, '--case', f.ctx.caseId, '--entry', 'direct', '--execute']), /activity/);
+  assert.equal(guarded, true);
+  assert.deepEqual(guards(), []);
+});
 test('config rejects relative, overlapping, credentialed and non-http locations', t => {
   const f = fixture(t);
   assert.equal(driver.loadConfig(f.configFile).expectedModel, 'test-model');

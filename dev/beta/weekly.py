@@ -513,7 +513,6 @@ def audit_project_smoke(data, passed, rebind, verify):
             or not workspace(projects["P"]) == workspace(rebind) == workspace(verify)
             or len({workspace(row) for row in projects.values()}) != 3
             or len({row["projectId"] for row in projects.values() if row["projectId"]}) != 3
-            or record.get("initializedIndex") not in (None, "Q-B")
             or not set(record["added"]) <= {"Q", "R"} or len(set(record["added"])) != len(record["added"])):
         raise ValueError("B07 smoke projects or workspaces do not match")
     # Both libraries publish the same card ID and title. Exact document types
@@ -530,10 +529,15 @@ def audit_project_smoke(data, passed, rebind, verify):
         raise ValueError("Incomplete B07 project visits")
     revisions = {"P": main.get("mainRevision")}
     grants = {("P", main["libraryId"]): main.get("libraryRevision")}
+    views = {}
     for visit, (phase, target) in zip(record["visits"], expected):
         key = phase[0]
         preview = phase.startswith("P-preview-")
         revision = visit.get("mainRevision")
+        view = visit.get("viewRevision")
+        if (not isinstance(view, str) or not re.fullmatch(r"[0-9a-f]{32}", view)
+                or views.setdefault(target["rootId"], view) != view):
+            raise ValueError("Missing or changed B07 published view at " + phase)
         dual = phase.startswith(("P-linked-", "P-reloaded-"))
         if linked:
             target_id = target["libraryId"]
@@ -558,7 +562,23 @@ def audit_project_smoke(data, passed, rebind, verify):
                 or visit["preview"] is not preview or visit["docs"] != docs or visit["links"] != links
                 or visit.get("blocked") != ("KNOWLEDGE_READ_ONLY" if preview else None)):
             raise ValueError("Wrong B07 binding, preview guard or card content at " + phase)
-    return {"projects": len(projects), "visits": len(expected), "readOnlyPreviews": 2}
+    result = {"projects": len(projects), "visits": len(expected), "readOnlyPreviews": 2}
+    # Rebind may already have published B. A refresh, if any, must match Q's
+    # actual grant and the exact version all later readers of B searched.
+    receipt = record.get("indexRefresh")
+    if receipt is not None or record.get("initializedIndex") is not None:
+        grant = grants.get(("Q", other["libraryId"])) if linked else revisions["Q"]
+        if (not isinstance(receipt, dict) or record.get("initializedIndex") != "Q-B"
+                or receipt.get("mode") not in ("manual", "initializeOnly")
+                or receipt["mode"] == "initializeOnly" and not grant
+                or receipt.get("projectId") != projects["Q"]["projectId"]
+                or receipt.get("libraryId") != other["libraryId"]
+                or receipt.get("rootId") != other["rootId"]
+                or receipt.get("revision") != grant
+                or receipt.get("viewRevision") != views[other["rootId"]]):
+            raise ValueError("Wrong B07 index publication or stale grant")
+        result["indexRefresh"] = receipt["mode"]
+    return result
 
 
 def audit_multi_query(data, proof, smoke):

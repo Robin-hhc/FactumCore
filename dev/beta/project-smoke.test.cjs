@@ -5,7 +5,7 @@ const { test } = require('node:test');
 const path = require('node:path');
 const fs = require('node:fs');
 const os = require('node:os');
-const { settings, inspectProjects, allowedAdd, allowedAssociation, allowedRefresh, checkCard, main } = require('./project-smoke.cjs');
+const { settings, inspectProjects, allowedAdd, allowedAssociation, indexGuard, checkCard, main } = require('./project-smoke.cjs');
 const { checkLinks, scopeHeaders } = require('./projects.cjs');
 const { guard, permits } = require('./project-races.cjs');
 
@@ -164,15 +164,71 @@ test('new add is candidate-only, association is fenced to the planned exact set 
   assert.ok(!permits({ ...clear, libraryIds: ['B'] }, planned));
 });
 
-test('index initialization requires advance approval and the exact project, library and revision', () => {
-  const approval = { 'X-OpenFlow-Project': 'Q', 'X-OpenFlow-Library': 'lib-B', 'X-OpenFlow-Main-Revision': 'r2' };
-  const headers = { 'x-openflow-project': 'Q', 'x-openflow-library': 'lib-B', 'x-openflow-main-revision': 'r2' };
-  assert.equal(allowedRefresh(headers, approval), true);
-  assert.equal(allowedRefresh(headers), false);
-  assert.equal(allowedRefresh(headers, {}), false);
+function refreshFixture(windows = false, linked = true) {
+  const { input, rebind, verify } = fixture(windows);
+  const { B } = settings(input, rebind, verify);
+  const tag = '"binding-b"';
+  const row = { id: 'Q', mainId: B.libraryId, mainRevision: 'r2',
+    ...(linked && { linkedIds: [B.libraryId] }),
+    candidates: [{ id: B.libraryId, knowledgeRoot: B.input, tag, ...(linked && { revision: 'grant' }) }] };
+  const headers = { 'x-openflow-project': 'Q', 'x-openflow-library': B.libraryId, 'if-match': tag,
+    'x-openflow-main-revision': linked ? 'grant' : 'r2' };
+  const data = { root_id: B.rootId, binding_tag: tag, view_revision: 'c'.repeat(32) };
+  const request = ({ body = { initializeOnly: true }, patch = {} } = {}) => ({
+    method: () => 'POST', headers: () => ({ ...headers, ...patch }),
+    postData: () => body === null ? null : JSON.stringify(body), postDataJSON: () => body,
+    response: async () => ({ status: () => 200, json: async () => ({ ok: true, data }) })
+  });
+  return { row, headers, data, request, guard: indexGuard('Q', B) };
+}
+
+test('automatic publication is scoped to the selected library grant and consumed once', async () => {
+  for (const windows of [false, true]) {
+    const { row, guard, request, data } = refreshFixture(windows);
+    assert.equal(guard.allow(request()), false);
+    assert.throws(() => guard.arm({ ...row, id: 'P' }, 'initializeOnly'));
+    assert.throws(() => guard.arm({ ...row, linkedIds: [] }, 'initializeOnly'));
+    guard.arm(row, 'initializeOnly');
+    assert.equal(guard.allow(request()), true);
+    assert.equal(guard.allow(request()), false);
+    assert.throws(() => guard.arm(row, 'manual'));
+    assert.deepEqual(await guard.finish(row), { mode: 'initializeOnly', projectId: 'Q', libraryId: 'lib-B',
+      revision: 'grant', rootId: data.root_id, viewRevision: data.view_revision });
+  }
+});
+
+test('wrong scope, stale grants, empty bodies and full rebuilds cannot use an automatic permit', () => {
+  const { row, headers, guard, request } = refreshFixture();
+  const attempts = [null, {}, { initializeOnly: false }, { initializeOnly: true, full: true }].map(body => ({ body }));
   for (const key of Object.keys(headers)) {
-    assert.equal(allowedRefresh({ ...headers, [key]: 'other' }, approval), false);
-    assert.equal(allowedRefresh({ ...headers, [key]: undefined }, approval), false);
+    for (const value of ['r2', undefined]) attempts.push({ patch: { [key]: value } });
+  }
+  for (const attempt of attempts) {
+    guard.arm(row, 'initializeOnly');
+    assert.equal(guard.allow(request(attempt)), false);
+  }
+});
+
+test('published libraries do not refresh, and manual approval cannot silently turn into an automatic write', async () => {
+  const { row, guard, request } = refreshFixture(false, false);
+  guard.arm(row, 'initializeOnly');
+  assert.equal(await guard.finish(row), undefined);
+  assert.equal(guard.allow(request()), false);
+  guard.arm(row, 'manual');
+  assert.equal(guard.allow(request()), false);
+  guard.arm(row, 'manual');
+  assert.equal(guard.allow(request({ body: null })), true);
+  assert.equal((await guard.finish(row)).mode, 'manual');
+});
+
+test('stale publication responses and revoked grants cannot certify the new view', async () => {
+  for (const field of ['binding_tag', 'root_id', 'view_revision', 'revision']) {
+    const { row, guard, request, data } = refreshFixture();
+    guard.arm(row, 'initializeOnly');
+    assert.ok(guard.allow(request()));
+    if (field === 'revision') row.candidates[0].revision = 'changed';
+    else data[field] = 'stale';
+    await assert.rejects(guard.finish(row));
   }
 });
 

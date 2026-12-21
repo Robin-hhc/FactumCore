@@ -142,7 +142,7 @@ function projectDriver({ page, config, get, submit, shot, checkSavedRoot }) {
     }
   }
 
-  async function enter() {
+  async function enter(beforeOpen) {
     const snapshot = await home();
     const { a, stage } = config;
     if (stage === 'cold' || stage === 'recover-fresh') {
@@ -158,6 +158,7 @@ function projectDriver({ page, config, get, submit, shot, checkSavedRoot }) {
     } else {
       assert.ok(!snapshot.pending, 'Unexpected unassigned library in a project test');
     }
+    beforeOpen?.(current);
     await open(a);
   }
 

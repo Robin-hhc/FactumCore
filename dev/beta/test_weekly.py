@@ -423,6 +423,7 @@ class ReportTest(unittest.TestCase):
                 other = preview or phase.startswith("Q")
                 visits.append({"phase": phase, "projectId": projects[phase[0]]["projectId"],
                                "libraryId": "B" if other else "A", "rootId": "b"*32 if other else main_root,
+                               "viewRevision": ("2" if other else "1") * 32,
                                "preview": preview, "mainRevision": "r3" if phase[0] == "P" else "r1",
                                "blocked": "KNOWLEDGE_READ_ONLY" if preview else None,
                                "docs": ["baseline-handbook.docx", "profile2-change.pdf"] if other else
@@ -463,9 +464,32 @@ class ReportTest(unittest.TestCase):
             visits.append({**visits[i], "phase": phase, "projectId": visits[0]["projectId"],
                            "mainRevision": "r4", "linkedIds": ["A", "B"]})
         self.assertEqual(audit()["visits"], 12)
+        q = visits[1]
+        receipt = {key: q[key] for key in ("projectId", "libraryId", "rootId", "viewRevision")}
+        record.update(initializedIndex="Q-B", indexRefresh=receipt)
+        receipt.update(mode="initializeOnly", revision=q["libraryRevision"])
+        self.assertEqual(audit()["indexRefresh"], "initializeOnly")
+        for key, wrong in (("mode", "full"), ("projectId", visits[0]["projectId"]), ("libraryId", "A"),
+                           ("rootId", visits[0]["rootId"]), ("viewRevision", visits[0]["viewRevision"]),
+                           ("revision", q["mainRevision"])):
+            with patch.dict(receipt, {key: wrong}), self.assertRaises(ValueError):
+                audit()
         for key, wrong in (("linkedIds", ["A"]), ("execution", "/other"), ("libraryRevision", "revoked")):
             with patch.dict(visits[-1], {key: wrong}), self.assertRaises(ValueError):
                 audit()
+
+    def test_manual_publication_uses_the_legacy_project_revision(self):
+        self.use_project_candidate()
+        record = w.read(self.cell / "project-smoke/project-smoke.json")
+        q = record["visits"][1]
+        receipt = {key: q[key] for key in ("projectId", "libraryId", "rootId", "viewRevision")}
+        receipt.update(mode="manual", revision=q["mainRevision"])
+        record.update(initializedIndex="Q-B", indexRefresh=receipt)
+        args = [w.read(self.root / "sources.json"), lambda _: record,
+                w.read(self.cell / "rebind/browser.json"), w.read(self.cell / "verify/browser.json")]
+        self.assertEqual(w.audit_project_smoke(*args)["indexRefresh"], "manual")
+        with patch.dict(receipt, revision="expired"), self.assertRaises(ValueError):
+            w.audit_project_smoke(*args)
 
     def test_global_upgrade_to_project_preserves_matrix_and_records_install_latency(self):
         self.use_project_candidate()
@@ -561,6 +585,10 @@ class ReportTest(unittest.TestCase):
             ("checks.json", lambda d: d["B14"]["proofs"].pop("sharedUsage")),
             ("checks.json", lambda d: d["U05"]["proofs"].pop("independentAccount")),
             (file, lambda d: d.update(initializedIndex="P-A")),
+            (file, lambda d: d.update(initializedIndex="Q-B")),
+            (file, lambda d: d.update(indexRefresh={})),
+            (file, lambda d: d["visits"][2].update(viewRevision="f" * 32)),
+            (file, lambda d: d["visits"][3].pop("viewRevision")),
             (file, lambda d: d.update(added=["P"])),
             (file, lambda d: d.update(deployment="linux")),
             (file, lambda d: d.update(startedAt="2026-01-02T00:55:00Z")),

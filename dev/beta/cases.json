@@ -63,7 +63,7 @@
     "title": "切库、项目隔离与重启",
     "projectProofs": ["lateScan", "lateEdit", "directoryErrors"],
     "linkedProofs": ["linkedRestart", "removedGrant"],
-    "expect": "A→B→A→A，换库轮换主库版本，同根不变，重启后归属保留。项目版 P、R 共用 A，Q 用 B，P 预览候选 B 只能读。交叉打开同 ID 卡，旧请求不覆盖新主库，迟到扫描不覆盖引用错误。全局版按实际 Hub 能力换绑。B 独有内容在 A 不命中。"
+    "expect": "A→B→A→A，换库轮换主库版本，同根不变，重启后归属保留。项目版 P、R 共用 A，Q 用 B，P 预览候选 B 只能读。三项目检查仅允许 Q 首次打开未发布的 B 时初始化一次，核对授权及检索所用的发布版本。交叉打开同 ID 卡，旧请求不覆盖新主库，迟到扫描不覆盖引用错误。全局版按实际 Hub 能力换绑。B 独有内容在 A 不命中。"
   },
   "B08": {
     "scope": "all",

@@ -181,11 +181,13 @@ node control/dev/beta/project-races.cjs "$C/candidate.json" "$C/project-smoke/pr
 | 用例 | 操作和判据 |
 |---|---|
 | B07 项目状态与目录诊断 | 候选重启后，Hub 中 Knowledge MCP 显示「按项目启用」，不显示全局工具数量，保留打开知识库的入口。核对当前项目实际可读。在项目设置分别添加不存在路径、空目录和代码目录，前者提示路径或共享不可访问，后两者列出实际缺少或类型不符的文件与目录。不得改变主库、版本或候选列表。保存页面和回执到 `directoryErrors` |
-| B07 三项目 | `project-smoke` 先验证 P 的 A，确保 Q 的 B 已发布索引，再交叉浏览 P 的候选 B、Q 的 B 和 R 的 A，最后回到 P 的 A。共九次打开同一个 `tx-profile1-peer-busy`。A 显示两份 Markdown 且无关联卡，B 显示 DOCX、PDF 和两张关联卡。P 预览 B 时看不到写入口，服务端拒绝写入相关操作，P 的主库和版本不变 |
+| B07 三项目 | `project-smoke` 先验证 P 的 A，再打开 Q 关联的 B。若换绑时已发布索引，直接读取。仅 Q 首次打开未发布的 B 时允许一次条件初始化，旧工具保留一次手动刷新。随后交叉浏览 P 的候选 B、Q 的 B 和 R 的 A，最后回到 P 的 A。共九次打开同一个 `tx-profile1-peer-busy`。A 显示两份 Markdown 且无关联卡，B 显示 DOCX、PDF 和两张关联卡。P 预览 B 时看不到写入口，不触发初始化，服务端拒绝写入相关操作，P 的关联和版本不变 |
 | B07 迟到响应 | 浏览器仅暂扣实际请求的回包。扫描期间关窗，打开来源库不存在的引用，再放行扫描。错误、重试和返回仍可用，保存到 `lateScan`。双窗口打开同一测试项目，暂扣已生效的取消主库回包，在另一窗口选择 B，等首窗口已显示 B 再放行。两窗仍为 B，无重复提交或过期成功提示，读卡后恢复 A，保存到 `lateEdit` |
 | B08 引用 | 在 P 完成下述两轮问答后切到 Q，再回看 P 的两条回答。悬停及全文均应打开 A 的卡。对照实际读卡结果里的根 ID、卡 ID、版本和最终链接，保存到 `revisitCitation` |
 | B10 写入 | P 有活动入库时，R 不能并发写 A 或接管草稿，保存到 `sharedWrite`。Q 能独立写 B，保存到 `otherRoot`。P 尝试切主库应看到对应任务及处理入口，结束后可以切换，保存到 `mainGuard` |
 | B14 统计 | 记录操作前计数。在 P 产生有效查、空查和阅读，在 R 查看 A 同一笔增量及重启结果，保存到 `sharedUsage`。在 Q 核对 B 不随 A 增长，切库后迟到的访问仍归原库，保存到 `isolatedUsage`。升级时核对两库不同的历史计数、来源和版本。并发查读 A、B，逐库核对增量和排行，同一引用回执重放只计一次。重建索引后按 A、B、A 切换复核 |
+
+**索引回执。** `project-smoke.json` 的每次访问都记录实际检索的发布版本 `viewRevision`。同一库在本轮只读检查期间应保持一致。若需要初始化，`indexRefresh` 会记录 `initializeOnly` 或 `manual`、项目、库、执行根标识、授权版本和发布版本。核对它与 Q 打开 B 的记录一致。其他项目、过期授权、重复请求或初始化失败均不得通过，不能用手动重建掩盖失败。
 
 **关联集合版本。** 保留以上检查。`project-smoke` 在九次访问后通过「管理关联」给 P 同时关联 A、B，依次打开 A、B，刷新页面再开 A，共十二次。选择库名只改变当前浏览目标。项目集合版本改变，A 原授权版本不变。P 保留双库，Q 单独关联 B，R 单独关联 A。以下检查在原编号内提交，各键分别保存本格的截图和调用记录。
 
@@ -333,5 +335,5 @@ unset TOKEN
 ```sh
 python -B -m unittest discover -s dev/beta -p "test_*.py"
 python -B -m unittest discover -s dev/performance -p "test_*.py"
-node --test dev/beta/browser.test.cjs dev/beta/skills.test.cjs
+node --test dev/beta/browser.test.cjs dev/beta/project-smoke.test.cjs dev/beta/skills.test.cjs
 ```

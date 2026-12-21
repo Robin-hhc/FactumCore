@@ -11,7 +11,7 @@ export const packageRoot = fileURLToPath(new URL('..', import.meta.url));
 export const cli = process.env.KNOWLEDGE_TEST_CLI || path.resolve(packageRoot, '../knowledge-cli/knowledge.py');
 export const python = process.env.KNOWLEDGE_TEST_PYTHON;
 export const testRoot = process.env.KNOWLEDGE_MCP_TEST_ROOT;
-// Explicit host/UI catalog; ordinary model discovery keeps its legacy eleven business tools.
+// Host/UI catalog, independent of the default model tools.
 export const panelOperations = ['system-info', 'read-context', 'overview', 'cards', 'graph', 'published-search', 'published-read', 'published-read-path', 'refresh', 'doctor', 'usage-summary', 'environment-check'];
 if (!python || !testRoot) throw new Error('Set KNOWLEDGE_TEST_PYTHON and KNOWLEDGE_MCP_TEST_ROOT to isolated registered resources');
 export const environment = { ...process.env, HOME: path.join(testRoot, 'account'), USERPROFILE: path.join(testRoot, 'account'),

@@ -130,7 +130,7 @@ export function createKnowledgeServer(config, runner, packageVersion, { timeouts
   const multi = config.knowledge_roots;
   const allowed = new Set(config.allowed_operations ?? (multi ? multiRootReads : config.profile === 'host'
     ? [...definitions.map(([operation]) => operation).filter(operation => !['environment-install', 'prepare-update'].includes(operation)), ...ordinaryOperations]
-    : [...ordinaryOperations]));
+    : [...ordinaryOperations, 'maintain-audit']));
   for (const operation of allowed) if (!allDefinitions.some(([known]) => known === operation)) throw new Error(`Unsupported allowed operation: ${operation}`);
   if (multi) {
     for (const op of allowed) {

@@ -944,8 +944,21 @@ def audit_cell(folder, data, used, digests, totals):
                             if row.get("group") == "query" and row.get("citations"))
     if actual_queries != expected_queries:
         raise ValueError(f"Expected final citations for {expected_queries}, got {actual_queries}")
+    # A Skill load or the independently authorized B15 audit cannot prove
+    # that the ordinary model profile could inspect this missing source.
+    maintenance = [s for s in proof["sessions"] if s["group"] == "maintain"]
+    audits = [s["audit"] for s in maintenance]
+    if ([a["phase"] for a in audits] != ["passed", "failed", "passed"]
+            or len({a["invocation"] for a in audits}) != 3
+            or len({a["rootId"] for a in audits}) != 1 or not audits[0]["rootId"]
+            or not audits[1]["sourceId"] or not audits[1]["path"].endswith("/weekly.md") or not audits[1]["cards"]
+            or any(not any(r["skill"] == "hs-knowledge-maintain" and r["role"] == "coder"
+                           and r["invocation"] == s["audit"]["invocation"] for r in s["reads"]) for s in maintenance)):
+        raise ValueError("B13 requires clean, missing with linked cards, and restored audits in ordinary conversations")
     if project_proof:
         root_id = project_proof["rootId"]
+        if audits[0]["rootId"] != root_id:
+            raise ValueError("B13 audits do not match the verified project main")
         if (proof.get("queryRootId") != root_id or not re.fullmatch("[a-f0-9]{32}", root_id)
                 or any(not any(c["uri"].startswith(f"knowledge://{root_id}/card/") for c in row["citations"])
                        for row in proof["sessions"] if row["group"] == "query")):

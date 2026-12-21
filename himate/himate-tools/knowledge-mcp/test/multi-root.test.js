@@ -21,7 +21,7 @@ test('one stdio session isolates published reads, sources and grants for overlap
   const tools = (await session.client.listTools()).tools;
   assert.equal(tools.length, 8);
   assert.deepEqual(tools.map(t => t.name).sort(), Object.values(info.operations).sort());
-  assert.ok(!tools.some(t => /commit|workflow|register|upload|install/.test(t.name)));
+  assert.ok(!tools.some(t => /commit|workflow|register|upload|install|maintain/.test(t.name)));
   for (const tool of tools.filter(t => t.name !== 'knowledge_system_info')) {
     assert.ok(tool.inputSchema.required.includes('knowledge_root'));
     assert.deepEqual(tool.inputSchema.properties.knowledge_root.enum, [a, b, missing]);
@@ -117,7 +117,7 @@ test('multi-root grants never overlap fixed roots or workflow credentials', asyn
   await assert.rejects(check([root], {}, '--knowledge-root', testRoot), /either/);
   await assert.rejects(check([root], { profile: 'host', workflow_run_id: 'run' }), /single/);
   await assert.rejects(check([{ ...root, allowed_operations: ['repo-commit'] }]), /named/);
-  for (const op of ['repo-commit', 'workflow-claim', 'refresh', 'source-register', 'usage-upload', 'environment-install']) {
+  for (const op of ['repo-commit', 'workflow-claim', 'refresh', 'source-register', 'usage-upload', 'environment-install', 'maintain-audit']) {
     const config = await check([root], { profile: 'host', allowed_operations: [op] });
     assert.throws(() => createKnowledgeServer(config, {}, 'test'), /only supports query/);
   }

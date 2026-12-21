@@ -80,20 +80,23 @@ function relevantCard(queryCase, data) {
 
 // OpenFlow can retain the CLI payload, a complete MCP response, or its JSON
 // text. Never fall back to a successful-looking text block on a failed call.
-function queryResult(body) {
+function toolResult(body, audit = false) {
     const decode = value => typeof value === 'string' ? JSON.parse(value) : value;
     try {
         const response = decode(body);
-        if (response?.isError || response?.is_error) return null;
         const result = decode(response?.structuredContent ?? response?.structured_content
             ?? (Array.isArray(response?.content) ? response.content.find(item => item.type === 'text')?.text : response));
+        // The CLI deliberately exits 1 for audit findings. The MCP marks that
+        // response isError. Never widen the success rules for other operations.
+        if (audit && result?.phase === 'failed') return result.status === 'failed' && result.cli_exit_code === 1 ? result : null;
+        if (response?.isError || response?.is_error) return null;
         return result?.status === 'ok' && !result.cli_exit_code && !result.isError && !result.is_error ? result : null;
     } catch {
         return null;
     }
 }
 
-function queryIdentity(block, data, match = data) {
+function toolParams(block) {
     const decode = value => typeof value === 'string' ? JSON.parse(value) : value;
     let params;
     try {
@@ -101,6 +104,11 @@ function queryIdentity(block, data, match = data) {
         // The gateway wraps the request. Its outer fields are transport metadata.
         if (params && Object.hasOwn(params, 'arguments')) params = decode(params.arguments);
     } catch { params = undefined; }
+    return params;
+}
+
+function queryIdentity(block, data, match = data) {
+    const params = toolParams(block);
     return { rootId: match.root_id ?? data.root_id, libraryId: match.library_id ?? data.library_id,
         execution: data.knowledge_root, executionId: data.context?.execution_id,
         contextRoot: data.context?.root_id, contextPath: data.context?.knowledge_root,
@@ -125,11 +133,11 @@ function sourceFollowUp(messages, calls) {
     return { invocation: call.id, message: answer.id, uris: finalLinks(answer) };
 }
 
-async function inspect(messages, resultFor, candidate, invocations) {
+async function inspect(messages, resultFor, candidate, invocations, maintain = false) {
     const reads = [], tools = new Set(), citations = [], queries = [];
     const calls = new Map(invocations.map(row => [row.id, row]));
     const users = messages.filter(m => m.senderType === 'user');
-    let followUp;
+    let followUp, audit;
     if (users.length === 2 && queryCases.some(([, spec]) => spec.followUpPrompt
         && normalize(spec.queryPrompt) === normalize(users[0].content || '')
         && normalize(spec.followUpPrompt) === normalize(users[1].content || ''))) {
@@ -148,19 +156,46 @@ async function inspect(messages, resultFor, candidate, invocations) {
             for (const uri of finalLinks(msg)) citations.push({ invocation: call.id, message: msg.id, uri });
         }
         for (const block of blocks(msg.contentBlocks || msg.blocks)) {
-            if (block.status !== 'success') continue;
             const tool = block.toolName || block.name || '';
             const name = block.mcpIdentity?.toolName || tool.split('/').at(-1);
             const server = block.mcpIdentity?.serverName || tool.split('/')[0];
+            const knowledge = ['openflow-knowledge', 'knowledge-mcp'].includes(server);
+            const checking = maintain && knowledge && call.aiId === 'coder' && users.length === 1
+                && call.triggerMessageId === question.id && name === 'knowledge_maintain_audit';
+            if (block.status !== 'success' && !(checking && block.status === 'error')) continue;
             tools.add(name);
             const input = JSON.stringify(block.toolParams || block.arguments || {});
             const requested = [...input.matchAll(/(hs-knowledge-[a-z0-9-]+)[/\\]+SKILL\.md/gu)];
-            const query = ['openflow-knowledge', 'knowledge-mcp'].includes(server)
-                && ['knowledge_search', 'knowledge_read'].includes(name);
-            if (!requested.length && !query) continue;
+            const query = knowledge && ['knowledge_search', 'knowledge_read'].includes(name);
+            const listing = knowledge && name === 'knowledge_source_list' && audit?.sourceId
+                && audit.invocation === call.id && toolParams(block)?.source_id === audit.sourceId;
+            if (!requested.length && !query && !checking && !listing) continue;
             const body = block.resultRef ? await resultFor(block.resultRef) : block.toolResult ?? block.result;
+            if (checking || listing) {
+                const result = toolResult(body, checking);
+                const data = result?.data;
+                if (checking) {
+                    audit = undefined;
+                    if (!Array.isArray(data?.findings)) continue;
+                    const { phase } = result;
+                    if (block.status === 'success' && phase === 'passed' && data.findings.length === 0) {
+                        audit = { invocation: call.id, phase, rootId: data.context?.root_id };
+                    } else if (phase === 'failed' && data.findings.length === 1) {
+                        const gap = data.findings[0];
+                        if (gap?.code === 'SOURCE_MISSING' && gap.source_id && /^docs-raw\/(?:[^/]+\/)*weekly\.md$/u.test(gap.path)) {
+                            audit = { invocation: call.id, phase, sourceId: gap.source_id, path: gap.path };
+                        }
+                    }
+                } else if (result?.phase === 'listed' && data?.source?.source_id === audit.sourceId
+                    && data.source.path === audit.path && Array.isArray(data.cards)) {
+                    // A failed audit has no success context. Its matching source lookup pins the root.
+                    audit.rootId = data.context?.root_id;
+                    audit.cards = data.cards.map(card => card.id).filter(Boolean);
+                }
+                continue;
+            }
             if (query) {
-                const result = queryResult(body);
+                const result = toolResult(body);
                 if (!result?.data) continue;
                 const data = result.data;
                 if (name === 'knowledge_search' && result.phase === 'searched' && Array.isArray(data.matches)) {
@@ -184,7 +219,7 @@ async function inspect(messages, resultFor, candidate, invocations) {
             }
         }
     }
-    return { reads, tools: [...tools], citations, queries, queryCase, ...(followUp && { followUp }) };
+    return { reads, tools: [...tools], citations, queries, queryCase, ...(followUp && { followUp }), ...(audit && { audit }) };
 }
 
 // Match the exact citation returned by the MCP, including its optional passage.
@@ -285,6 +320,17 @@ function validate(proof, expected, rootId) {
                 if (row.reads.some(r => r.skill === spec[0] && r.role === spec[1])) covered.add(spec[0]);
             }
         }
+        if (key === 'maintain' && rows.length) {
+            const phases = ['passed', 'failed', 'passed'];
+            if (rows.length !== phases.length || new Set(rows.map(r => r.audit?.invocation)).size !== phases.length
+                || rows.some(({ audit, reads, createdAt }, i) => !audit?.rootId
+                || (i && !(stamp(createdAt) > stamp(rows[i - 1].createdAt)))
+                || audit.rootId !== (rootId || rows[0].audit.rootId) || audit.phase !== phases[i]
+                || (i === 1 && !audit.cards?.length)
+                || !reads.some(r => r.skill === 'hs-knowledge-maintain' && r.role === 'coder' && r.invocation === audit.invocation))) {
+                missing.push('B13: need three single-library Maintain Skill and MCP audits in order: clear, weekly.md missing with linked cards, restored');
+            }
+        }
         if (key === 'query') {
             for (const row of rows) if (!row.queryCase) missing.push(row.id + ': query question does not match a weekly prompt');
             for (const [id, spec] of queryCases) {
@@ -371,9 +417,10 @@ async function collect(base, manifest, sessions, upgrade, verification, smoke) {
             const resultFor = async ref => (await get(base, prefix + '/tool-results/' + encodeURIComponent(ref))).result;
             if (linked && group === 'query') assert.equal(conversation.workspacePath, smoke.projects.R.workspacePath);
             if (group === 'multiQuery') assert.equal(conversation.workspacePath, smoke.projects.P.workspacePath);
+            if (linked && group === 'maintain') assert.equal(conversation.workspacePath, smoke.projects.R.workspacePath);
             const evidence = group === 'multiQuery'
                 ? await inspectMulti(messages, resultFor, candidate, invocations, smoke, manifest.nativeRequests)
-                : await inspect(messages, resultFor, candidate, invocations);
+                : await inspect(messages, resultFor, candidate, invocations, group === 'maintain');
             const exits = [];
             if (routes['hs-knowledge-' + group]) {
                 const rt = (await get(base, prefix + '/workflow-runtime')).workflowRuntime;

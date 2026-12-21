@@ -70,7 +70,7 @@ MCP 0.4.15 起，在同一执行端、账户和授权范围内，可用 `knowled
 
 | 用途 | 启动设置 |
 |---|---|
-| Agent 工具 | `profile` 默认为 `model`。默认开放检索、读卡、来源读取、仓库及统计操作，包括需明确授权的仓库提交和手动上报。模型无法提供统计事件或改写调用身份 |
+| Agent 工具 | `profile` 默认为 `model`。单库默认开放检索、读卡、来源读取、仓库及统计操作，包括需明确授权的仓库提交和手动上报。0.4.17 起还开放只读来源审计。模型无法提供统计事件或改写调用身份 |
 | 宿主页面 | `profile: "host"` 默认增加概览、列表、图谱、阅读上下文、按路径读卡、刷新、诊断与环境检查。后台浏览和预取使用独立连接，固定 `usage_context.origin` 为 `background`，不计入实际检索或阅读 |
 | 上传与受控工作流 | 显式列出所需操作。宿主仍需逐次检查流程归属、节点与范围。切换操作范围需要重连 |
 | 环境安装与更新准备 | 仅 `host` 可以显式放行 `environment-install` 或 `prepare-update`，默认均不开放 |
@@ -122,7 +122,8 @@ CLI 0.26.38 与 MCP 0.4.15 配套使用时，读卡结果的 `card_ref` 列出�
 | 上传 | 宿主在执行端暂存文件。`knowledge_raw_save` 保存单个原件，`knowledge_intake_categories`、`knowledge_intake_preflight`、`knowledge_intake_save` 分别列分类、预检和保存主文档及附件。保存成功后还要单独启动入库 |
 | 文档入库 | `knowledge_ingest_scan` 每批选择一个来源。按需用 `knowledge_source_register` 登记已核实的来源。作者准备计划和候选，`knowledge_ingest_check` 做固定检查，独立审阅通过后由 `knowledge_ingest_commit` 发布。按 `source_complete` 判断整份是否完成 |
 | 巡检调度 | `knowledge_patrol_sync` 不接收同步参数。已配置的仓库同步由宿主在指定执行端另行执行。`knowledge_patrol_plan` 每次选择一项，处理后再次调度。仅索引过期时用 `knowledge_patrol_reindex`，结束用 `knowledge_patrol_complete` 汇总剩余事项 |
-| 已引用代码复核 | `knowledge_maintain_prepare` 固定关联卡和代码证据。语义变更用 `knowledge_maintain_check` 检查并独立审阅，再用 `knowledge_maintain_commit` 发布。仅在程序返回 `mechanical_prepared` 且有机械校验凭据时，才能直接重验并提交定位修正。`knowledge_maintain_audit` 只核对来源可用性 |
+| 只读来源审计 | `knowledge_maintain_audit` 检查正式卡引用的登记来源路径和文件是否存在。`phase=failed` 且 `data.findings` 非空表示查出了问题，按各项 `source_id` 用 `knowledge_source_list` 查询关联卡 |
+| 已引用代码复核 | `knowledge_maintain_prepare` 固定关联卡和代码证据。语义变更用 `knowledge_maintain_check` 检查并独立审阅，再用 `knowledge_maintain_commit` 发布。仅在程序返回 `mechanical_prepared` 且有机械校验凭据时，才能直接重验并提交定位修正。 |
 | Git 提交 | 入库发布只写知识根。另行提交时按 `hs-knowledge-commit` 先用 `knowledge_repo_status` 核对整个仓库，说明提交与上传范围，取得明确授权后才能调用 `knowledge_repo_commit` 并传 `approved: true` |
 
 **原件删除仍走文档入库。** 巡检发现原件新增、修改、删除、恢复或未读完时返回 `needs_ingest`，由 P1 至 P5 处理。确认撤回时核对 `document_deletion`。没有剩余原文档依据的卡必须列入删除清单并修复入链，不能只靠代码引用保留。多来源卡仅保留剩余原文档仍能支撑的内容。`needs_maintenance` 用于已引用代码复核，不能用这条路径物理删除卡片。

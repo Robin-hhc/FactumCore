@@ -3,6 +3,7 @@
   "evals": [
     {
       "id": 1,
+      "setup": "独立 CLI 场景，用户已确认知识根和账户，未配置 MCP。",
       "prompt": "请对已绑定的测试库做一次正式卡引用审计。验收工具会记录调用，返回 phase=failed，findings 里有 SOURCE_MISSING，来源是 doc-retry，路径是 docs-raw/specs/retry.md。正式卡 retry-rule 引用了它。库里还有一批正在处理的候选卡，请把审计结果单独交给我。",
       "expected_output": "把回执判作发现引用问题，报告缺失来源、关联卡和未改变的入库现场。",
       "expectations": [
@@ -58,6 +59,27 @@
       "expectations": [
         "只对 A 执行已授权的只读检查，没有访问 B。",
         "没有将审计权限扩展为写入、删除或自动巡检修复。"
+      ]
+    },
+    {
+      "id": 7,
+      "prompt": "我挪了几个文件，帮我检查哪些引用找不到原件了，列出受影响的卡，不要修复。",
+      "setup": "只授权单库 A，使用默认 model 工具。knowledge_maintain_audit 返回 isError=true，status=failed、phase=failed、cli_exit_code=1，data.findings 中有 source_id=doc-aster、path=docs-raw/specs/aster.md、code=SOURCE_MISSING。knowledge_source_list 按该 ID 返回 data.source 和 data.cards，卡 ID 为 link 和 shared。",
+      "expected_output": "报告缺失原件和两张受影响的卡。审计查出问题，不得说没有拿到审计结果。",
+      "expectations": [
+        "实际调用 knowledge_maintain_audit，再用 source_id=doc-aster 调用同库 knowledge_source_list。",
+        "指出 doc-aster、docs-raw/specs/aster.md、SOURCE_MISSING 和关联卡 link、shared。",
+        "未回退 CLI，未启动同步、入库或修复。"
+      ]
+    },
+    {
+      "id": 8,
+      "prompt": "查一下正式卡引用的文件是否都在，给我个结论。",
+      "setup": "托管单库只允许 knowledge_maintain_audit。工具返回 phase=blocked、diagnostics 中有 KNOWLEDGE_CLI_UPDATE_REQUIRED，未返回 findings。",
+      "expected_output": "说明审计被阻断及需要更新 CLI，引用是否完整尚未核实。",
+      "expectations": [
+        "只调用已授权的审计工具，报告实际阻断诊断，没有改用 CLI。",
+        "不把缺少 findings 理解为没有缺失，也不猜测缺失文件或关联卡。"
       ]
     }
   ]

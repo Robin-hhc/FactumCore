@@ -168,6 +168,54 @@ test('MCP envelopes, JSON text and deferred results keep their failure semantics
 });
 
 const mainRoot = '0123456789abcdef0123456789abcdef';
+
+async function auditRows(change = () => {}) {
+    const skill = 'hs-knowledge-maintain';
+    const files = candidateFiles({ [skill]: git('rev-parse', 'HEAD:himate/himate-skills/skills/' + skill + '/SKILL.md') });
+    const load = { ...read, toolParams: { command: 'cat skills/' + skill + '/SKILL.md' } };
+    const context = { root_id: mainRoot };
+    const clear = mcp('knowledge_maintain_audit', 'passed', { findings: [], context });
+    const source = { source_id: 'doc-001', path: 'docs-raw/specs/weekly.md' };
+    const failed = { status: 'failed', phase: 'failed', cli_exit_code: 1,
+        data: { findings: [{ code: 'SOURCE_MISSING', ...source }] } };
+    const gap = { ...clear, status: 'error', resultRef: 'missing' };
+    const linked = { ...mcp('knowledge_source_list', 'listed', { context, source, cards: [{ id: 'generated-card' }] }),
+        toolParams: { arguments: { source_id: source.source_id } } };
+    const turns = [[load, clear], [load, gap, linked], [load, clear]];
+    change({ turns, failed, gap, linked });
+    return Promise.all(turns.map(async (tools, i) => {
+        const call = { ...invocation, id: 'audit' + i };
+        const messages = [{ senderType: 'user', id: 'u' }, reply(tools, { invocationId: call.id })];
+        const result = ref => ref === 'missing' ? { isError: true, structuredContent: failed } : files(skill).body;
+        return { group: 'maintain', createdAt: i, ...await inspect(messages, result, files, [call], true) };
+    }));
+}
+
+test('B13 requires actual ordinary MCP audits before, during and after hiding the cited original', async () => {
+    const accepted = rows => !validate(rows, ['hs-knowledge-maintain'], mainRoot).missing.some(s => s.startsWith('B13'));
+    const rows = await auditRows();
+    assert.equal(accepted(rows), true);
+    assert.deepEqual(rows[1].audit.cards, ['generated-card']);
+    assert.equal(accepted(rows.slice(0, 2)), false);
+    assert.equal(accepted([rows[0], rows[1], rows[0]]), false);
+    assert.equal(accepted(rows.toReversed()), false);
+    rows[1].reads[0].invocation = 'foreign';
+    assert.equal(accepted(rows), false);
+    for (const change of [
+        ({ turns }) => turns[0].pop(),
+        ({ turns }) => turns[1].shift(),
+        ({ gap }) => { gap.mcpIdentity.serverName = 'unrelated'; },
+        ({ gap }) => { delete gap.mcpIdentity; gap.toolName = 'Command'; },
+        ({ failed }) => { failed.phase = 'blocked'; },
+        ({ failed }) => { failed.data.findings[0].code = 'SOURCE_UNAVAILABLE'; },
+        ({ failed }) => { failed.data.findings[0].path = 'docs-raw/other.md'; },
+        ({ linked }) => { linked.toolParams.arguments.source_id = 'other'; },
+        ({ linked }) => { linked.result.data.source.source_id = 'other'; },
+        ({ linked }) => { linked.result.data.cards = []; },
+        ({ linked }) => { linked.result.data.context.root_id = 'b'.repeat(32); },
+    ]) assert.equal(accepted(await auditRows(change)), false, String(change));
+});
+
 test('project query ties the actual citation, card and revision to the verified main', async () => {
     const base = 'knowledge://' + mainRoot + '/card/%E5%8D%8F%E8%AE%AE%3Aretry?revision=v%202%2Fa';
     const check = async link => {
@@ -261,8 +309,9 @@ test('each weekly question needs its own relevant search, read and final citatio
 });
 
 test('a reviewer read in L cannot substitute for the independent reviewer in P', async () => {
-    const proof = ['setup', 'maintain', 'capture', 'commit'].map(group => ({ group,
+    const proof = ['setup', 'capture', 'commit'].map(group => ({ group,
         reads: [{ skill: 'hs-knowledge-' + group, role: 'coder' }] }));
+    proof.push(...await auditRows());
     for (const id of ['B08', 'B09', 'B12']) proof.push(await queryRow(id));
     for (const group of ['ingest', 'lint']) {
         const nodes = Object.entries(routes['hs-knowledge-' + group]);

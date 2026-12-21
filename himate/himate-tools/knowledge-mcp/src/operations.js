@@ -39,7 +39,7 @@ export const extraDefinitions = [
   ['ingest-status', 'knowledge_ingest_status', {}, 'Read the existing ingestion task or latest receipt.'],
   ['ingest-check', 'knowledge_ingest_check', {}, 'Read hs-knowledge-review Skill. Check the plan, candidates, deletions and evidence before independent content review. Passing the checks does not complete the review.'],
   ['ingest-commit', 'knowledge_ingest_commit', publication, 'Read hs-knowledge-apply Skill. Publish the independently reviewed document batch. Supply a reason when there are no card changes or deletions. Check source_complete before continuing.'],
-  ['maintain-audit', 'knowledge_maintain_audit', {}, 'Audit source availability with the original CLI; this is not a content-support review.'],
+  ['maintain-audit', 'knowledge_maintain_audit', {}, 'Read hs-knowledge-maintain Skill. Check paths and existence of referenced sources only. For phase=failed with data.findings, report each issue and use knowledge_source_list with its source_id to identify affected cards when authorized.'],
   ['maintain-prepare', 'knowledge_maintain_prepare', { source: text }, 'Read hs-knowledge-patrol-prepare Skill. Prepare affected cards for a registered code source. Follow the returned semantic or mechanical route. Use the document ingestion workflow for removed documents.'],
   ['maintain-check', 'knowledge_maintain_check', {}, 'Read hs-knowledge-patrol-review Skill. Validate the semantic maintenance candidates and evidence before independent content review.'],
   ['maintain-commit', 'knowledge_maintain_commit', publication, 'Read hs-knowledge-patrol-apply Skill. Recheck and publish independently reviewed semantic edits or verified mechanical location changes.'],

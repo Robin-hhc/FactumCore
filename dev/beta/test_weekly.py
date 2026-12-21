@@ -451,6 +451,13 @@ class ReportTest(unittest.TestCase):
                         for key in ("B08", "B09", "B12")]
             sessions[0]["citations"][0]["invocation"] = "first"
             sessions[0]["followUp"] = {"invocation": "second", "uris": ["B08"]}
+            for i, phase in enumerate(("passed", "failed", "passed")):
+                call = f"audit{i}"
+                audit = {"invocation": call, "phase": phase, "rootId": w.hashlib.sha256(cell.encode()).hexdigest()[:32]}
+                if i == 1:
+                    audit.update(sourceId="doc", path="docs-raw/specs/weekly.md", cards=["sirius"])
+                sessions.append({"id": cell + call, "group": "maintain", "audit": audit,
+                                 "reads": [{"skill": "hs-knowledge-maintain", "role": "coder", "invocation": call}]})
             self.put(base / "skills.json", {"status": "PASS", "skills": ["skill"], "capturedAt": self.at,
                      "candidateTree": "test", "cell": cell, "missing": [], "sessions": sessions})
             common = {"status": "PASS", "startedAt": self.at, "deployment": deployment, "cli_version": pair["cli"]}
@@ -507,7 +514,7 @@ class ReportTest(unittest.TestCase):
             self.put(checks_path, checks)
             skills_path = self.root / cell / "skills.json"
             skills = w.read(skills_path)
-            for session in skills["sessions"]:
+            for session in skills["sessions"][:3]:
                 session["citations"][0]["uri"] = f"knowledge://{main_root}/card/{session['queryCase']}?revision=r1"
             skills["sessions"][0]["followUp"]["uris"] = [skills["sessions"][0]["citations"][0]["uri"] + "&paragraph=2"]
             self.put(skills_path, {**skills, "queryRootId": main_root})
@@ -702,6 +709,7 @@ class ReportTest(unittest.TestCase):
         self.use_project_candidate()
         file = "project-smoke/project-smoke.json"
         self.check_rejections([
+            ("skills.json", lambda d: [s["audit"].update(rootId="b"*32) for s in d["sessions"][3:]]),
             ("checks.json", lambda d: d["B07"]["proofs"].pop("lateEdit")),
             ("checks.json", lambda d: d["B07"]["proofs"].pop("directoryErrors")),
             ("checks.json", lambda d: d["B08"]["proofs"].pop("revisitCitation")),
@@ -801,6 +809,10 @@ class ReportTest(unittest.TestCase):
             ("skills.json", lambda d: d["sessions"].pop()),
             ("skills.json", lambda d: d["sessions"][1].update(queryCase="B08")),
             ("skills.json", lambda d: d["sessions"][2].update(citations=[])),
+            ("skills.json", lambda d: d["sessions"][3].pop("audit")),
+            ("skills.json", lambda d: d["sessions"][4]["audit"].update(cards=[])),
+            ("skills.json", lambda d: d["sessions"][4]["reads"][0].update(invocation="other")),
+            ("skills.json", lambda d: d["sessions"][5]["audit"].update(invocation="audit0")),
             ("samples.json", lambda d: d.update(archive_sha256="0"*64)),
             ("samples.json", lambda d: d.update(test_commit="0"*40)),
             ("samples.json", lambda d: d.update(raw=7)),

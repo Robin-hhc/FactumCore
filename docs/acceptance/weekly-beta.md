@@ -237,6 +237,14 @@ node control/dev/beta/project-races.cjs "$C/candidate.json" "$C/project-smoke/pr
 | B14 | A、B 同号卡交替热读，仅刷新 B，核对 A 的缓存和旧引用，保存 `dualRefresh`。单库定向搜索、实读、引用和离线补传分别记入原库，预取不增量，重复回执不重计，保存 `dualUsage`。分屏切换时延后释放响应，保留旧卡不覆盖新库的证据到 `splitLateRead`。 |
 | U05 更新 | 同一安装账户下让 Q 占用 B，P 手工更新受阻，自动更新等待，保存到 `sharedAccountBusy`。解除占用后保留后台轮询，确认空闲自动更新、双窗口只有一个作业及同页恢复，保存到 `idleAutomatic`。换独立安装账户验证不受前一账户占用影响，保存到 `independentAccount` |
 
+**B14 历史引用。** 对支持按会话当前关联解析引用的候选版，在两端的冷装格完成 B12 后，用独立项目回看一条没有读卡记录的分享链接，核对双库可读、解绑目标后拒绝、原库原版本重新关联后恢复。证据并入 `dualRefresh`。保留 B08 和 B12 原有的真实问答及工具回执检查。涉及引用、项目授权、预览缓存或工具适配变更时，两端加跑[历史引用预览](openflow-e2e.md#历史引用预览)全表。将迟到响应和统计对照分别并入 `splitLateRead` 和 `dualUsage`。
+
+在候选 OpenFlow 目录运行对应回归。用例覆盖同根歧义、其他库离线、读卡中换绑、私聊成员边界和页面跳转。仅在测试进程中将 `OPENFLOW_KNOWLEDGE_MCP_TEST_ENTRY`、`KNOWLEDGE_TEST_CLI` 和 `KNOWLEDGE_TEST_PYTHON` 分别指向同一执行端的候选 `bin/knowledge-mcp.js`、`knowledge.py` 和配套解释器的绝对路径。未指定 MCP 入口时，Jest 会跳过真实工具联调。记录通过数与跳过原因，页面结论另记。
+
+```sh
+node node_modules/jest/bin/jest.js --config jest.config.js --runInBand --testTimeout=30000 --silent --runTestsByPath src/services/__tests__/knowledge-projects.test.js src/services/__tests__/knowledge-mcp-service.test.js src/master/__tests__/knowledge-routes.test.js public/js/__tests__/knowledge-projects.test.js public/js/__tests__/knowledge-workspace.test.js public/js/__tests__/interactive-private-messages.test.js
+```
+
 **双窗口收尾。** 让 P、Q 同时确认手动更新。记录两个窗口的请求及唯一作业 ID。若一侧返回 `KNOWLEDGE_CLI_UPDATE_BUSY`，保留该窗口，直到本项目的查询结果已为 `current`、没有活动作业及占用原因。核对两个窗口的当前版本、按钮、提示与任务状态一致。仍显示占用时保留前后时间、接口回执和截图，记录切回窗口、重开面板和主动检查各自的效果。互斥正确和提示恢复分别给结论。
 
 **写任务收尾。** 在单独的互斥演练中，可从上传完成弹窗启动两条真实入库工作流，看到两段运行重叠后从任务页正常终止。终止返回成功仍须复查任务。尚未产生批次时应能自动释放。即使只解析了原件，P 也可能保留未完成的批次。此时 R 应只能看到同库占用，不能代为处置。核对提示明确保留原件及已发布内容。只有项目、知识根、任务 ID 和整批内容均属于本轮合成测试时，才通过 P 的「放弃本批处理」及二次确认释放。存在不明资料或正在发布时保留现场。确认三项目无活动任务且原件和已发布卡保留后，再验证切库和切回。该演练不替代主线入库发布及内容验收。

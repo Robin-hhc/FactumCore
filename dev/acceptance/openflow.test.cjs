@@ -209,6 +209,55 @@ test('first use creates a workspace and chooses the intended project primary wit
     assert.equal(calls.filter(call => call.url.pathname === '/api/conversations').length, 1);
   }
 });
+test('linked host adds a candidate before associating and uses the grant instead of the set revision', async t => {
+  const f = fixture(t); f.freeze();
+  Object.assign(f.project, { linkedIds: [], candidates: [], mainId: null });
+  const calls = await server(t, f, call => {
+    if (call.url.pathname.endsWith('/projects')) {
+      if (call.body.action === 'add') f.project.candidates.push({ id: 'l', knowledgeRoot: f.ctx.library });
+      if (call.body.action === 'associate') {
+        Object.assign(f.project, { mainId: 'l', linkedIds: ['l'], mainRevision: 'set' });
+        f.project.candidates[0].revision = 'grant';
+      }
+    }
+    if (call.url.pathname.endsWith('/configuration')) return { binding: { knowledgeRoot: f.ctx.library },
+      workspacePath: f.ctx.code, projectId: 'p', libraryId: 'l', mainRevision: 'grant' };
+    if (call.url.pathname.endsWith('/check')) return { status: 'ready' };
+    if (call.url.pathname.endsWith('/conversations')) return { conversation: { id: f.id, workspacePath: f.ctx.code } };
+  });
+  assert.equal((await driver.launch(f.ctx, true)).dispatched, true);
+  const edits = calls.filter(c => c.method === 'POST' && c.url.pathname.endsWith('/projects')).map(c => c.body);
+  assert.deepEqual(edits.map(e => e.action), ['add', 'associate']);
+  assert.equal(edits[0].primary, false);
+  assert.deepEqual(edits[1].libraryIds, ['l']);
+  assert.ok(edits.every(e => e.expectedRevision === null));
+  assert.equal(calls.find(c => c.url.pathname.endsWith('/check')).headers['x-openflow-main-revision'], 'grant');
+  assert.equal(read(f.ctx.launchFile).libraryRevision, 'grant');
+});
+test('query verifies both conversation grants and no automatic launch replaces a multi-library binding', async t => {
+  for (const mode of ['query', 'stale', 'write']) {
+    const f = fixture(t, mode === 'write' ? 'direct' : 'query'); f.freeze();
+    Object.assign(f.project, { mainId: null, linkedIds: ['l', 'b'], mainRevision: 'set' });
+    f.project.candidates[0].revision = 'ga';
+    f.project.candidates.push({ id: 'b', knowledgeRoot: f.ctx.code, revision: 'gb' });
+    const calls = await server(t, f, call => {
+      if (call.url.pathname.endsWith('/configuration')) {
+        const state = { workspacePath: f.ctx.code, projectId: 'p' };
+        if (call.headers['x-openflow-conversation-id']) return { ...state, libraries: f.project.candidates.map(
+          c => mode === 'stale' && c.id === 'b' ? { ...c, revision: 'different' } : c) };
+        return { ...state, binding: { knowledgeRoot: f.ctx.library }, libraryId: 'l', mainRevision: 'ga' };
+      }
+      if (call.url.pathname.endsWith('/check')) return { status: 'ready' };
+      if (call.url.pathname.endsWith('/conversations')) return { conversation: { id: f.id, workspacePath: f.ctx.code } };
+    });
+    if (mode === 'query') assert.equal((await driver.launch(f.ctx, true)).dispatched, true);
+    else {
+      await assert.rejects(driver.launch(f.ctx, true), /different linked libraries|workflow target/);
+      assert.ok(!calls.some(c => c.url.pathname.endsWith('/messages')));
+    }
+    assert.ok(!calls.some(c => c.method === 'POST' && c.url.pathname.endsWith('/projects')));
+  }
+});
 test('wrong primary, mismatched session and absent project list fail closed before dispatch', async t => {
   for (const mode of ['primary', 'session', 'legacy']) {
     const f = fixture(t); f.freeze();

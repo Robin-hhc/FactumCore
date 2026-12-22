@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
+from contextlib import closing
 from datetime import datetime, timezone
 import json
 from pathlib import Path
+import sqlite3
+import stat
 import subprocess
 from uuid import uuid4
 
@@ -12,7 +15,7 @@ import yaml
 
 from .catalog import Catalog, atomic_write
 from . import indexing, ingest, panel, source_resources
-from .validation import ContractError, safe_path, validate_id
+from .validation import ContractError, _workspace_no_links, safe_path, validate_id
 
 
 SEARCH_VERSION = "card-v2"
@@ -60,19 +63,86 @@ def _search_fields(card):
     return {"title": card["title"], "tags": " ".join(metadata.get("tags", [])), "body": "\n".join(body)}
 
 
+def _search_counts(db):
+    return dict(db.execute("SELECT COUNT(*) AS cards,COALESCE(SUM(terms),0) AS terms FROM search_card_inputs").fetchone())
+
+
+def _create_search(db):
+    db.execute("CREATE TABLE IF NOT EXISTS search_state(key TEXT PRIMARY KEY,value TEXT)")
+    db.execute("""CREATE TABLE search_terms(
+        token TEXT,card_id TEXT,field TEXT,PRIMARY KEY(token,card_id,field))""")
+    db.execute("CREATE INDEX search_terms_card ON search_terms(card_id)")
+    db.execute("CREATE TABLE search_card_inputs(id TEXT PRIMARY KEY, sha256 TEXT, terms INTEGER)")
+
+
+def _schema(db):
+    return {name: " ".join(sql.split()) for name, sql in db.execute(
+        "SELECT name,sql FROM sqlite_master WHERE sql IS NOT NULL AND name NOT GLOB 'sqlite_*'")}
+
+
+def _existing_index(db):
+    """Never let first publication fall through to a repair or schema upgrade."""
+    schema = _schema(db)
+    if any(name.lower().startswith("panel_") for name in schema):
+        if not panel._index_ready(db) or not _search_ready(db):
+            raise panel.unavailable()
+        overview = json.loads(db.execute("SELECT overview FROM panel_state").fetchone()[0])
+        if not isinstance(overview, dict) or not overview.get("view_revision"):
+            raise panel.unavailable()
+        return {**_search_counts(db), "mode": "unchanged", "updated_cards": 0}
+    # A direct search may have built just the working catalog and token
+    # index. Compare to the real DDL without migrating the user's database.
+    with closing(sqlite3.connect(":memory:")) as expected:
+        Catalog.create_schema(expected)
+        if "search_state" in schema:
+            _create_search(expected)
+        if schema != _schema(expected) or ("search_state" in schema and not _search_ready(db)):
+            raise panel.unavailable()
+    if db.execute("PRAGMA quick_check(1)").fetchone()[0] != "ok":
+        raise panel.unavailable()
+    return None
+
+
+def initial_index(root):
+    """Read-only first-publication check, repeated under the workflow write guard."""
+    try:
+        path = safe_path(root, "artifacts/knowledge.sqlite", ["artifacts"])
+        _workspace_no_links(path)
+        for suffix in ("-journal", "-wal", "-shm"):
+            try:
+                path.with_name(path.name + suffix).lstat()
+            except FileNotFoundError:
+                continue
+            raise panel.unavailable()
+        try:
+            info = path.lstat()
+        except FileNotFoundError:
+            pass
+        else:
+            if not stat.S_ISREG(info.st_mode) or not info.st_size:
+                raise panel.unavailable()
+            with closing(sqlite3.connect(indexing.sqlite_readonly_uri(path, immutable=False), uri=True)) as db:
+                db.row_factory = sqlite3.Row
+                db.execute("BEGIN")
+                existing = _existing_index(db)
+                if existing is not None:
+                    return existing
+        if next(Catalog.scan_cards(root), None) is None:
+            raise panel.unavailable("empty")
+        return None
+    except (sqlite3.Error, OSError, json.JSONDecodeError) as error:
+        raise panel.unavailable() from error
+
+
 def build_search(catalog, *, panel_sources=None, full=False):
     """Bring the search and optional published view up to date in one transaction."""
     db = catalog.connection
     with catalog.transaction():
         reset_search = full or not _search_ready(db)
         if reset_search:
-            db.execute("CREATE TABLE IF NOT EXISTS search_state(key TEXT PRIMARY KEY,value TEXT)")
             db.execute("DROP TABLE IF EXISTS search_terms")
             db.execute("DROP TABLE IF EXISTS search_card_inputs")
-            db.execute("""CREATE TABLE search_terms(
-                token TEXT,card_id TEXT,field TEXT,PRIMARY KEY(token,card_id,field))""")
-            db.execute("CREATE INDEX search_terms_card ON search_terms(card_id)")
-            db.execute("CREATE TABLE search_card_inputs(id TEXT PRIMARY KEY, sha256 TEXT, terms INTEGER)")
+            _create_search(db)
             cards = catalog.all_cards()
         else:
             changed = sorted(_search_changes(db))
@@ -87,7 +157,7 @@ def build_search(catalog, *, panel_sources=None, full=False):
         if reset_search or cards or changed:
             db.executemany("INSERT OR REPLACE INTO search_state VALUES(?,?)",
                            (("format", SEARCH_VERSION), ("cards", _signature(catalog))))
-        result = dict(db.execute("SELECT COUNT(*) AS cards,COALESCE(SUM(terms),0) AS terms FROM search_card_inputs").fetchone())
+        result = _search_counts(db)
         if panel_sources is not None:
             result.update(panel.publish(catalog, {card["id"]: card for card in cards},
                                         panel_sources, SEARCH_WEIGHTS, full))
@@ -330,13 +400,27 @@ def patrol(root, action, request):
         return {"synchronized": bool(sync)}, "synced"
     if action == "reindex":
         full = request.get("full", False)
-        if set(request) - {"full"} or type(full) is not bool:
-            raise ContractError("INVALID_REINDEX_REQUEST", "Use an optional Boolean full field")
+        initialize = request.get("initialize_only", False)
+        if (set(request) - {"full", "initialize_only"} or type(full) is not bool
+                or type(initialize) is not bool or (initialize and "full" in request)):
+            raise ContractError("INVALID_REINDEX_REQUEST", "Use either Boolean full or Boolean initialize_only")
+        if initialize:
+            existing = initial_index(root)
+            if existing is not None:
+                return existing, "reindexed"
         with Catalog.open(root, refresh=False) as catalog:
+            if initialize:
+                # Recheck after BEGIN IMMEDIATE, before refreshing or publishing.
+                existing = _existing_index(catalog.connection)
+                if existing is not None:
+                    return existing, "reindexed"
             if full:
                 catalog.rebuild()
             else:
                 catalog.refresh()
+            if initialize and not catalog.connection.execute(
+                    "SELECT 1 FROM cards WHERE COALESCE(json_extract(metadata,'$.lifecycle'),'')!='draft' LIMIT 1").fetchone():
+                raise panel.unavailable("empty")
             return build_search(catalog, panel_sources={}, full=full), "reindexed"
     with Catalog.open(root) as catalog:
         if action == "plan":

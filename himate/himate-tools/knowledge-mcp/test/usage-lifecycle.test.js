@@ -2,6 +2,69 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { UsageQueue } from '../src/usage.js';
 
+test('concurrent waiters send each newly queued batch exactly once', async () => {
+  let releaseFirst, active = 0, peak = 0;
+  const batches = [];
+  const queue = new UsageQueue({ async run(_words, { events }) {
+    batches.push(events.map(event => event.card_id));
+    peak = Math.max(peak, ++active);
+    if (batches.length === 1) await new Promise(resolve => { releaseFirst = resolve; });
+    else await new Promise(resolve => setImmediate(resolve));
+    active--;
+    return { status: 'ok', data: { acknowledged_event_ids: events.map(event => event.event_id) } };
+  } }, 'tool');
+  queue.stopTimer();
+  queue.record({ card_id: 'one' });
+  const first = queue.flush();
+  queue.record({ card_id: 'two' });
+  const followers = Array.from({ length: 8 }, () => queue.flush());
+  releaseFirst();
+  await Promise.all([first, ...followers]);
+  assert.equal(peak, 1);
+  assert.deepEqual(batches, [['one'], ['two']]);
+  assert.equal(queue.status().state, 'complete');
+});
+
+test('drain retries a busy local store once, preserving the batch and deadline', async () => {
+  const attempts = [];
+  const queue = new UsageQueue({ async run(_words, { events }, signal, timeout) {
+    attempts.push({ events: structuredClone(events), timeout, signal });
+    if (attempts.length === 1) return { status: 'error', diagnostics: [{ code: 'USAGE_UNAVAILABLE' }] };
+    return { status: 'ok', data: { acknowledged_event_ids: events.map(event => event.event_id) } };
+  } }, 'tool');
+  queue.stopTimer();
+  queue.record({ card_id: 'shared' });
+  assert.equal((await queue.drain()).drained, true);
+  assert.equal(attempts.length, 2);
+  assert.deepEqual(attempts[0].events, attempts[1].events);
+  assert.equal(attempts[0].signal, attempts[1].signal);
+  assert.ok(attempts[1].timeout > 0 && attempts[1].timeout < attempts[0].timeout);
+});
+
+test('drain cannot loop or retry after revocation, timeout or cancellation', async () => {
+  for (const [code, budget, abort, expected] of [
+    ['USAGE_UNAVAILABLE', 10000, false, 2],
+    ['KNOWLEDGE_CONFIGURATION_CHANGED', 10000, false, 1],
+    ['KNOWLEDGE_ROOT_MISMATCH', 10000, false, 1],
+    ['USAGE_UNAVAILABLE', 25, false, 1],
+    ['USAGE_UNAVAILABLE', 10000, true, 1],
+  ]) {
+    const controller = new AbortController();
+    let attempts = 0;
+    const queue = new UsageQueue({ async run() {
+      attempts++;
+      if (abort) controller.abort();
+      return { status: 'error', diagnostics: [{ code }] };
+    } }, 'tool');
+    queue.stopTimer();
+    queue.record({ card_id: 'shared' });
+    const result = await queue.drain(controller.signal, { timeoutMs: budget });
+    assert.equal(result.drained, false);
+    assert.equal(result.pending_events, 1);
+    assert.equal(attempts, expected, code);
+  }
+});
+
 test('a paused usage queue drains every retained batch before an update', async () => {
   const batches = [];
   const queue = new UsageQueue({ async run(words, input) {

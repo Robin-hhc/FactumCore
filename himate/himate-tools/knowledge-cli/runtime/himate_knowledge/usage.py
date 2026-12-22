@@ -1,4 +1,4 @@
-"""Account-local usage counts, independent from the published knowledge index."""
+"""Knowledge-root usage counts, independent from the published knowledge index."""
 
 from __future__ import annotations
 
@@ -9,6 +9,7 @@ import json
 import os
 import re
 import sqlite3
+import stat
 import unicodedata
 from uuid import uuid4
 
@@ -19,6 +20,8 @@ from .protocol import NodeError
 SCHEMA_VERSION = "1.0"
 DAY_ZONE = timezone(timedelta(hours=8))
 WRITE_TIMEOUT = 0.05
+# Direct CLI events have no host retry queue. Wait only on lock contention.
+DIRECT_WRITE_TIMEOUT = 0.15
 
 
 def root_key(root):
@@ -26,28 +29,74 @@ def root_key(root):
     return hashlib.sha256(os.path.normcase(str(root.resolve(strict=True))).encode("utf-8")).hexdigest()
 
 
-def _path(tool_root):
-    path = managed_home(tool_root) / "state/usage.sqlite"
+def _check_entry(path, *, directory=False, transient=False):
+    # Another writer can remove a rollback journal at COMMIT. Inspect metadata
+    # once so that normal journal rotation cannot look like an unsafe file.
+    try:
+        info = path.lstat()
+    except FileNotFoundError:
+        return
+    except OSError as error:
+        raise NodeError("USAGE_UNAVAILABLE", "Cannot inspect usage storage") from error
+    # On Linux a journal can be unlinked during lstat itself (zero links).
+    if transient and stat.S_ISREG(info.st_mode) and info.st_nlink == 0:
+        return
+    valid = stat.S_ISDIR(info.st_mode) if directory else stat.S_ISREG(info.st_mode) and info.st_nlink == 1
+    if not valid or getattr(info, "st_file_attributes", 0) & 0x400:
+        raise NodeError("USAGE_UNAVAILABLE", "Usage storage needs ordinary local files and directories")
+
+
+def _local_file(path):
+    """Never follow a checkout link or write SQLite through a Windows network drive."""
     if os.name == "nt":
         import ctypes
         if path.anchor.startswith("\\\\") or ctypes.windll.kernel32.GetDriveTypeW(ctypes.c_wchar_p(path.anchor)) == 4:
             raise NodeError("USAGE_UNAVAILABLE", "Usage storage cannot use a network profile")
-    for part in (path, *path.parents):
-        if part.is_symlink() or (part.exists() and getattr(part.lstat(), "st_file_attributes", 0) & 0x400):
-            raise NodeError("USAGE_UNAVAILABLE", "Usage storage needs an ordinary local directory")
-        if part != path and part.exists() and not part.is_dir():
-            raise NodeError("USAGE_UNAVAILABLE", "Usage storage parent is not a directory")
+    for part in reversed(path.parents):
+        _check_entry(part, directory=True)
+    _check_entry(path)
     return path
 
 
-def mark_incomplete(root, tool_root):
-    """Preserve a best-effort gap flag when the database is temporarily locked."""
-    marker = _path(tool_root).with_name("usage-gap-" + root_key(root))
+def account_file(tool_root, name):
+    """Keep private reporting credentials and the daily schedule out of the checkout."""
+    return _local_file(managed_home(tool_root) / "state" / name)
+
+
+def _store_path(root):
+    path = _local_file(root / "artifacts/usage.sqlite")
+    for suffix in ("-journal", "-wal", "-shm"):
+        _check_entry(path.with_name(path.name + suffix), transient=True)
+    return path
+
+
+def _gap(path, key):
+    return path.with_name("usage-gap-" + key)
+
+
+def _touch_gap(marker):
     marker.parent.mkdir(parents=True, exist_ok=True)
     try:
         marker.touch(exist_ok=False)
     except FileExistsError:
         pass
+
+
+def mark_incomplete(root, tool_root):
+    """A read-only checkout can block both a counter and its local gap flag."""
+    key = root_key(root)
+    try:
+        _touch_gap(_gap(_store_path(root), key))
+    except (OSError, NodeError):
+        _touch_gap(account_file(tool_root, "usage-gap-" + key))
+
+
+def _has_gap(path, tool_root, key):
+    try:
+        return _gap(path, key).exists() or account_file(tool_root, "usage-gap-" + key).exists()
+    except (OSError, NodeError):
+        # An inaccessible fallback must not hide a readable local summary.
+        return True
 
 
 def _read_version(db):
@@ -56,39 +105,105 @@ def _read_version(db):
         raise NodeError("USAGE_UNAVAILABLE", "Unsupported usage storage schema")
 
 
+def _initialize(db):
+    db.execute("CREATE TABLE usage_meta(key TEXT PRIMARY KEY,value TEXT NOT NULL)")
+    db.executemany("INSERT INTO usage_meta VALUES(?,?)", (
+        ("schema_version", SCHEMA_VERSION), ("store_id", uuid4().hex),
+    ))
+    db.execute("""CREATE TABLE usage_roots(
+        root_key TEXT PRIMARY KEY,recorded_since TEXT NOT NULL,revision INTEGER NOT NULL)""")
+    db.execute("""CREATE TABLE usage_days(
+        root_key TEXT NOT NULL,day TEXT NOT NULL,searches INTEGER NOT NULL DEFAULT 0,
+        empty_searches INTEGER NOT NULL DEFAULT 0,reads INTEGER NOT NULL DEFAULT 0,
+        citations INTEGER NOT NULL DEFAULT 0,
+        PRIMARY KEY(root_key,day))""")
+    db.execute("""CREATE TABLE usage_cards(
+        root_key TEXT NOT NULL,day TEXT NOT NULL,card_id TEXT NOT NULL,title TEXT NOT NULL,
+        reads INTEGER NOT NULL,citations INTEGER NOT NULL DEFAULT 0,PRIMARY KEY(root_key,day,card_id))""")
+    db.execute("CREATE INDEX usage_card_label ON usage_cards(root_key,card_id,day DESC)")
+    db.execute("""CREATE TABLE usage_receipts(
+        root_key TEXT NOT NULL,event_id TEXT NOT NULL,digest TEXT NOT NULL,type TEXT NOT NULL,
+        occurred_at INTEGER NOT NULL,PRIMARY KEY(root_key,event_id))""")
+    db.execute("CREATE INDEX usage_receipt_kind ON usage_receipts(root_key,type)")
+
+
 @contextmanager
-def _writer(tool_root):
-    path = _path(tool_root)
+def _legacy(path, key):
+    """One read-only snapshot. Never attach the account database to a checkout."""
+    with closing(sqlite3.connect(path.as_uri() + "?mode=ro", uri=True, timeout=WRITE_TIMEOUT)) as source:
+        source.execute("BEGIN")
+        _read_version(source)
+        row = source.execute("SELECT recorded_since, revision FROM usage_roots WHERE root_key=?", (key,)).fetchone()
+        yield source, row
+
+
+def _import_history(db, path, tool_root, key):
+    old = account_file(tool_root, "usage.sqlite")
+    if _gap(old, key).exists():
+        try:
+            _gap(path, key).touch(exist_ok=False)
+        except FileExistsError:
+            pass
+    if not old.exists():
+        return
+    with _legacy(old, key) as (source, row):
+        if row is None:
+            return
+        identity = source.execute("SELECT value FROM usage_meta WHERE key='store_id'").fetchone()
+        if not identity:
+            raise NodeError("USAGE_UNAVAILABLE", "Legacy usage store identity is missing")
+        # The collector replaces cumulative snapshots using store_id + root_key.
+        # Keep both as well as the revision and receipt digests across the split.
+        db.execute("UPDATE usage_meta SET value=? WHERE key='store_id'", identity)
+        db.execute("INSERT INTO usage_roots VALUES(?,?,?)", (key, *row))
+        for table, columns in (
+            ("usage_days", "root_key,day,searches,empty_searches,reads,citations"),
+            ("usage_cards", "root_key,day,card_id,title,reads,citations"),
+            ("usage_receipts", "root_key,event_id,digest,type,occurred_at"),
+        ):
+            rows = source.execute(f"SELECT {columns} FROM {table} WHERE root_key=?", (key,))
+            params = ",".join("?" for _ in columns.split(","))
+            db.executemany(f"INSERT INTO {table}({columns}) VALUES({params})", rows)
+
+
+@contextmanager
+def _writer(path, tool_root, key, *, timeout=WRITE_TIMEOUT):
     path.parent.mkdir(parents=True, exist_ok=True)
-    with closing(sqlite3.connect(path, timeout=WRITE_TIMEOUT, isolation_level=None)) as db:
+    with closing(sqlite3.connect(path, timeout=timeout, isolation_level=None)) as db:
         db.execute("BEGIN IMMEDIATE")
         try:
-            db.execute("CREATE TABLE IF NOT EXISTS usage_meta(key TEXT PRIMARY KEY,value TEXT NOT NULL)")
-            if db.execute("SELECT COUNT(*) FROM usage_meta").fetchone()[0] == 0:
-                db.executemany("INSERT INTO usage_meta VALUES(?,?)", (
-                    ("schema_version", SCHEMA_VERSION), ("store_id", uuid4().hex),
-                ))
-            _read_version(db)
-            db.execute("""CREATE TABLE IF NOT EXISTS usage_roots(
-                root_key TEXT PRIMARY KEY,recorded_since TEXT NOT NULL,revision INTEGER NOT NULL)""")
-            db.execute("""CREATE TABLE IF NOT EXISTS usage_days(
-                root_key TEXT NOT NULL,day TEXT NOT NULL,searches INTEGER NOT NULL DEFAULT 0,
-                empty_searches INTEGER NOT NULL DEFAULT 0,reads INTEGER NOT NULL DEFAULT 0,
-                citations INTEGER NOT NULL DEFAULT 0,
-                PRIMARY KEY(root_key,day))""")
-            db.execute("""CREATE TABLE IF NOT EXISTS usage_cards(
-                root_key TEXT NOT NULL,day TEXT NOT NULL,card_id TEXT NOT NULL,title TEXT NOT NULL,
-                reads INTEGER NOT NULL,citations INTEGER NOT NULL DEFAULT 0,PRIMARY KEY(root_key,day,card_id))""")
-            db.execute("CREATE INDEX IF NOT EXISTS usage_card_label ON usage_cards(root_key,card_id,day DESC)")
-            db.execute("""CREATE TABLE IF NOT EXISTS usage_receipts(
-                root_key TEXT NOT NULL,event_id TEXT NOT NULL,digest TEXT NOT NULL,type TEXT NOT NULL,
-                occurred_at INTEGER NOT NULL,PRIMARY KEY(root_key,event_id))""")
-            db.execute("CREATE INDEX IF NOT EXISTS usage_receipt_kind ON usage_receipts(root_key,type)")
+            # Check under the same lock as the first write. Other processes see
+            # either no schema or a completely migrated database, never a prefix.
+            if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' LIMIT 1").fetchone():
+                _read_version(db)
+            else:
+                _initialize(db)
+                _import_history(db, path, tool_root, key)
             yield db
             db.execute("COMMIT")
         except Exception:
-            db.execute("ROLLBACK")
+            if db.in_transaction:
+                db.execute("ROLLBACK")
             raise
+
+
+def readable_store(root, tool_root):
+    """First summary/export migrates this root only. Unused roots stay read-only."""
+    path, key = _store_path(root), root_key(root)
+    try:
+        if not path.exists() or not path.stat().st_size:
+            old = account_file(tool_root, "usage.sqlite")
+            if old.exists():
+                with _legacy(old, key) as (_, row):
+                    present = row is not None
+                if present:
+                    with _writer(path, tool_root, key, timeout=DIRECT_WRITE_TIMEOUT):
+                        pass
+            if not path.exists() or not path.stat().st_size:
+                return None, key, _has_gap(path, tool_root, key)
+        return path, key, _has_gap(path, tool_root, key)
+    except (sqlite3.Error, OSError) as error:
+        raise NodeError("USAGE_UNAVAILABLE", "Usage history could not be opened or migrated") from error
 
 
 def _increment(db, key, operation, data, timestamp):
@@ -121,8 +236,9 @@ def record(root, tool_root, operation, data, *, now=None):
     if operation not in {"search", "read"}:
         raise ValueError("Unknown usage operation")
     timestamp = (now or datetime.now(timezone.utc)).astimezone(timezone.utc)
-    with _writer(tool_root) as db:
-        _increment(db, root_key(root), operation, data, timestamp)
+    key = root_key(root)
+    with _writer(_store_path(root), tool_root, key, timeout=DIRECT_WRITE_TIMEOUT) as db:
+        _increment(db, key, operation, data, timestamp)
 
 
 def _events(value):
@@ -167,7 +283,7 @@ def sync(root, tool_root, request, *, now=None):
     key = root_key(root)
     try:
         if events:
-            with _writer(tool_root) as db:
+            with _writer(_store_path(root), tool_root, key) as db:
                 for identity, (event, digest, timestamp) in events.items():
                     saved = db.execute("SELECT digest FROM usage_receipts WHERE root_key=? AND event_id=?",
                                        (key, identity)).fetchone()
@@ -187,7 +303,7 @@ def sync(root, tool_root, request, *, now=None):
             # zero-count, explicitly incomplete source so it is reportable;
             # this does not manufacture a successful operation or revision.
             timestamp = (now or datetime.now(timezone.utc)).astimezone(timezone.utc)
-            with _writer(tool_root) as db:
+            with _writer(_store_path(root), tool_root, key) as db:
                 created = db.execute('INSERT OR IGNORE INTO usage_roots VALUES(?,?,0)',
                                      (key, timestamp.isoformat())).rowcount
                 if created:
@@ -195,7 +311,7 @@ def sync(root, tool_root, request, *, now=None):
                     db.execute('INSERT OR IGNORE INTO usage_days VALUES(?,?,0,0,0,0)', (key, day))
         result = summary(root, tool_root, options, now=now)
     except (sqlite3.Error, OSError) as error:
-        raise NodeError("USAGE_UNAVAILABLE", "Account-local usage events could not be saved") from error
+        raise NodeError("USAGE_UNAVAILABLE", "Knowledge-root usage events could not be saved") from error
     result["acknowledged_event_ids"] = list(events)
     if incomplete:
         result["acknowledged_incomplete"] = True
@@ -235,10 +351,9 @@ def summary(root, tool_root, request, *, now=None):
     }
     if include:
         result["card_counts"] = []
-    path = _path(tool_root)
-    key = root_key(root)
-    result["coverage"]["incomplete"] = path.with_name("usage-gap-" + key).exists()
-    if not path.exists():
+    path, key, incomplete = readable_store(root, tool_root)
+    result["coverage"]["incomplete"] = incomplete
+    if path is None:
         return result
     try:
         with closing(sqlite3.connect(path.as_uri() + "?mode=ro", uri=True, timeout=WRITE_TIMEOUT)) as db:
@@ -284,5 +399,5 @@ def summary(root, tool_root, request, *, now=None):
             if include:
                 result["card_counts"] = cards
     except (sqlite3.Error, OSError, ValueError) as error:
-        raise NodeError("USAGE_UNAVAILABLE", "Account-local usage statistics could not be read") from error
+        raise NodeError("USAGE_UNAVAILABLE", "Knowledge-root usage statistics could not be read") from error
     return result

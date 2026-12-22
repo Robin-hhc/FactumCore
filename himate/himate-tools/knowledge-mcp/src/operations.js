@@ -11,6 +11,8 @@ const stagedFile = saving => z.strictObject({ path: text, staged_path: text,
   [saving ? 'expected_size' : 'size']: z.int().min(0).max(134217728), [saving ? 'expected_sha256' : 'sha256']: sha,
   ...(!saving ? { sample: z.boolean().optional() } : {}) });
 export const workflowControls = ['status', 'claim', 'release', 'recover', 'discard'].map(action => 'workflow-' + action);
+export const multiRootReads = new Set(['published-search', 'published-read', 'source-list', 'source-resolve',
+  'source-extract', 'source-renew', 'source-release']);
 export const extraDefinitions = [
   ...workflowControls.map(operation => [operation, 'knowledge_' + operation.replace('-', '_'), {},
     'Trusted host lifecycle operation for the bound workflow. Never select a run from model input.']),
@@ -18,8 +20,8 @@ export const extraDefinitions = [
   ['usage-upload', 'knowledge_usage_upload', {}, 'When a user requests a manual report, upload pending usage counters to the collector already configured for this execution account. Requires CLI 0.26.22+. The OS daily task uses the same CLI; this tool does not install a task or change collector settings.'],
   ['usage-upload-status', 'knowledge_usage_upload_status', {}, 'Read the configured usage reporting status, last attempt/success and errors without uploading. Requires CLI 0.26.22+. Credentials are never returned.'],
   ['source-list', 'knowledge_source_list', { kind: z.enum(['doc', 'code']).optional(), referenced: z.boolean().optional(), card_id: id.optional(), source_id: id.optional() }, 'List registered document or code sources, optionally those cited by a card.'],
-  ['source-resolve', 'knowledge_source_resolve', { source_id: id, snapshot_id: id.optional(), hash: sha.optional(), commit: z.string().regex(/^[a-f0-9]{7,64}$/).optional(), parser }, 'Read hs-knowledge-query Skill when checking evidence. Resolve a registered document or code source. Read returned relative refs with native file/SSH tools on data.context.knowledge_root and its endpoint; do not use the conversation cwd.'],
-  ['source-extract', 'knowledge_source_extract', { source_id: id, page_start: z.int().positive().optional(), page_end: z.int().positive().optional(), page_range: z.tuple([z.int().positive(), z.int().positive()]).optional(), page_preview: z.boolean().optional(), parser }, 'Read hs-knowledge-query Skill when checking evidence. Extract a registered document. Use native file/image tools at data.context.knowledge_root to read the returned materials; renew or release its read_id when appropriate.'],
+  ['source-resolve', 'knowledge_source_resolve', { source_id: id, snapshot_id: id.optional(), hash: sha.optional(), commit: z.string().regex(/^[a-f0-9]{7,64}$/).optional(), parser }, 'Read hs-knowledge-query Skill when checking evidence. For source code, pass code_ref.code_id as source_id here. Also resolves registered documents. Read returned relative refs with native file/SSH tools on data.context.knowledge_root and its endpoint; do not use the conversation cwd.'],
+  ['source-extract', 'knowledge_source_extract', { source_id: id, page_start: z.int().positive().optional(), page_end: z.int().positive().optional(), page_range: z.tuple([z.int().positive(), z.int().positive()]).optional(), page_preview: z.boolean().optional(), parser }, 'Read hs-knowledge-query Skill when checking evidence. Extract a registered document only. Use knowledge_source_resolve for code. Use native file/image tools at data.context.knowledge_root to read the returned materials; renew or release its read_id when appropriate.'],
   ['source-renew', 'knowledge_source_renew', { read_id: readId, ttl_seconds: z.int().positive().max(86400).optional() }, 'Renew a still-needed source-reading lease.'],
   ['source-release', 'knowledge_source_release', { read_id: readId }, 'Release source-reading materials after finishing.'],
   ['repo-status', 'knowledge_repo_status', {}, 'Read hs-knowledge-commit Skill. Inspect the repository before preparing an explicitly approved commit.'],
@@ -37,7 +39,7 @@ export const extraDefinitions = [
   ['ingest-status', 'knowledge_ingest_status', {}, 'Read the existing ingestion task or latest receipt.'],
   ['ingest-check', 'knowledge_ingest_check', {}, 'Read hs-knowledge-review Skill. Check the plan, candidates, deletions and evidence before independent content review. Passing the checks does not complete the review.'],
   ['ingest-commit', 'knowledge_ingest_commit', publication, 'Read hs-knowledge-apply Skill. Publish the independently reviewed document batch. Supply a reason when there are no card changes or deletions. Check source_complete before continuing.'],
-  ['maintain-audit', 'knowledge_maintain_audit', {}, 'Audit source availability with the original CLI; this is not a content-support review.'],
+  ['maintain-audit', 'knowledge_maintain_audit', {}, 'Read hs-knowledge-maintain Skill. Check paths and existence of referenced sources only. For phase=failed with data.findings, report each issue and use knowledge_source_list with its source_id to identify affected cards when authorized.'],
   ['maintain-prepare', 'knowledge_maintain_prepare', { source: text }, 'Read hs-knowledge-patrol-prepare Skill. Prepare affected cards for a registered code source. Follow the returned semantic or mechanical route. Use the document ingestion workflow for removed documents.'],
   ['maintain-check', 'knowledge_maintain_check', {}, 'Read hs-knowledge-patrol-review Skill. Validate the semantic maintenance candidates and evidence before independent content review.'],
   ['maintain-commit', 'knowledge_maintain_commit', publication, 'Read hs-knowledge-patrol-apply Skill. Recheck and publish independently reviewed semantic edits or verified mechanical location changes.'],

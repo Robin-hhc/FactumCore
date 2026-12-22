@@ -11,7 +11,7 @@ export const packageRoot = fileURLToPath(new URL('..', import.meta.url));
 export const cli = process.env.KNOWLEDGE_TEST_CLI || path.resolve(packageRoot, '../knowledge-cli/knowledge.py');
 export const python = process.env.KNOWLEDGE_TEST_PYTHON;
 export const testRoot = process.env.KNOWLEDGE_MCP_TEST_ROOT;
-// Explicit host/UI catalog; ordinary model discovery keeps its legacy eleven business tools.
+// Host/UI catalog, independent of the default model tools.
 export const panelOperations = ['system-info', 'read-context', 'overview', 'cards', 'graph', 'published-search', 'published-read', 'published-read-path', 'refresh', 'doctor', 'usage-summary', 'environment-check'];
 if (!python || !testRoot) throw new Error('Set KNOWLEDGE_TEST_PYTHON and KNOWLEDGE_MCP_TEST_ROOT to isolated registered resources');
 export const environment = { ...process.env, HOME: path.join(testRoot, 'account'), USERPROFILE: path.join(testRoot, 'account'),
@@ -40,7 +40,7 @@ export function invoke(root, words, request = {}) {
   return JSON.parse(result.stdout);
 }
 
-export async function fixture(name, fact = 'Aster retries exactly 3 times.') {
+export async function fixture(name, fact = 'Aster retries exactly 3 times.', retries = 3) {
   const root = path.join(testRoot, name, 'himate', 'knowledge');
   await mkdir(environment.HOME, { recursive: true });
   for (const dir of ['docs-raw/specs', 'knowledge/rules', 'governance', '../../main/radio']) await mkdir(path.join(root, dir), { recursive: true });
@@ -50,7 +50,7 @@ export async function fixture(name, fact = 'Aster retries exactly 3 times.') {
     await writeFile(path.join(root, `docs-raw/specs/${name}.md`), `# ${name}\n\n${fact}\n`);
     invoke(root, ['source', 'register'], { path: `docs-raw/specs/${name}.md`, source_id: `doc-${name}` });
   }
-  await writeFile(path.join(root, '../../main/radio/retry.c'), 'int retry_limit(void) {\n    return 3;\n}\n');
+  await writeFile(path.join(root, '../../main/radio/retry.c'), `int retry_limit(void) {\n    return ${retries};\n}\n`);
   invoke(root, ['source', 'register'], { kind: 'code', path: 'main/radio/retry.c', source_id: 'code-retry' });
   for (const [id, body] of Object.entries({ shared: `# Aster retry\n\n${fact}\n\n## Timing\n\nWait 10 ms between retries.\n\n- Lists do not count.\n\nFinal paragraph.\n`, peer: '# Peer\n\nBoron is independent.\n', link: '# Navigation\n\n[Retry](shared.md).\n' })) {
     await writeFile(path.join(root, `knowledge/rules/${id}.md`), `---\n${JSON.stringify({ id, tags: ['radio'], doc_ref: [{ doc_id: id === 'peer' ? 'doc-boron' : 'doc-aster', line_start: 1, line_end: 3 }], code_ref: id === 'shared' ? [{ code_id: 'code-retry', line_start: 1, line_end: 3, symbol: 'retry_limit', evidence_version: 'internal-baseline' }] : [] })}\n---\n${body}`);
@@ -63,12 +63,13 @@ export async function connect(root, extraConfig = {}, clientClass = Client, tran
   const configPath = path.join(root, `../../mcp-${randomUUID()}.json`);
   await writeFile(configPath, JSON.stringify({ cli: { command: python, args: ['-B', cli] }, execution_id: 'local:test', ...extraConfig }));
   const transport = new transportClass({ command: process.execPath,
-    args: [process.env.KNOWLEDGE_MCP_TEST_ENTRY || path.join(packageRoot, 'bin/knowledge-mcp.js'), '--knowledge-root', root, '--config', configPath],
+    args: [process.env.KNOWLEDGE_MCP_TEST_ENTRY || path.join(packageRoot, 'bin/knowledge-mcp.js'),
+      ...(extraConfig.knowledge_roots ? [] : ['--knowledge-root', root]), '--config', configPath],
     cwd: root, env: { ...environment, ...extraEnvironment }, stderr: 'pipe' });
   let stderr = '';
   transport.stderr?.on('data', data => { stderr += data; });
   const client = new clientClass({ name: 'independent-knowledge-test', version: '1.0.0' });
   try { await client.connect(transport); }
   catch (error) { await client.close(); error.message += `\n${stderr}`; throw error; }
-  return { client, transport, stderr: () => stderr, close: () => client.close() };
+  return { client, transport, configPath, stderr: () => stderr, close: () => client.close() };
 }

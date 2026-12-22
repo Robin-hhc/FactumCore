@@ -27,21 +27,51 @@ function findProject(list, config) {
   return rows[0];
 }
 
-function scopeHeaders(project) {
-  assert.ok(project?.mainId && project.candidates.some(c => c.id === project.mainId),
-    'Project has no selected main library');
-  return { 'X-OpenFlow-Project': project.id, 'X-OpenFlow-Library': project.mainId,
-    ...(project.mainRevision && { 'X-OpenFlow-Main-Revision': project.mainRevision }) };
+function checkLinks(project, expected) {
+  assert.ok(Array.isArray(project.linkedIds), 'Missing project associations');
+  assert.deepEqual([...project.linkedIds].sort(), [...new Set(expected)].sort(), 'Unexpected project associations');
+  assert.equal(project.mainId, expected.length === 1 ? expected[0] : null);
+  for (const id of expected) {
+    assert.match(id, /^[\w-]+$/u);
+    assert.ok(project.candidates.find(c => c.id === id)?.revision, 'Missing library grant revision');
+  }
+}
+
+async function selectLinks(page, ids) {
+  const boxes = page.locator(dialog + ' [name=kpLink]');
+  await boxes.first().waitFor();
+  const available = await boxes.evaluateAll(list => list.map(el => el.value));
+  for (const id of ids) assert.ok(available.includes(id), 'Missing library in association dialog');
+  for (const [i, id] of available.entries()) await boxes.nth(i).setChecked(ids.includes(id));
+}
+
+function scopeHeaders(project, libraryId = project.mainId, preview = false) {
+  const library = project.candidates.find(c => c.id === libraryId);
+  assert.ok(library && libraryId, 'Project has no selected library');
+  if (project.linkedIds) {
+    assert.equal(project.linkedIds.includes(libraryId), !preview, 'Incorrect library access mode');
+    if (!preview) assert.ok(library.revision, 'Missing library grant revision');
+  } else assert.equal(project.mainId === libraryId, !preview);
+  const revision = project.linkedIds && library.revision || project.mainRevision;
+  return { 'X-OpenFlow-Project': project.id, 'X-OpenFlow-Library': libraryId,
+    ...(revision && { 'X-OpenFlow-Main-Revision': revision }) };
 }
 
 function projectDriver({ page, config, get, submit, shot, checkSavedRoot }) {
-  let current, assignedLegacy = false;
+  let current, selected, assignedLegacy = false;
   const local = selector => page.locator(selector);
   const click = s => local(s).click();
   const card = () => '#kpCard-' + current.id;
-  const row = snapshot => findProject(snapshot, config);
+  const row = snapshot => {
+    const p = findProject(snapshot, config);
+    assert.equal(Array.isArray(p.linkedIds), Boolean(config.linkedLibraries), 'Wrong project UI capability');
+    if (p.linkedIds) checkLinks(p, p.linkedIds);
+    return p;
+  };
   const main = p => p.candidates.find(c => c.id === p.mainId);
-  const proof = rootId => ({ libraryId: current.mainId, rootId,
+  const proof = rootId => ({ libraryId: selected, rootId,
+    ...(current.linkedIds && { linkedIds: current.linkedIds,
+      libraryRevision: scopeHeaders(current, selected)['X-OpenFlow-Main-Revision'] }),
     ...(current.mainRevision && {mainRevision:current.mainRevision}) });
 
   async function home() {
@@ -64,32 +94,62 @@ function projectDriver({ page, config, get, submit, shot, checkSavedRoot }) {
     await local(dialog).waitFor({ state: 'hidden' });
   }
 
+  async function associate(ids) {
+    assert.ok(current.linkedIds);
+    if (!await local(dialog).isVisible()) await click(card() + ' .kp-settings');
+    await selectLinks(page, ids);
+    const previous = current;
+    current = row(await submit(button('associate'), projects));
+    checkLinks(current, ids);
+    for (const id of ids.filter(id => previous.linkedIds.includes(id))) {
+      assert.deepEqual(scopeHeaders(current, id), scopeHeaders(previous, id), 'Unchanged grant rotated');
+    }
+    await local(dialog).waitFor({ state: 'hidden' });
+    return current;
+  }
+
   async function add(target, label) {
     await click(card() + ' .kp-settings');
     await click(button('external'));
     await local('#kpDirectory').fill(target.input);
-    await local('#kpPrimary').check();
+    if (!current.linkedIds) await local('#kpPrimary').check();
     await shot(label + '-confirm');
-    await edit('add', target);
+    if (!current.linkedIds) return edit('add', target);
+    const old = current;
+    current = row(await submit(button('add'), projects));
+    checkLinks(current, old.linkedIds);
+    // U04 may already have registered B as a candidate before the replay.
+    const added = current.candidates.filter(c => {
+      try { checkSavedRoot(target, c.knowledgeRoot); return true; } catch { return false; }
+    });
+    assert.equal(added.length, 1, 'Expected exactly one candidate at the saved path');
+    checkSavedRoot(target, added[0].knowledgeRoot);
+    await associate([added[0].id]);
   }
 
   async function open(target) {
-    checkSavedRoot(target, main(current)?.knowledgeRoot);
-    const before = scopeHeaders(current);
-    await click(card() + ' h3 [data-kp=open]');
+    selected = target.libraryId || current.mainId;
+    checkSavedRoot(target, current.candidates.find(c => c.id === selected)?.knowledgeRoot);
+    const before = scopeHeaders(current, selected);
+    const prior = current;
+    await click(card() + (current.linkedIds ? ' [data-kp=open][data-library="' + selected + '"]' : ' h3 [data-kp=open]'));
     await local('#knowledgeProjectsBack').waitFor();
     current = row(await get(projects));
-    assert.deepEqual(scopeHeaders(current), before, 'Opening the project changed its main library');
+    assert.deepEqual(scopeHeaders(current, selected), before, 'Opening the project changed its library');
+    if (prior.linkedIds) {
+      checkLinks(current, prior.linkedIds);
+      assert.equal(current.mainRevision, prior.mainRevision);
+    }
   }
 
-  async function enter() {
+  async function enter(beforeOpen) {
     const snapshot = await home();
     const { a, stage } = config;
     if (stage === 'cold' || stage === 'recover-fresh') {
-      assert.ok(!snapshot.pending && !current.mainId, 'Expected a new project without a main library');
+      assert.ok(!snapshot.pending && !current.mainId && !current.linkedIds?.length, 'Expected an empty project');
       await add(a, stage);
     } else if (['update', 'recover-saved'].includes(stage) && !config.previousProjectBinding) {
-      assert.ok(snapshot.pending && !current.mainId, 'Expected unassigned legacy knowledge');
+      assert.ok(snapshot.pending && !current.mainId && !current.linkedIds?.length, 'Expected unassigned legacy knowledge');
       checkSavedRoot(a, snapshot.pending.knowledgeRoot);
       await local(dialog + ' [name=destination][value="' + current.id + '"]').check();
       await shot('migration-confirm');
@@ -98,12 +158,17 @@ function projectDriver({ page, config, get, submit, shot, checkSavedRoot }) {
     } else {
       assert.ok(!snapshot.pending, 'Unexpected unassigned library in a project test');
     }
+    beforeOpen?.(current);
     await open(a);
   }
 
   async function switchTo(target, label) {
     await home();
-    if (label === 'b-a') {
+    if (current.linkedIds && label !== 'a-b') {
+      const original = current.candidates.find(c => c.id === initialId);
+      checkSavedRoot(target, original?.knowledgeRoot);
+      await associate([initialId]);
+    } else if (label === 'b-a') {
       const original = current.candidates.find(c => c.id === initialId);
       assert.ok(original, 'Original library disappeared after switching');
       checkSavedRoot(target, original.knowledgeRoot);
@@ -116,8 +181,8 @@ function projectDriver({ page, config, get, submit, shot, checkSavedRoot }) {
 
   let initialId;
   return {
-    enter, home, open, switchTo,
-    headers: () => current?.mainId ? scopeHeaders(current) : {},
+    enter, home, open, switchTo, associate,
+    headers: () => selected ? scopeHeaders(current, selected) : {},
     proof(rootId) {
       initialId ??= current.mainId;
       return { projectId: current.id, ...proof(rootId), assignedLegacy };
@@ -126,4 +191,4 @@ function projectDriver({ page, config, get, submit, shot, checkSavedRoot }) {
   };
 }
 
-module.exports = { workspaceKey, findProject, scopeHeaders, projectDriver };
+module.exports = { workspaceKey, findProject, scopeHeaders, projectDriver, checkLinks, selectLinks };

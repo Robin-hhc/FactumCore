@@ -62,20 +62,31 @@
     "scope": "all",
     "title": "切库、项目隔离与重启",
     "projectProofs": ["lateScan", "lateEdit", "directoryErrors"],
-    "expect": "A→B→A→A，换库轮换主库版本，同根不变，重启后归属保留。项目版 P、R 共用 A，Q 用 B，P 预览候选 B 只能读。交叉打开同 ID 卡，旧请求不覆盖新主库，迟到扫描不覆盖引用错误。全局版按实际 Hub 能力换绑。B 独有内容在 A 不命中。"
+    "linkedProofs": ["linkedRestart", "removedGrant"],
+    "expect": "A→B→A→A，换库时更新版本，同根不变，重启保留归属。全局版按 Hub 能力换绑。项目版 P、R 共用 A，Q 用 B，P 预览候选 B 只能读。仅 Q 首次打开未发布的 B 时可初始化一次。交叉读同 ID 卡，核对授权、发布版本和迟到响应，B 独有内容在 A 不命中。支持关联集合时再给 P 关联 A、B，重启核对各库授权。此版本两端冷装各用独立空宿主验证 3 种无活跃项目状态、3 组默认工作区用例和 20 组单项目、多项目用例，覆盖未关联、单库、双库与项目内外路径，核对扫描、默认选择和逐库实读。"
   },
   "B08": {
     "scope": "all",
     "title": "自然提问与预览",
     "proofs": ["sourceCheck", "codeCheck"],
     "projectProofs": ["revisitCitation"],
+    "linkedProofs": ["dualSourceCheck", "dualPreview", "dualGraph"],
+    "recoveryProofs": ["queryDelay", "partialPreview", "cancelIsolation", "clientRecovery"],
+    "windowsRecoveryProofs": ["driveIsolation"],
+    "partialPrompt": "请用知识库查一下 Profile 1 对端一直 busy 时，正好 80 ms 怎么处理。只用 busy 做一次全库搜索，读取命中的相关卡并引用。如果有库不可用，请说明原因，这次不要重试或补查。",
+    "multiPrompts": [
+      "项目关联的两份资料里，Profile 1 对端一直 busy 时 79 ms 和 80 ms 的返回值一样吗？分别给出依据。",
+      "请分别回查这两份资料的原文和代码，核对 80 ms 的边界。",
+      "一句话总结这两个来源的结论，保留各自依据。"
+    ],
     "queryPrompt": "Profile 1 对端一直 busy，79 ms 和 80 ms 的返回值一样吗？为什么？",
     "followUpPrompt": "请分别查阅原始手册和当前源码，确认对端一直 busy 时，正好 80 ms 的处理是否一致，并列出两边的依据。",
-    "expect": "新会话首问自然触发 Query Skill 和 MCP 搜索、读卡，79、80 ms 分别返回 1、-1。同会话追问，单独核对手册原文、Linux 实现及阈值。两轮最终回答均引用对应的 busy 卡，悬停定位并打开整卡。项目版核对链接根 ID、卡 ID、版本与实际精读一致，切到 Q 后复看 P 的引用仍指向 A。"
+    "expect": "新会话首问自然触发 Query Skill 和 MCP 搜索、读卡，79、80 ms 分别返回 1、-1。同会话追问核对手册、Linux 实现及阈值。两轮均引用 busy 卡，悬停定位并打开整卡。项目版核对链接根 ID、卡 ID 和实读版本，切到 Q 后旧引用仍指向 A。旧单库项目用 P，关联集合版用 R 验单库，另用 P 双库三轮问答。聚合接口首查不指定库，同一次搜索覆盖两库，按 library_id 读卡和回源。逐根接口分别传 knowledge_root。核对两库实读、引用、预览及图谱。"
   },
   "B09": {
     "scope": "all",
     "title": "上传和 Capture",
+    "linkedProofs": ["uploadTarget", "captureTarget", "analysisTarget"],
     "queryPrompt": "Sirius 交接单第一行填什么，多久内要确认？",
     "expect": "上传 Markdown 和附件。自动建议失败时手选分类，核验原件，重复与不支持文件有提示。B10 入库完成后新会话自然触发 Query Skill 和 MCP 搜索、读卡，最终回答 SIRIUS-BETA、19 分钟并引用可预览的新卡。会话和源码分析分别起草，取消无写入，确认后保存，不自动入库。"
   },
@@ -83,7 +94,8 @@
     "scope": "all",
     "title": "文档入库",
     "projectProofs": ["sharedWrite", "otherRoot", "mainGuard"],
-    "expect": "从完成弹窗启动入库，同库工作流不得并发。项目版 P 正写 A 时，R 不能并发写 A 或接管 P 的草稿，Q 写 B 可继续。P 被禁止切主库且有任务指引，完成后限制解除。P1 到 P5 有真实作者、独审和发布。核对新增卡、来源登记、索引和新会话检索。"
+    "linkedProofs": ["unrelatedLink", "activeGrantGuard", "handoffRoot", "siblingDigest"],
+    "expect": "从完成弹窗启动入库，同库工作流不得并发。项目版 P 正写 A 时，R 不能并发写 A 或接管 P 的草稿，Q 写 B 可继续。旧单库项目不能切主库。关联集合版不能解除任务目标 A，允许关联无关库 C，交接和重启仍指向 A。阻止操作时提供任务指引，完成后解除限制。P1 到 P5 有真实作者、独审和发布。核对新增卡、来源登记、索引、新会话检索及其他库内容不变。"
   },
   "B11": {
     "scope": "all",
@@ -93,24 +105,26 @@
   "B12": {
     "scope": "all",
     "title": "巡检代码分支",
+    "contrastPrompt": "当前项目关联的两份资料中，Profile 1 对端一直 busy，等到 80 ms 时的行为是否相同？各自手册和当前代码分别怎么规定？请给出可点击的依据。只读核对。",
     "queryPrompt": "Profile 1 对端一直 busy，80 ms 和 84 ms 的返回值一样吗？为什么？",
-    "expect": "依次仅插行、变更业务宏，触发机械定位和语义维护。核实只影响关联卡，独审完成，L7 重建，L8 汇总。新会话自然触发 Query Skill 和 MCP 搜索、读卡，最终回答 80、84 ms 分别返回 1、-1 并引用可预览的更新后 busy 卡。阻塞和暂缓不得当作成功发布。"
+    "expect": "依次仅插行、变更业务宏，触发机械定位和语义维护。核实只影响关联卡，独审完成，L7 重建，L8 汇总。新会话自然触发 Query Skill 和 MCP 搜索、读卡，最终回答 80、84 ms 分别返回 1、-1 并引用可预览的更新后 busy 卡。关联集合版冷装另在只有一个项目的双库宿主核对治理后差异。确认两份手册都规定 80 ms 超时，A 代码改为 84 ms，B 仍为 80 ms。逐库核对搜索、读卡、最终引用与 A→B→A 悬停。阻塞和暂缓不得当作成功发布。"
   },
   "B13": {
     "scope": "all",
     "title": "维护、提交与业务保护",
-    "expect": "实际运行只读维护，核对缺失来源分支。用 Commit Skill 核对状态，未授权不写；仅在无远端的本轮测试库确认本地提交，不上传。"
+    "expect": "在普通单库会话依次实调只读审计，核对正常、移开 weekly.md 后的缺失来源与关联卡、恢复后的正常结果。用 Commit Skill 核对状态，未授权不写。仅在无远端的本轮测试库确认本地提交，不上传。"
   },
   "B14": {
     "scope": "all",
     "title": "工作台和使用统计",
     "projectProofs": ["sharedUsage", "isolatedUsage"],
+    "linkedProofs": ["dualRefresh", "dualUsage", "splitLateRead"],
     "expect": "概览、最近更新、原件、卡片、全局和局部图、搜索、重建及增量、引用预览均可用。核对一次空查和有效查，预取不虚增，重启保留。项目版 P 和 R 看到同一库的增量，Q 不变。切库后历史统计不改投，迟到访问仍记入原库。"
   },
   "B15": {
     "scope": "all",
     "title": "全命令矩阵",
-    "expect": "在对应 Linux 安装上运行独立 CLI 与 stdio MCP 命令测试。显式指定 A→B→A，以同 ID 卡片不同正文验证隔离。全新与残留旧配置两种情况下，库外省略根的业务 CLI 和未传根的 MCP 都须明确拒绝。回环上报、补传、去重另核。"
+    "expect": "在对应 Linux 安装上运行独立 CLI 与 stdio MCP 命令测试。显式指定 A→B→A，以同 ID 卡片不同正文验证隔离。全新与残留旧配置两种情况下，库外省略根的业务 CLI 和无配置的 MCP 都须明确拒绝。另在双根连接内单次初始化，逐库与并发读卡、同名回源、缺根及越权拒绝后复读。回环上报、补传、去重另核。"
   },
   "B17": {
     "scope": "all",

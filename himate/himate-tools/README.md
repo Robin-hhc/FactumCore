@@ -13,4 +13,6 @@
 
 Windows 通过 Samba 选择 Linux 知识库时，宿主通过已配置的 SSH 连接在 Linux 上执行命令。仅使用浏览器访问 Linux 宿主时，浏览器所在电脑无需安装工具。
 
+多库检索按宿主提供的工具参数调用。OpenFlow 的项目聚合接口默认一次 `knowledge_search` 覆盖当前项目的授权库，按命中项的 `library_id` 读卡、回源。直接接入多根 MCP 时，调用方逐次传入已授权的 `knowledge_root`，各库可并行搜索。CLI 逐库使用 `--knowledge-root`。
+
 维护者可查阅 [CLI 文档目录](knowledge-cli/docs/README.md)和 [npm 发布步骤](knowledge-cli/docs/NPM-PUBLISH.md)。

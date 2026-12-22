@@ -86,6 +86,60 @@ class SourceTest(unittest.TestCase):
         self.assertTrue(w.project_binding(self.repo, new))
         self.assertIn("beta/projects.cjs", w.CONTROLS)
         self.assertIn("beta/project-smoke.cjs", w.CONTROLS)
+        self.assertIn("beta/project-matrix.cjs", w.CONTROLS)
+        self.assertIn("beta/project-revisit.cjs", w.CONTROLS)
+        self.assertIn("beta/mcp_benchmark.py", w.CONTROLS)
+        self.assertIn("acceptance/openflow.cjs", w.CONTROLS)
+
+    def test_project_links_and_native_requests_are_independent_capabilities(self):
+        for directory in ("public/js", "src/services", "himate/himate-tools/knowledge-mcp/src"):
+            (self.repo / directory).mkdir(parents=True)
+        old = self.commit("public/js/knowledge-projects.js", "mainId")
+        linked = self.commit("public/js/knowledge-projects.js", "linkedIds")
+        self.assertFalse(w.linked_libraries(self.repo, old))
+        self.assertTrue(w.linked_libraries(self.repo, linked))
+        self.assertEqual(w.query_mode(self.repo, linked, self.repo, linked), "aggregate")
+        old_cli = self.commit("himate/himate-tools/knowledge-mcp/src/cli.js", "fixed")
+        self.commit("src/services/knowledge-native-query.js", "adapter")
+        host = self.commit("src/services/knowledge-workflow-gateway.js", "multi_root createNativeQuery")
+        new_cli = self.commit("himate/himate-tools/knowledge-mcp/src/cli.js", "knowledge_roots")
+        self.assertEqual(w.query_mode(self.repo, host, self.repo, old_cli), "aggregate")
+        self.assertEqual(w.query_mode(self.repo, linked, self.repo, new_cli), "aggregate")
+        self.assertEqual(w.query_mode(self.repo, host, self.repo, new_cli), "native")
+        gateway = self.commit("src/services/knowledge-workflow-gateway.js",
+                              "multi_root createNativeQuery createProjectQuery(")
+        self.assertEqual(w.query_mode(self.repo, gateway, self.repo, new_cli), "native")
+        project = self.commit("src/services/knowledge-native-query.js", "createMultiQuery(")
+        self.assertEqual(w.query_mode(self.repo, project, self.repo, new_cli), "shared")
+        self.assertEqual(w.query_mode(self.repo, project, self.repo, old_cli), "aggregate")
+
+    def test_shared_query_proofs_only_in_both_candidate_cold_cells(self):
+        previous = self.repo / "previous.json"
+        versions = {"cli": "0.26.39", "mcp": "0.4.17"}
+        w.save(previous, {**versions, "factumcore": self.start, "openflow": self.start})
+        frozen = {"previous": self.start, "candidate": self.current, "refs": {}}
+        host = self.repo / "openflow"
+        host.mkdir()
+        for mode in ("aggregate", "native", "shared"):
+            out = self.repo / mode
+            args = SimpleNamespace(previous=previous, out=out, factumcore=self.repo, openflow=host,
+                                   factumcore_pr=[], openflow_pr=[], legacy_022=False)
+            with patch.object(w, "pin", return_value=frozen), patch.object(w, "git", return_value=""), \
+                    patch.object(w, "project_binding", return_value=True), patch.object(w, "linked_libraries", return_value=True), \
+                    patch.object(w, "query_mode", return_value=mode), patch.object(w, "versions", return_value=versions), \
+                    patch.object(w, "inventory", return_value={"skill": "test"}), redirect_stdout(StringIO()):
+                w.prepare(args)
+            for cell in w.CELLS:
+                expected = mode == "shared" and cell.endswith("-cold")
+                cases = w.read(out / cell / "checks.json")
+                self.assertEqual(len(cases), 17 if cell.endswith("-cold") else 22)
+                self.assertEqual("partialQuery" in w.read(out / cell / "sessions.json"), expected)
+                self.assertEqual("partialPrompt" in cases["B08"], expected)
+                proofs = cases["B08"]["proofs"]
+                for name in ("queryDelay", "partialPreview", "cancelIsolation", "clientRecovery"):
+                    self.assertEqual(name in proofs, expected)
+                self.assertEqual("driveIsolation" in proofs, expected and cell.startswith("windows"))
+                self.assertIn("dualPreview", proofs)
 
     def test_prepare_separates_missing_mcp_from_normal_upgrade(self):
         old = {"cli": "0.26.33", "mcp": "0.4.10"}
@@ -136,6 +190,33 @@ class SourceTest(unittest.TestCase):
                     self.assertEqual(w.read(folder / "candidate.json")["previousMcpVersion"], old["mcp"])
                     self.assertEqual(w.read(folder / "previous.json")["cliVersion"], old["cli"])
 
+    def test_export_uses_only_the_frozen_driver_when_candidate_has_an_older_one(self):
+        paths = [*w.SAMPLE_PATHS, "src", "public", "config", "extensions", "resources", "scripts",
+                 "package.json", "package-lock.json", "start.js", "vendor", "message-ui", "workflow-modeler",
+                 "dev/acceptance/other.cjs", "dev/acceptance/openflow.cjs", "dev/openflow_host.cjs",
+                 "dev/package_knowledge_tools.py", "himate/himate-skills", "himate/himate-tools/knowledge-mcp/src",
+                 "himate/himate-tools/knowledge-cli/distribution/models"]
+        for name in paths:
+            path = self.repo / name
+            if not path.suffix:
+                path /= "file"
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text("candidate")
+        self.git("add", *paths)
+        sha = self.git("commit-tree", self.git("write-tree"), "-p", self.start, "-m", "Candidate")
+        args = SimpleNamespace(run=self.repo, out=self.repo / "out", factumcore=self.repo, openflow=self.repo)
+        item = {"previous": sha, "candidate": sha, "refs": {"refs/heads/test": sha}}
+        w.save(self.repo / "sources.json", {"controls": w.controls(), "skills": {},
+                                          "sources": {"factumcore": item, "openflow": item}})
+        with redirect_stdout(StringIO()):
+            w.export(args)
+        with zipfile.ZipFile(args.out / "control.zip") as archive:
+            self.assertEqual(archive.read("dev/acceptance/other.cjs"), b"candidate")
+            for name in ("acceptance/openflow.cjs", "beta/mcp_benchmark.py", "beta/operations.py",
+                         "beta/project-matrix.cjs", "beta/project-revisit.cjs", "beta/query-delay.cjs", "openflow_host.cjs"):
+                self.assertEqual(archive.namelist().count("dev/" + name), 1)
+                self.assertEqual(archive.read("dev/" + name), (w.HERE.parent / name).read_bytes())
+
     def test_test_branch_is_data_only(self):
         for name in w.SAMPLE_PATHS:
             path = self.repo / name
@@ -157,6 +238,245 @@ class SourceTest(unittest.TestCase):
             self.assertIn(w.LIBRARY + "/governance/sample.txt", archive.namelist())
             self.assertNotIn("base", archive.namelist())
             self.assertNotIn("two", archive.namelist())
+
+
+class ProjectMatrixTest(unittest.TestCase):
+    data = {"prepared": "2026-01-01T00:00:00Z"}
+
+    @staticmethod
+    def matrix(ssh=False):
+        base = r"\\test\share\labs" if ssh else "/labs"
+        workspaces = {"P": base, "M": base + "/team", "Q": base + "/te",
+                      "D": r"C:\default" if ssh else "/default"}
+        libraries = {}
+        for key, suffix in (("A", "/team/first"), ("B", "/team-two/second")):
+            root = base + suffix
+            libraries[key] = {"id": "lib-" + key, "rootId": key.lower() * 32,
+                              "knowledgeRoot": root.upper() if ssh else root,
+                              "execution": "/srv" + suffix if ssh else root}
+        cards = {
+            "A": {"docs": ["baseline-handbook.md", "profile2-change.md"], "links": []},
+            "B": {"docs": ["baseline-handbook.docx", "profile2-change.pdf"],
+                  "links": ["tx-profile1-queue-admission", "tx-profile2-queue-watermark"]},
+        }
+        rows = []
+        for key, scan in (("P", ["A", "B"]), ("M", ["A"]), ("Q", []), ("D", None)):
+            for active in ([[key]] if key == "D" else [[key], ["Q", "M", "P"]]):
+                for links in ([], ["A"], ["B"], ["B", "A"]):
+                    if (key, links) in (("P", ["B"]), ("Q", ["A"]), ("D", ["B"])):
+                        continue
+                    rows.append({"project": key, "active": active, "links": links, "scanned": scan,
+                                 "main": links[0] if len(links) == 1 else None, "implicit": len(links) == 1,
+                                 "reads": [{"library": k, "rootId": libraries[k]["rootId"],
+                                            "execution": libraries[k]["execution"], "revision": "r1",
+                                            "viewRevision": ("c" if k == "A" else "d") * 32,
+                                            "cardId": "tx-profile1-peer-busy", **cards[k]} for k in links]})
+        return {"status": "PASS", "deployment": "windows-ssh" if ssh else "linux",
+                "startedAt": "2026-01-01T01:00:00Z", "finishedAt": "2026-01-01T02:00:00Z",
+                "empty": [0, 1, 2], "cases": rows, "libraries": libraries, "defaultWithoutLinks": True,
+                "conversations": {"P": ["p1", "p2"], "M": ["m1"], "Q": ["q1"], "D": ["d1"]},
+                "projects": {k: {"id": k, "workspacePath": v} for k, v in workspaces.items()}}
+
+    def audit(self, record):
+        def passed(name):
+            self.assertEqual(name, "project-matrix/matrix.json")
+            return record
+        return w.audit_project_matrix(self.data, passed, record["deployment"])
+
+    def test_matrix_uses_path_components_and_checks_every_binding(self):
+        for ssh in (False, True):
+            record = self.matrix(ssh)
+            self.assertEqual(self.audit(record), {"cases": 23, "noProject": 3, "reads": 23})
+            rows = record["cases"]
+            for i in range(len(rows)):
+                with self.subTest(ssh=ssh, missing=i), self.assertRaises(ValueError):
+                    self.audit({**record, "cases": rows[:i] + rows[i + 1:]})
+            rows.append(rows[-1])
+            with self.assertRaises(ValueError):
+                self.audit(record)
+
+    def test_matrix_rejects_ambiguous_paths_missing_reads_and_unintended_fallbacks(self):
+        r = self.matrix(ssh=True)
+        with self.assertRaises(ValueError):
+            w.audit_project_matrix(self.data, lambda _: r, "linux")
+        empty, single, dual = r["cases"][:3]
+        a, b = r["libraries"].values()
+        for row, fields in (
+            (r, {"empty": [0, 2]}), (r, {"startedAt": "2025-12-01T00:00:00Z"}),
+            (r, {"defaultWithoutLinks": False}), (r["conversations"], {"P": ["p1"]}),
+            (r["cases"][-1], {"scanned": []}), (r["projects"]["D"], {"workspacePath": "relative"}),
+            (r["conversations"], {"P": ["p1", "m1"]}), (dual["reads"][1], {"viewRevision": "e" * 32}),
+            (r["projects"]["Q"], {"workspacePath": r"Y:\labs"}),
+            (r["projects"]["Q"], {"workspacePath": r"\\?\Y:\labs"}),
+            (r["projects"]["Q"], {"workspacePath": b["knowledgeRoot"]}),
+            (r["projects"]["M"], {"workspacePath": r"\\test\share\labs\missing\..\team"}),
+            (r["projects"]["Q"], {"id": "M"}), (a, {"knowledgeRoot": b["knowledgeRoot"]}),
+            (a, {"rootId": b["rootId"]}), (b, {"execution": a["execution"]}),
+            (empty, {"implicit": True}), (empty, {"reads": single["reads"]}), (empty, {"reads": {}}),
+            (single, {"main": None}), (dual, {"implicit": True}), (dual, {"active": ["Q"]}),
+            (dual, {"scanned": ["A"]}), (dual, {"reads": single["reads"] * 2}),
+            (dual["reads"][0], {"execution": a["execution"]}), (dual["reads"][1], {"revision": " "}),
+            (dual["reads"][1], {"rootId": b["rootId"]}), (dual["reads"][0], {"cardId": "another"}),
+            (dual["reads"][0], {"links": []}), (dual["reads"][1], {"docs": dual["reads"][0]["docs"]}),
+        ):
+            with self.subTest(fields=fields), patch.dict(row, fields), self.assertRaises(ValueError):
+                self.audit(r)
+
+
+class MultiQueryTest(unittest.TestCase):
+    def test_contrast_reuses_only_post_patrol_grants_and_cited_previews(self):
+        matrix = ProjectMatrixTest.matrix(ssh=True)
+        both, = [c for c in matrix["cases"] if c["project"] == "M" and len(c["active"]) == 3 and len(c["links"]) == 2]
+        data = {**ProjectMatrixTest.data, "nativeRequests": True, "cases": w.read(w.HERE / "cases.json")}
+        turn = {"invocation": "answer", "queries": [], "citations": [],
+                "reads": [{"role": "coder", "skill": "hs-knowledge-query", "invocation": "answer"}]}
+        row = {"id": "m1", "deployment": "windows-ssh", "mode": "native", "turns": [turn],
+               "question": data["cases"]["B12"]["contrastPrompt"], "origins": [], "hover": [],
+               "startedAt": "2026-01-01T02:00:01Z", "finishedAt": "2026-01-01T02:00:10Z",
+               "answer": "A 84 ms, B 80 ms"}
+        for label in ("A", "B"):
+            readback, = [r for r in both["reads"] if r["library"] == label]
+            root, card, revision = readback["rootId"], readback["cardId"], readback["viewRevision"]
+            uri = f"knowledge://{root}/card/{card}?revision={revision}&paragraph=2"
+            origin = {"card": card, "rootId": root, "revision": revision, "uris": [uri],
+                      "projectId": "M", "libraryId": matrix["libraries"][label]["id"], "executionId": "ssh",
+                      "libraryRevision": readback["revision"], "execution": readback["execution"]}
+            row["origins"].append(origin)
+            match = {**origin, "invocation": "answer", "requestRoot": origin["execution"],
+                     "contextPath": origin["execution"], "contextRoot": root}
+            turn["queries"].extend([{**match, "name": "knowledge_search"},
+                                    {**match, "name": "knowledge_read", "requestCard": card, "requestRevision": revision}])
+            turn["citations"].append({"invocation": "answer", "uri": uri})
+            row["answer"] += f" [{label}]({uri})"
+            row["hover"].append({"label": label, "uri": uri, "text": "80 ms / 84 毫秒" if label == "A" else "80ms"})
+        a, b = row["hover"]
+        row["hover"].append(dict(a))
+        w.audit_revisit(data, matrix, row)
+        for obj, fields in (
+            (row, {"deployment": "linux"}), (row, {"id": "p1"}), (row, {"startedAt": matrix["startedAt"]}),
+            (row, {"question": "other"}), (row, {"hover": [a, b]}), (row, {"hover": [a, b, b]}),
+            (row, {"answer": row["answer"].replace("84", "80")}), (b, {"text": a["text"]}),
+            (b, {"uri": a["uri"]}), (row["origins"][0], {"libraryRevision": "stale"}),
+            (turn, {"queries": turn["queries"][1:]}), (turn, {"citations": turn["citations"][:1]}),
+            (both["reads"][0], {"viewRevision": "0" * 32}),
+        ):
+            with self.subTest(fields=fields), patch.dict(obj, fields), self.assertRaises(ValueError):
+                w.audit_revisit(data, matrix, row)
+
+    def test_each_turn_needs_both_exact_origins_even_if_card_and_revision_are_equal(self):
+        card = "tx-profile1-peer-busy"
+        smoke = {"cardId": card, "visits": []}
+        turns = [{"invocation": i, "citations": []} for i in ("first", "follow", "short")]
+        row = {"group": "multiQuery", "mode": "native", "turns": turns, "origins": []}
+        turns[0]["reads"] = [{"skill": "hs-knowledge-query", "role": "coder", "invocation": "first"}]
+        turns[0]["queries"] = []
+        for label in ("A", "B"):
+            root = label.lower()*32
+            target = {"rootId": root, "execution": "/path/" + label, "libraryId": label,
+                      "libraryRevision": "grant-" + label, "projectId": "P"}
+            smoke["visits"].append({**target, "phase": "P-linked-" + label})
+            uri = f"knowledge://{root}/card/{card}?revision=same"
+            origin = {**target, "executionId": "remote", "uris": [uri], "card": card, "revision": "same"}
+            row["origins"].append(origin)
+            match = {**origin, "invocation": "first", "requestRoot": target["execution"],
+                     "contextPath": target["execution"], "contextRoot": root}
+            turns[0]["queries"].extend([{**match, "name": "knowledge_search"},
+                                       {**match, "name": "knowledge_read", "requestCard": card, "requestRevision": "same"}])
+            for turn in turns:
+                turn["citations"].append({"invocation": turn["invocation"], "uri": uri})
+
+        def audit(native=True):
+            return w.audit_multi_query({"nativeRequests": native}, {"sessions": [row]}, smoke)
+
+        self.assertEqual(audit(), "native")
+        for turn in turns:
+            with patch.dict(turn, citations=[turn["citations"][0]]), self.assertRaises(ValueError):
+                audit()
+        for q in turns[0]["queries"]:
+            for key in ("requestRoot", "contextPath", "executionId", "rootId", "revision"):
+                with patch.dict(q, {key: "other"}), self.assertRaises(ValueError):
+                    audit()
+        with self.assertRaises(ValueError):
+            audit(False)
+        row["mode"] = "aggregate"
+        first = turns[0]
+        batch = {"invocation": "first", "defaultScope": True, "searched": 2, "total": 2, "failures": 0}
+        first["searches"] = [batch]
+        first["queries"] = first["queries"][::2] + first["queries"][1::2]
+        for q in first["queries"]:
+            del q["requestRoot"]
+            if q["name"] == "knowledge_search":
+                q["searchIndex"] = 0
+                for key in ("execution", "executionId", "contextPath", "contextRoot"):
+                    del q[key]
+            else:
+                q["requestLibrary"] = q["libraryId"]
+        self.assertEqual(audit(False), "aggregate")
+        with self.assertRaises(ValueError):
+            audit()
+        for obj, fields in (
+            (batch, {"defaultScope": False}), (batch, {"searched": 1}), (batch, {"failures": 1}),
+            (batch, {"total": 3}), (first, {"searches": []}), (first["queries"][0], {"requestLibrary": "A"}),
+            (first["queries"][1], {"rootId": "a" * 32}), (first["queries"][-1], {"requestLibrary": "A"}),
+            (first["queries"][-1], {"contextPath": "/path/A"}), (first["queries"][-1], {"executionId": "other"})
+        ):
+            with self.subTest(fields=fields), patch.dict(obj, fields), self.assertRaises(ValueError):
+                audit(False)
+        for query in (first["queries"][1], first["queries"][-1]):
+            for key in ("execution", "contextPath", "contextRoot", "executionId"):
+                query.pop(key, None)
+        row["origins"][1].pop("executionId")
+        self.assertEqual(audit(False), "aggregate")
+        for change in ({"contextRoot": "a"*32}, {"contextPath": "/path/A"}, {"contextRoot": None},
+                       {"receiptExecutionId": ""}, {"executionId": None}):
+            with patch.dict(first["queries"][-1], change), self.assertRaises(ValueError):
+                audit(False)
+        with patch.dict(first["queries"][2], receiptExecutionId="other"), self.assertRaises(ValueError):
+            audit(False)
+
+        self.check_partial(smoke, row, first, batch)
+        first["searches"].append(batch.copy())
+        with patch.dict(first["queries"][1], searchIndex=1), self.assertRaises(ValueError):
+            audit(False)
+
+
+    def check_partial(self, smoke, row, first, batch):
+        data = {"nativeRequests": False, "linkedLibraries": {"candidate": True}, "sharedQuery": True,
+                "prepared": "2026-01-02T01:00:00Z"}
+        smoke["finishedAt"] = "2026-01-02T01:00:30Z"
+        row.update(id="conv_restored", createdAt="2026-01-02T01:03:00Z")
+        search = dict(batch, invocation="fault", searched=1, failures=1, failed=[{"libraryId": "B", "reason": "timeout"}])
+        turn = dict(first, invocation="fault", searches=[search], searchAttempts=1)
+        for key, values in (("queries", first["queries"][::2]), ("citations", first["citations"][:1]),
+                            ("reads", first["reads"])):
+            turn[key] = [dict(r, invocation="fault") for r in values]
+        attempt = {"id": "fault", "startedAt": "2026-01-02T01:01:00Z", "finishedAt": "2026-01-02T01:02:00Z"}
+        partial = dict(row, id="conv_fault", group="partialQuery", turns=[turn], invocations=[attempt],
+                       origins=row["origins"][:1])
+        proof = {"sessions": [row, partial], "cell": "linux-cold"}
+        log = [{"event": event, "library": lib, "invocationId": call, "at": f"2026-01-02T01:{stamp}Z"}
+               for call, event, lib, stamp in [
+                   ("fault", "resolve", "A", "01:01"), ("fault", "resolve", "B", "01:01"),
+                   ("fault", "held", "B", "01:01"), ("fault", "released", "B", "02:01"),
+                   ("first", "resolve", "A", "03:01"), ("first", "resolve", "B", "03:01")]]
+
+        def audit():
+            return w.audit_multi_query(data, proof, smoke, log)
+
+        self.assertEqual(audit(), "aggregate")
+        for obj, change in (
+            (proof, {"sessions": [row]}), (partial, {"id": row["id"]}),
+            (turn, {"searchAttempts": 2}), (turn, {"citations": [*turn["citations"], first["citations"][1]]}),
+            (log[2], {"library": "A"}), (log[3], {"event": "expired"}), (log[5], {"event": "held"}),
+            (log[4], {"invocationId": "foreign"}), (log[3], {"at": row["createdAt"].replace("03:", "04:")}),
+            (turn, {"queries": first["queries"]}), (turn, {"queries": turn["queries"][:1]}),
+            (search, {"defaultScope": False}), (search, {"searched": True}), (search, {"total": 1}),
+            (search, {"failed": []}), (search["failed"][0], {"libraryId": "A"}),
+            (search["failed"][0], {"reason": "unavailable"}), (row, {"createdAt": smoke["finishedAt"]}),
+            (attempt, {"finishedAt": data["prepared"]}), (batch, {"searched": 1})
+        ):
+            with self.subTest(change=change), patch.dict(obj, change), self.assertRaises(ValueError):
+                audit()
 
 
 class ReportTest(unittest.TestCase):
@@ -219,8 +539,12 @@ class ReportTest(unittest.TestCase):
                     self.put(base / phase / "restart/browser.json", {**common, "stage": "verify", "installs": 0})
             refusal = {"cli": "KNOWLEDGE_ROOT_UNAVAILABLE", "mcp": "KNOWLEDGE_UNCONFIGURED"}
             self.put(base / "commands.json", {"deployment": deployment, "fixture": cell, "startedAt": self.at,
+                     "mcp_exits": [0] * 5,
                      "root_isolation": {"clean": refusal, "legacy": refusal, "cli": ["seven", "three", "seven"],
                                         "mcp": ["seven", "three", "seven"]},
+                     "multi_root_isolation": {"pid": 42, "initializations": 1, "roots": ["a"*32, "b"*32],
+                         "sequence": ["seven", "three", "seven"], "parallel": ["three", "seven", "three", "seven"],
+                         "rejected": ["missing", "unbound"], "recovered": "seven", "sources": [7, 3]},
                      "collector": {"first_upload": 1, "repeated_upload": 0, "dashboard_reachable": True},
                      "status": "PASS", "cli": ["c"], "mcp": ["m"], "advertised_cli": ["c"], "advertised_mcp": ["m"],
                      "cli_version": pair["cli"], "mcp_version": pair["mcp"],
@@ -233,6 +557,13 @@ class ReportTest(unittest.TestCase):
                         for key in ("B08", "B09", "B12")]
             sessions[0]["citations"][0]["invocation"] = "first"
             sessions[0]["followUp"] = {"invocation": "second", "uris": ["B08"]}
+            for i, phase in enumerate(("passed", "failed", "passed")):
+                call = f"audit{i}"
+                audit = {"invocation": call, "phase": phase, "rootId": w.hashlib.sha256(cell.encode()).hexdigest()[:32]}
+                if i == 1:
+                    audit.update(sourceId="doc", path="docs-raw/specs/weekly.md", cards=["sirius"])
+                sessions.append({"id": cell + call, "group": "maintain", "audit": audit,
+                                 "reads": [{"skill": "hs-knowledge-maintain", "role": "coder", "invocation": call}]})
             self.put(base / "skills.json", {"status": "PASS", "skills": ["skill"], "capturedAt": self.at,
                      "candidateTree": "test", "cell": cell, "missing": [], "sessions": sessions})
             common = {"status": "PASS", "startedAt": self.at, "deployment": deployment, "cli_version": pair["cli"]}
@@ -289,7 +620,7 @@ class ReportTest(unittest.TestCase):
             self.put(checks_path, checks)
             skills_path = self.root / cell / "skills.json"
             skills = w.read(skills_path)
-            for session in skills["sessions"]:
+            for session in skills["sessions"][:3]:
                 session["citations"][0]["uri"] = f"knowledge://{main_root}/card/{session['queryCase']}?revision=r1"
             skills["sessions"][0]["followUp"]["uris"] = [skills["sessions"][0]["citations"][0]["uri"] + "&paragraph=2"]
             self.put(skills_path, {**skills, "queryRootId": main_root})
@@ -330,6 +661,7 @@ class ReportTest(unittest.TestCase):
                 other = preview or phase.startswith("Q")
                 visits.append({"phase": phase, "projectId": projects[phase[0]]["projectId"],
                                "libraryId": "B" if other else "A", "rootId": "b"*32 if other else main_root,
+                               "viewRevision": ("2" if other else "1") * 32,
                                "preview": preview, "mainRevision": "r3" if phase[0] == "P" else "r1",
                                "blocked": "KNOWLEDGE_READ_ONLY" if preview else None,
                                "docs": ["baseline-handbook.docx", "profile2-change.pdf"] if other else
@@ -339,6 +671,63 @@ class ReportTest(unittest.TestCase):
                 "status": "PASS", "startedAt": self.at, "finishedAt": self.at, "deployment": cell.rsplit("-", 1)[0],
                 "projects": projects, "visits": visits, "cardId": "tx-profile1-peer-busy", "added": ["Q", "R"]})
         self.preflight()
+
+    def test_association_grants_and_three_additional_visits_are_required_on_a_linked_host(self):
+        self.use_project_candidate()
+        data = w.read(self.root / "sources.json")
+        data["linkedLibraries"] = {"candidate": True}
+        record = w.read(self.cell / "project-smoke/project-smoke.json")
+        rebind = w.read(self.cell / "rebind/browser.json")
+        verify = w.read(self.cell / "verify/browser.json")
+        for browser in (rebind, verify):
+            browser["linkedLibraries"] = True
+            p = browser["projectProof"]
+            for item in [p, *p.get("visits", [])]:
+                item.update(linkedIds=[item["libraryId"]], libraryRevision="grant-" + item["mainRevision"])
+            w.audit_project(data, browser, "candidate")
+        with patch.dict(rebind["projectProof"]["visits"][2], libraryRevision="revoked"), self.assertRaises(ValueError):
+            w.audit_project(data, rebind, "candidate")
+        visits = record["visits"]
+        for v in visits:
+            v["execution"] = rebind["remoteRoot" if v["libraryId"] == "A" else "otherRemoteRoot"]
+            v["linkedIds"] = ["B"] if v["phase"].startswith("Q") else ["A"]
+            v["libraryRevision"] = None if v["preview"] else "grant-" + v["mainRevision"]
+
+        def audit():
+            return w.audit_project_smoke(data, lambda _: record, rebind, verify)
+
+        with self.assertRaises(ValueError):
+            audit()
+        for i, phase in ((0, "P-linked-A"), (1, "P-linked-B"), (0, "P-reloaded-A")):
+            visits.append({**visits[i], "phase": phase, "projectId": visits[0]["projectId"],
+                           "mainRevision": "r4", "linkedIds": ["A", "B"]})
+        self.assertEqual(audit()["visits"], 12)
+        q = visits[1]
+        receipt = {key: q[key] for key in ("projectId", "libraryId", "rootId", "viewRevision")}
+        record.update(initializedIndex="Q-B", indexRefresh=receipt)
+        receipt.update(mode="initializeOnly", revision=q["libraryRevision"])
+        self.assertEqual(audit()["indexRefresh"], "initializeOnly")
+        for key, wrong in (("mode", "full"), ("projectId", visits[0]["projectId"]), ("libraryId", "A"),
+                           ("rootId", visits[0]["rootId"]), ("viewRevision", visits[0]["viewRevision"]),
+                           ("revision", q["mainRevision"])):
+            with patch.dict(receipt, {key: wrong}), self.assertRaises(ValueError):
+                audit()
+        for key, wrong in (("linkedIds", ["A"]), ("execution", "/other"), ("libraryRevision", "revoked")):
+            with patch.dict(visits[-1], {key: wrong}), self.assertRaises(ValueError):
+                audit()
+
+    def test_manual_publication_uses_the_legacy_project_revision(self):
+        self.use_project_candidate()
+        record = w.read(self.cell / "project-smoke/project-smoke.json")
+        q = record["visits"][1]
+        receipt = {key: q[key] for key in ("projectId", "libraryId", "rootId", "viewRevision")}
+        receipt.update(mode="manual", revision=q["mainRevision"])
+        record.update(initializedIndex="Q-B", indexRefresh=receipt)
+        args = [w.read(self.root / "sources.json"), lambda _: record,
+                w.read(self.cell / "rebind/browser.json"), w.read(self.cell / "verify/browser.json")]
+        self.assertEqual(w.audit_project_smoke(*args)["indexRefresh"], "manual")
+        with patch.dict(receipt, revision="expired"), self.assertRaises(ValueError):
+            w.audit_project_smoke(*args)
 
     def test_global_upgrade_to_project_preserves_matrix_and_records_install_latency(self):
         self.use_project_candidate()
@@ -426,6 +815,7 @@ class ReportTest(unittest.TestCase):
         self.use_project_candidate()
         file = "project-smoke/project-smoke.json"
         self.check_rejections([
+            ("skills.json", lambda d: [s["audit"].update(rootId="b"*32) for s in d["sessions"][3:]]),
             ("checks.json", lambda d: d["B07"]["proofs"].pop("lateEdit")),
             ("checks.json", lambda d: d["B07"]["proofs"].pop("directoryErrors")),
             ("checks.json", lambda d: d["B08"]["proofs"].pop("revisitCitation")),
@@ -434,6 +824,10 @@ class ReportTest(unittest.TestCase):
             ("checks.json", lambda d: d["B14"]["proofs"].pop("sharedUsage")),
             ("checks.json", lambda d: d["U05"]["proofs"].pop("independentAccount")),
             (file, lambda d: d.update(initializedIndex="P-A")),
+            (file, lambda d: d.update(initializedIndex="Q-B")),
+            (file, lambda d: d.update(indexRefresh={})),
+            (file, lambda d: d["visits"][2].update(viewRevision="f" * 32)),
+            (file, lambda d: d["visits"][3].pop("viewRevision")),
             (file, lambda d: d.update(added=["P"])),
             (file, lambda d: d.update(deployment="linux")),
             (file, lambda d: d.update(startedAt="2026-01-02T00:55:00Z")),
@@ -509,6 +903,9 @@ class ReportTest(unittest.TestCase):
             ("commands.json", lambda d: d["steps"].pop()),
             ("commands.json", lambda d: d["advertised_cli"].append("new")),
             ("commands.json", lambda d: d.pop("root_isolation")),
+            ("commands.json", lambda d: d.pop("multi_root_isolation")),
+            ("commands.json", lambda d: d.pop("mcp_exits")),
+            ("commands.json", lambda d: d["mcp_exits"].append(1)),
             ("commands.json", lambda d: d["root_isolation"]["legacy"].update(mcp="ok")),
             ("commands.json", lambda d: d["root_isolation"]["cli"].__setitem__(1, "seven")),
             ("commands.json", lambda d: d.update(fixture="windows-ssh-cold")),
@@ -518,6 +915,10 @@ class ReportTest(unittest.TestCase):
             ("skills.json", lambda d: d["sessions"].pop()),
             ("skills.json", lambda d: d["sessions"][1].update(queryCase="B08")),
             ("skills.json", lambda d: d["sessions"][2].update(citations=[])),
+            ("skills.json", lambda d: d["sessions"][3].pop("audit")),
+            ("skills.json", lambda d: d["sessions"][4]["audit"].update(cards=[])),
+            ("skills.json", lambda d: d["sessions"][4]["reads"][0].update(invocation="other")),
+            ("skills.json", lambda d: d["sessions"][5]["audit"].update(invocation="audit0")),
             ("samples.json", lambda d: d.update(archive_sha256="0"*64)),
             ("samples.json", lambda d: d.update(test_commit="0"*40)),
             ("samples.json", lambda d: d.update(raw=7)),

@@ -154,7 +154,7 @@ function environment(config, inherited = process.env) {
   return env;
 }
 
-function start(config, filename) {
+function start(config, filename, beforeMaster) {
   if (fs.existsSync(config.stopFile)) throw new Error('Host has a stop marker; inspect it before restarting');
   if (fs.existsSync(config.stateFile)) {
     const previous = JSON.parse(fs.readFileSync(config.stateFile, 'utf8'));
@@ -171,6 +171,7 @@ function start(config, filename) {
   process.chdir(config.site);
   const state = { schemaVersion: 1, pid: process.pid, status: 'starting', config: path.resolve(filename), url: `http://${config.host}:${config.port}`, home: config.home, startedAt: new Date().toISOString() };
   const save = () => fs.writeFileSync(config.stateFile, JSON.stringify(state, null, 2));
+  beforeMaster?.();
   save();
   const application = require(path.join(config.site, 'src/master/master.js'));
   const timer = setInterval(() => {
@@ -199,4 +200,4 @@ if (require.main === module) {
   }
 }
 
-module.exports = { loadConfig, environment };
+module.exports = { loadConfig, environment, start };

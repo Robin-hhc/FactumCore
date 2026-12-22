@@ -4,7 +4,8 @@ const assert = require('node:assert/strict');
 const http = require('node:http');
 const { execFileSync } = require('node:child_process');
 const path = require('node:path');
-const { candidateFiles, candidateStart, collect, inspect, validate, verifiedQuery } = require('./skills.cjs');
+const { candidateFiles, candidateStart, collect, inspect, inspectMulti, inspectLinked, validate, verifiedQuery } = require('./skills.cjs');
+const { checkPreview, targetsFor } = require('./project-revisit.cjs');
 const routes = require('./routes.json');
 const cases = require('./cases.json');
 const query = 'hs-knowledge-query';
@@ -65,6 +66,223 @@ test('same-call query must retrieve and cite a real hit from Knowledge MCP', asy
     }
 });
 
+test('B12 requires the sole mixed workspace, fresh grants and distinct preview bodies', () => {
+    const libraries = { A: { id: 'a', knowledgeRoot: '/in/A', rootId: 'a'.repeat(32) },
+        B: { id: 'b', knowledgeRoot: '/out/B', rootId: 'b'.repeat(32) } };
+    const candidates = Object.values(libraries).map(c => ({ ...c, revision: 'grant' }));
+    const project = { id: 'M', workspacePath: '/in', mainId: null, linkedIds: ['a', 'b'], candidates };
+    const scope = { projectId: 'M', status: 'unconfigured', libraries: candidates };
+    const reads = ['B', 'A'].map(library => ({ library, rootId: libraries[library].rootId, revision: 'grant',
+        viewRevision: '1'.repeat(32), cardId: 'tx-profile1-peer-busy', execution: libraries[library].knowledgeRoot }));
+    const matrix = { status: 'PASS', projects: { M: project }, libraries,
+        cases: [{ project: 'M', active: ['P', 'Q', 'M'], links: ['A', 'B'], reads }] };
+    assert.deepEqual(targetsFor(matrix, [project], scope).map(t => t.libraryId), ['a', 'b']);
+    assert.throws(() => targetsFor(matrix, [project, project], scope));
+    assert.throws(() => targetsFor(matrix, [project], { ...scope, projectId: 'Q' }));
+    reads[0].revision = 'stale';
+    assert.throws(() => targetsFor(matrix, [project], scope));
+    checkPreview('A', '80 ms / 84毫秒');
+    checkPreview('B', '80ms');
+    assert.throws(() => checkPreview('B', '80 ms / 84 ms'));
+    assert.throws(() => checkPreview('A', '80 ms / 184 ms'));
+});
+
+test('B08 and B12 prove native or single project-wide search and retain both exact links', async t => {
+    const targets = ['A', 'B'].map(id => ({ phase: 'P-linked-' + id, projectId: 'P', libraryId: id,
+        rootId: id.toLowerCase().repeat(32), execution: '/linux/' + id, libraryRevision: 'grant-' + id }));
+    const smoke = { status: 'PASS', visits: targets, projects: { P: { projectId: 'P' } }, cardId: 'tx-profile1-peer-busy' };
+    const calls = cases.B08.multiPrompts.map((_, i) => ({ ...invocation, id: 'turn' + i, triggerMessageId: 'u' + i }));
+    function rows(native) {
+        const links = targets.map(t => '[busy](knowledge://' + t.rootId + '/card/' + smoke.cardId + '?revision=same)');
+        const first = [read];
+        const aggregate = mcp('knowledge_search', 'searched', { matches: [], searched: 2, total: 2, failures: [] });
+        if (!native) first.push({ ...aggregate, toolParams: { query: 'busy' } });
+        for (const t of targets) {
+            const meta = { view_revision: 'same', root_id: t.rootId, knowledge_root: t.execution,
+                context: { root_id: t.rootId, knowledge_root: t.execution, execution_id: 'ssh-1' },
+                ...(!native && { library_id: t.libraryId }) };
+            const target = native ? { knowledge_root: t.execution } : { library_id: t.libraryId };
+            const search = mcp('knowledge_search', 'searched', { ...meta, matches: [{ card_id: smoke.cardId }] });
+            const result = mcp('knowledge_read', 'read', { ...meta, card_id: smoke.cardId, body: 'busy',
+                citation_uri: 'knowledge://' + t.rootId + '/card/' + smoke.cardId + '?revision=same' });
+            if (native) first.push({ ...search, toolParams: { ...target, query: 'busy' } });
+            else aggregate.result.data.matches.push({ card_id: smoke.cardId, library_id: t.libraryId,
+                root_id: t.rootId, view_revision: 'same' });
+            first.push({ ...result, toolParams: { ...target, card_id: smoke.cardId, view_revision: 'same' } });
+        }
+        return cases.B08.multiPrompts.flatMap((content, i) => [
+            { id: 'u' + i, senderType: 'user', content },
+            reply(i === 0 ? first : i === 1 ? [{ type: 'tool', status: 'success', toolName: 'Command' }] : [],
+                { invocationId: calls[i].id, id: 'm' + i, content: links.join(' ') })]);
+    }
+    const check = (input, native) => inspectMulti(input, () => source, candidate, calls, smoke, native);
+    for (const native of [true, false]) {
+        assert.equal((await check(rows(native), native)).mode, native ? 'native' : 'aggregate');
+        const contrast = rows(native).slice(0, 2);
+        contrast[0].content = cases.B12.contrastPrompt;
+        const after = visits => inspectLinked(contrast, () => source, candidate, calls, visits, native,
+            [cases.B12.contrastPrompt], smoke.cardId);
+        assert.equal((await after(targets)).turns.length, 1);
+        await assert.rejects(after([{ ...targets[0], viewRevision: 'outdated' }, targets[1]]));
+        await assert.rejects(check(contrast, native));
+        // Codex through the OpenFlow gateway records an MCP envelope in toolParams.
+        const wrapped = rows(native);
+        for (const b of wrapped[1].blocks.slice(1)) {
+            b.toolParams = { ...b.mcpIdentity, arguments: b.toolParams, status: 'in_progress' };
+        }
+        assert.equal((await check(wrapped, native)).mode, native ? 'native' : 'aggregate');
+        const firstRead = wrapped[1].blocks[2].toolParams;
+        Object.assign(firstRead, firstRead.arguments);
+        firstRead.arguments = wrapped[1].blocks.at(-1).toolParams.arguments;
+        await assert.rejects(check(wrapped, native));
+        await assert.rejects(check(rows(native), !native));
+        for (const mutate of [
+            r => { r[1].blocks[3] = r[1].blocks[1]; },
+            r => { r[1].blocks.at(-1).toolParams = r[1].blocks[2].toolParams; },
+            r => { r[1].blocks.at(-1).toolParams.view_revision = 'old'; },
+            r => { r[1].blocks.at(-1).result.data.context.knowledge_root = '/linux/A'; },
+            r => { r[3].blocks = []; },
+            r => { r[3].content = r[3].content.split(' ')[0]; },
+            r => { r[5].content = r[5].content.replace('same', 'old'); }
+        ]) {
+            const input = rows(native);
+            mutate(input);
+            await assert.rejects(check(input, native));
+        }
+    }
+    const legacy = rows(false);
+    for (const b of legacy[1].blocks.slice(2)) {
+        delete b.result.data.knowledge_root;
+        delete b.result.data.context;
+    }
+    assert.equal((await check(legacy, false)).mode, 'aggregate');
+    // Older adapters may identify the root without declaring an execution ID.
+    // A supplied path or ID must still agree with the selected library.
+    const partial = structuredClone(legacy);
+    partial[1].blocks[2].result.data.context = { root_id: targets[0].rootId };
+    partial[1].blocks[3].result.data.context = { knowledge_root: targets[1].execution };
+    assert.equal((await check(partial, false)).mode, 'aggregate');
+    for (const context of [{ root_id: targets[0].rootId }, { knowledge_root: targets[0].execution },
+        { root_id: null }, { knowledge_root: null }]) {
+        const input = structuredClone(legacy);
+        input[1].blocks.at(-1).result.data.context = context;
+        await assert.rejects(check(input, false), /Missing scoped search/);
+    }
+    for (const native of [true, false]) {
+        const input = rows(native).slice(0, 2);
+        input[0].content = cases.B12.contrastPrompt;
+        const after = () => inspectLinked(input, () => source, candidate, calls, targets, native,
+            [cases.B12.contrastPrompt], smoke.cardId);
+        const receipt = input[1].blocks.at(-1).result.data;
+        receipt.execution_id = 'ssh-1';
+        assert.equal((await after()).origins[1].executionId, 'ssh-1');
+        for (const other of ['ssh-2', '', null, 1]) {
+            receipt.execution_id = other;
+            await assert.rejects(after(), /Missing scoped search/);
+        }
+        delete receipt.execution_id;
+        for (const invalid of ['', null, 1]) {
+            receipt.context.execution_id = invalid;
+            await assert.rejects(after(), /Missing scoped search/);
+        }
+    }
+    // Cold B08. The same normal answer must not stand in for a real partial response.
+    function timeout() {
+        const input = rows(false).slice(0, 2);
+        input[0].content = cases.B08.partialPrompt;
+        const message = input[1];
+        const search = message.blocks[1].result.data;
+        search.matches.pop();
+        search.searched = 1;
+        search.failures = [{ library_id: targets[1].libraryId, reason: 'timeout' }];
+        message.blocks.pop();
+        message.content = message.content.split(' ')[0];
+        return input;
+    }
+    const inspectPartial = input => inspectMulti(input, () => source, candidate, calls, smoke, false, true);
+    const observed = await inspectPartial(timeout());
+    assert.deepEqual(observed.origins.map(o => o.libraryId), [targets[0].libraryId]);
+    assert.equal(observed.turns[0].searchAttempts, 1);
+    for (const change of [
+        (s, m) => { m.blocks.push({ ...m.blocks[1], status: 'error' }); },
+        (s, m) => { m.blocks.push(rows(false)[1].blocks.at(-1)); },
+        (s, m) => { m.content = rows(false)[1].content; },
+        (s, m) => { m.blocks[1].toolParams.library_id = targets[0].libraryId; },
+        s => { s.failures = []; },
+        s => { s.failures[0].library_id = targets[0].libraryId; },
+        s => { s.failures[0].reason = 'unavailable'; },
+        s => { s.searched = 2; },
+        s => { s.total = 1; },
+        s => { s.matches[0].view_revision = 'other'; }
+    ]) {
+        const input = timeout();
+        change(input[1].blocks[1].result.data, input[1]);
+        await assert.rejects(inspectPartial(input));
+    }
+    await t.test('only a shared cold candidate requires an independent partial session from P', async ctx => {
+        const server = http.createServer((req, res) => {
+            const { pathname, searchParams } = new URL(req.url, 'http://localhost');
+            const id = searchParams.get('convId') || pathname.split('/')[3];
+            const slow = id === 'conv_partial';
+            const send = data => res.end(JSON.stringify(data));
+            if (pathname.endsWith('/messages')) {
+                const messages = slow ? timeout() : rows(false);
+                if (slow) messages[1].invocationId = 'partial';
+                send({ messages, messagesPage: { total: messages.length } });
+            } else if (pathname.endsWith('/invocations')) {
+                send({ records: slow ? [{ ...calls[0], id: 'partial' }] : calls, pagination: { totalPages: 1 } });
+            } else if (pathname.endsWith('/openflow-ask-user')) send({ requests: [] });
+            else if (pathname.endsWith('/tool-results/ref1')) send({ result: source });
+            else send({ conversation: { id, createdAt: Date.parse(current.finishedAt) + 1, workspacePath: '/P' } });
+        });
+        await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+        ctx.after(() => server.close());
+        const config = { ...manifest, projectBinding: { candidate: true }, linkedLibraries: { candidate: true },
+            sharedQuery: true, nativeRequests: false };
+        const verified = { stage: 'verify', status: 'PASS', projectBinding: true,
+            projectProof: { rootId: targets[0].rootId, projectId: 'P' } };
+        const sessions = { multiQuery: ['conv_full'] };
+        const run = upgrade => collect('http://127.0.0.1:' + server.address().port, config, sessions,
+            upgrade, verified, { ...smoke, projects: { P: { projectId: 'P', workspacePath: '/P' } } });
+        await assert.rejects(run(), /slow-library conversation/);
+        assert.equal((await run(current)).sessions.length, 1);
+        sessions.partialQuery = ['conv_full'];
+        await assert.rejects(run(), /duplicate conversation/);
+        sessions.partialQuery = ['conv_partial'];
+        const proof = await run();
+        assert.deepEqual(proof.sessions.map(s => [s.group, s.origins.length]), [['multiQuery', 2], ['partialQuery', 1]]);
+    });
+    const retry = rows(false);
+    const empty = structuredClone(retry[1].blocks[1]);
+    empty.result.data.matches = [];
+    empty.toolParams.query = 'unknown';
+    retry[1].blocks.splice(1, 0, empty);
+    assert.equal((await check(retry, false)).mode, 'aggregate');
+    empty.toolParams.library_id = 'A';
+    await assert.rejects(check(retry, false));
+    for (const mutate of [
+        s => { s.toolParams.library_id = 'A'; },
+        s => { s.toolParams.knowledge_root = null; },
+        s => { delete s.toolParams; },
+        s => { s.result.data.searched = 1; },
+        s => { s.result.data.total = 3; },
+        s => { s.result.data.failures = [{ library_id: 'B', reason: 'timeout' }]; },
+        s => { s.result.data.matches[1].library_id = 'A'; },
+        s => { delete s.result.data.matches[1].view_revision; s.result.data.view_revision = 'same'; },
+        (s, blocks) => {
+            // Two keyword searches each hitting only one library must not be stitched together.
+            const copy = structuredClone(s);
+            copy.result.data.matches.shift();
+            s.result.data.matches.pop();
+            blocks.splice(2, 0, copy);
+        }
+    ]) {
+        const input = rows(false);
+        mutate(input[1].blocks[1], input[1].blocks);
+        await assert.rejects(check(input, false));
+    }
+});
+
 test('MCP envelopes, JSON text and deferred results keep their failure semantics', async () => {
     const run = async (transform, search = hit.result) => {
         const rows = [reply([read, { ...hit, result: transform(search) }, { ...card, resultRef: 'card' }])];
@@ -87,6 +305,54 @@ test('MCP envelopes, JSON text and deferred results keep their failure semantics
 });
 
 const mainRoot = '0123456789abcdef0123456789abcdef';
+
+async function auditRows(change = () => {}) {
+    const skill = 'hs-knowledge-maintain';
+    const files = candidateFiles({ [skill]: git('rev-parse', 'HEAD:himate/himate-skills/skills/' + skill + '/SKILL.md') });
+    const load = { ...read, toolParams: { command: 'cat skills/' + skill + '/SKILL.md' } };
+    const context = { root_id: mainRoot };
+    const clear = mcp('knowledge_maintain_audit', 'passed', { findings: [], context });
+    const source = { source_id: 'doc-001', path: 'docs-raw/specs/weekly.md' };
+    const failed = { status: 'failed', phase: 'failed', cli_exit_code: 1,
+        data: { findings: [{ code: 'SOURCE_MISSING', ...source }] } };
+    const gap = { ...clear, status: 'error', resultRef: 'missing' };
+    const linked = { ...mcp('knowledge_source_list', 'listed', { context, source, cards: [{ id: 'generated-card' }] }),
+        toolParams: { arguments: { source_id: source.source_id } } };
+    const turns = [[load, clear], [load, gap, linked], [load, clear]];
+    change({ turns, failed, gap, linked });
+    return Promise.all(turns.map(async (tools, i) => {
+        const call = { ...invocation, id: 'audit' + i };
+        const messages = [{ senderType: 'user', id: 'u' }, reply(tools, { invocationId: call.id })];
+        const result = ref => ref === 'missing' ? { isError: true, structuredContent: failed } : files(skill).body;
+        return { group: 'maintain', createdAt: i, ...await inspect(messages, result, files, [call], true) };
+    }));
+}
+
+test('B13 requires actual ordinary MCP audits before, during and after hiding the cited original', async () => {
+    const accepted = rows => !validate(rows, ['hs-knowledge-maintain'], mainRoot).missing.some(s => s.startsWith('B13'));
+    const rows = await auditRows();
+    assert.equal(accepted(rows), true);
+    assert.deepEqual(rows[1].audit.cards, ['generated-card']);
+    assert.equal(accepted(rows.slice(0, 2)), false);
+    assert.equal(accepted([rows[0], rows[1], rows[0]]), false);
+    assert.equal(accepted(rows.toReversed()), false);
+    rows[1].reads[0].invocation = 'foreign';
+    assert.equal(accepted(rows), false);
+    for (const change of [
+        ({ turns }) => turns[0].pop(),
+        ({ turns }) => turns[1].shift(),
+        ({ gap }) => { gap.mcpIdentity.serverName = 'unrelated'; },
+        ({ gap }) => { delete gap.mcpIdentity; gap.toolName = 'Command'; },
+        ({ failed }) => { failed.phase = 'blocked'; },
+        ({ failed }) => { failed.data.findings[0].code = 'SOURCE_UNAVAILABLE'; },
+        ({ failed }) => { failed.data.findings[0].path = 'docs-raw/other.md'; },
+        ({ linked }) => { linked.toolParams.arguments.source_id = 'other'; },
+        ({ linked }) => { linked.result.data.source.source_id = 'other'; },
+        ({ linked }) => { linked.result.data.cards = []; },
+        ({ linked }) => { linked.result.data.context.root_id = 'b'.repeat(32); },
+    ]) assert.equal(accepted(await auditRows(change)), false, String(change));
+});
+
 test('project query ties the actual citation, card and revision to the verified main', async () => {
     const base = 'knowledge://' + mainRoot + '/card/%E5%8D%8F%E8%AE%AE%3Aretry?revision=v%202%2Fa';
     const check = async link => {
@@ -180,8 +446,9 @@ test('each weekly question needs its own relevant search, read and final citatio
 });
 
 test('a reviewer read in L cannot substitute for the independent reviewer in P', async () => {
-    const proof = ['setup', 'maintain', 'capture', 'commit'].map(group => ({ group,
+    const proof = ['setup', 'capture', 'commit'].map(group => ({ group,
         reads: [{ skill: 'hs-knowledge-' + group, role: 'coder' }] }));
+    proof.push(...await auditRows());
     for (const id of ['B08', 'B09', 'B12']) proof.push(await queryRow(id));
     for (const group of ['ingest', 'lint']) {
         const nodes = Object.entries(routes['hs-knowledge-' + group]);
@@ -224,6 +491,10 @@ test('upgrade requires the current update receipt and excludes older conversatio
     const report = await run();
     assert.equal(report.status, 'INCOMPLETE'); // Only query was sent to this fixture.
     assert.equal(report.sessions[0].calls, 2);
+    assert.equal(report.sessions[0].createdAt, new Date(createdAt).toISOString());
+    const firstCall = report.sessions[0].invocations.find(c => c.id === invocation.id);
+    assert.equal(firstCall.startedAt, new Date(invocation.startedAt).toISOString());
+    assert.equal(firstCall.finishedAt, new Date(invocation.finishedAt).toISOString());
     assert.equal(verifiedQuery(report.sessions[0]), true);
     assert.equal(report.sessions[0].queryCase, 'B08');
     assert.deepEqual(report.missing.filter(s => /^B\d+/u.test(s)).map(s => s.slice(0, 3)), ['B09', 'B12']);

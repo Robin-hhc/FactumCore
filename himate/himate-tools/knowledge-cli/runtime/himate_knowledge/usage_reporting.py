@@ -1,4 +1,4 @@
-"""Explicit daily reporting of account-local cumulative usage; never on query paths."""
+"""Explicit daily reporting of per-root cumulative usage; never on query paths."""
 
 from __future__ import annotations
 
@@ -25,10 +25,10 @@ def _now(now=None):
 
 
 def _database(tool_root):
-    path = usage._path(tool_root).with_name('usage-reporting.sqlite')
-    if path.is_symlink() or (path.exists() and getattr(path.lstat(), 'st_file_attributes', 0) & 0x400):
-        raise NodeError('USAGE_REPORTING_UNAVAILABLE', 'Reporting state must use an ordinary local file')
-    return path
+    try:
+        return usage.account_file(tool_root, 'usage-reporting.sqlite')
+    except NodeError as error:
+        raise NodeError('USAGE_REPORTING_UNAVAILABLE', 'Reporting state must use an ordinary local file') from error
 
 
 @contextmanager
@@ -131,8 +131,8 @@ def export_snapshots(root, tool_root, request):
         raise NodeError('INVALID_USAGE_REQUEST', 'Unsupported export options')
     root = _root(root)
     identity = _identity(request)
-    path, key = usage._path(tool_root), usage.root_key(root)
-    if not path.exists():
+    path, key, incomplete = usage.readable_store(root, tool_root)
+    if path is None:
         return {'snapshots': [], 'state': 'not_recorded'}
     from .usage_collection_protocol import validate_snapshot
     snapshots = []
@@ -144,7 +144,7 @@ def export_snapshots(root, tool_root, request):
                     raise NodeError('USAGE_EXPORT_BUSY', 'Usage snapshot is busy; retry reporting later')
             # SQLite backup takes brief page locks, releasing the live store
             # before card serialization/validation. Holding a read transaction
-            # through slow exports would block the existing 50 ms writers.
+            # through slow exports would block concurrent writers.
             with closing(sqlite3.connect(path.as_uri() + '?mode=ro', uri=True, timeout=0.05)) as live:
                 live.backup(db, pages=64, progress=progress, sleep=0.005)
             db.execute('BEGIN')
@@ -161,7 +161,7 @@ def export_snapshots(root, tool_root, request):
                 payload = {'schema_version': '1.0', **identity,
                            'source': {'store_id': store, 'root_key': key, 'revision': source[0], 'recorded_since': source[1]},
                            'coverage': {'citations': 'observed' if observed else 'unobserved',
-                                        'incomplete': path.with_name('usage-gap-' + key).exists()},
+                                        'incomplete': incomplete},
                            'day': day, 'totals': {'searches': searches, 'empty_searches': empty, 'reads': reads, 'citations': citations},
                            'cards': cards}
                 snapshots.append(validate_snapshot(payload))

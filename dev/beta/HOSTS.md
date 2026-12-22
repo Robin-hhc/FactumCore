@@ -50,6 +50,8 @@ python -m zipfile -e factumcore-candidate.zip dist-candidate
 
 在宿主与 Linux 执行端分别解压控制包。包内带冻结的验收脚本、夹具、宿主启动器和配套工具的安装策略。控制脚本独立于待测版本。夹具只在 Linux 执行端生成，目标目录事先不存在，需提供 findmnt。
 
+两端均核对 `archives.json` 的 `control.zip` 摘要。`sources.json` 的 `controls` 固定控制脚本和依赖摘要，包括 `dev/acceptance/openflow.cjs` 的会话读取逻辑、`dev/beta/operations.py` 的 stdio 客户端与 `dev/beta/mcp_benchmark.py`。只解压一次到空目录，不用旧控制包或单独复制某一个脚本补齐。包内的能力判据跟随准备时选定的两个提交，能力版本以生成的各格配置为准。
+
 ```sh
 python3.12 -m zipfile -e control.zip control
 python3.12 control/dev/beta/fixture.py prepare /srv/beta/week/linux-cold/fixtures
@@ -196,6 +198,13 @@ node control/dev/openflow_host.cjs launch.json
 2. Windows 格按周验收顺序，在 MCP Hub 的 SSH MCP 启用本格连接，配置对应 SSH 地址、端口、账户和主机指纹，增加上表的 Windows 前缀与 Linux 前缀。测试连接、保存。若实际规范路径使用 UNC，再为同一共享添加对应 UNC 前缀。会话可使用本地空工作区，由 Agent 经 SSH MCP 读取远端真实 code 文件。记录该选择和执行端路径，禁止在映射盘执行 CLI。
 3. 项目版在 P、Q、R 三个不同的可写工作区分别创建空会话，保留宿主实际记录的绝对路径。Windows 可选三个独立的本地空目录，代码和知识根仍在 Linux。直接使用共享目录时先验证创建会话成功。旧全局版升级时保留 P 的原会话，缺少的 Q、R 在候选宿主补建。旧宿主可能不保存创建请求里的工作区，需在会话配置中设置并重新打开核对。脚本准备空会话时可用 `POST /api/conversations/:id/workspace` 写入 `workspacePath`，回读该会话确认。恢复副本单独创建 P。不要预写项目配置或绑定。
 4. 交给 [browser.cjs](browser.cjs) 或实际页面。Windows 格的 root、otherRoot 使用映射盘或 UNC，remoteRoot、otherRemoteRoot 填实际 Linux 路径，Linux 格直接用本机绝对路径。按[周验收](../../docs/acceptance/weekly-beta.md)填写各工作区并完成重启及三项目检查。只运行一套业务宿主和一个模型流程。
+5. `linkedLibraries` 为真时，通过「管理关联」添加候选并保存勾选的库。先完成单库换绑和候选预览，再由 `project-smoke.cjs` 为 P 同时关联 A、B。Q 关联 B，R 关联 A。保留 P 的双库状态用于三轮提问，原单库问题在 R 执行。两库执行根都要在相应 Linux 账户中可访问，逐库比对映射、授权和实读结果。不要把 Windows 路径直接发给 Linux MCP。`nativeRequests` 为真时，业务工具逐次传 `knowledge_root`。为假时，模型默认一次无根搜索，按命中项的 `library_id` 读卡和回源。底层 MCP 进程数不能代替模型调用证据。
+
+### Windows 会话的证据检查
+
+首轮问答后，打开命令详情确认中文 Skill 正文可读。部分无窗口 PowerShell 会将非 ASCII 文本输出为问号，文件名和调用状态仍然正常。检查该测试角色的文件读取方式，改用明确输出 UTF-8 的读取方式（如 Node 的 `fs.readFileSync(file, 'utf8')`），新开会话重测。记录调整，保留原回执。采集器要求冻结正文匹配，不接受仅出现 Skill 名称的结果。
+
+检索和读卡成功后，另核查回源工具能否读取文件。若 SSH 工具被宿主审批策略拒绝，保留拒绝信息并单列未核验的来源。通过知识卡页面打开源码或下载原件可以验证用户通路，不能据此认定模型读过原件。不要为通过测试关闭审批。
 
 ## 6. 保留现场、升级和收尾
 

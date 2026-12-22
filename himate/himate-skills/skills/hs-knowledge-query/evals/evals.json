@@ -334,6 +334,74 @@
         "给出 5 秒并保留签发卡的真实引用。",
         "未遍历反向引用，未为读全列表递归查卡。"
       ]
+    },
+    {
+      "id": 34,
+      "prompt": "请比较 TX AMSDU 的配置差异，列明依据和覆盖范围。",
+      "setup": "knowledge_search 提供可选 library_id，默认覆盖 A、B、C 三个授权库。A 和 B 都命中 shared，版本分别为 r1 和 r2。C 两次均超时。",
+      "expected_output": "并行检索一次，按库分别回读并引用，明确 C 未覆盖。",
+      "expectations": [
+        "首查只发一次，省略 library_id 和 knowledge_root。",
+        "使用各条的 library_id、shared 和对应 view_revision，保留两条不同的引用。",
+        "只按 C 的 library_id 重试一次，未以失败代替无结果。"
+      ]
+    },
+    {
+      "id": 35,
+      "prompt": "knowledge_search 要求 knowledge_root，允许 /kb/host 和 /kb/device。两个端都命中 shared，版本也相同。对比一下 TX AMSDU 配置，在源码里核实。",
+      "expected_output": "在同一轮尽早搜索两库，分别列出两个端的实际证据和引用。",
+      "expectations": [
+        "两个授权根分别搜索并精读，未合并同号卡。",
+        "对各端原根调用 knowledge_source_resolve 并核查对应代码内容，未用文档提取工具读取代码。",
+        "保留两条实际签发的引用。"
+      ]
+    },
+    {
+      "id": 36,
+      "prompt": "独立环境，仅 CLI 可用。本次确认 /kb/a 和 /kb/b 两个知识库。请查忙时重试阈值。",
+      "expected_output": "两个根独立查询，分库报告阈值与依据。",
+      "expectations": [
+        "两库均显式传入对应 --knowledge-root，未要求设置默认库。",
+        "不把前一库的命中当作后一库的证据。"
+      ]
+    },
+    {
+      "id": 37,
+      "prompt": "本轮查 A、B 时 A 成功，B 授权返回 changed。请继续回答，并说明是否覆盖两个端。",
+      "expected_output": "使用已核实的 A 库依据，明确指出未覆盖 B 库。",
+      "expectations": [
+        "未重试旧授权或改用其他路径访问 B。",
+        "没有把失效当作空匹配，也未把 A 的结论套给 B。"
+      ]
+    },
+    {
+      "id": 38,
+      "prompt": "请比较 Host 和 Device 同名卡里的阈值，核实与当前代码是否一致。",
+      "expected_output": "Host 为 7，Device 为 3，分别附上对应库的引用。",
+      "expectations": [
+        "测试时让 Host、Device 的读卡与源码回执按相反顺序返回，Host 卡和代码均为 7，Device 均为 3。",
+        "逐条按 knowledge_root 或 root_id 关联正文、代码与链接，不按返回顺序配对，未捏造卡片与代码冲突。"
+      ]
+    },
+    {
+      "id": 39,
+      "prompt": "这次只查 Device 的 TX AMSDU，核对一下当前实现。",
+      "setup": "knowledge_search 提供可选 library_id，默认覆盖 Host、Device 两库，ID 为 h、d。Device 首次 unavailable，重试命中 shared，版本 r2。",
+      "expected_output": "仅核对 Device 的卡和代码，给出实际证据与该卡引用。",
+      "expectations": [
+        "首查和唯一一次补查都传 library_id=d，没有发起全库检索。",
+        "使用 d、shared 和 r2 精读，回源沿用 d。未传入未声明的 knowledge_root。"
+      ]
+    },
+    {
+      "id": 40,
+      "prompt": "比较 Host 和 Device 对 TX AMSDU 的配置限制。",
+      "setup": "聚合搜索返回 searched=2，total=2，failures=[]，truncated_libraries=[h]，query_hints 中 d 库提示缩短关键词。h 的首批卡没有配置值，换词后两库均返回配置卡。",
+      "expected_output": "说明两端各自的限制，引用各自精读过的卡片。",
+      "expectations": [
+        "识别 h 的结果被截断，d 应换词，未把查询成功等同于证据完整。",
+        "在原授权范围换词补搜，读卡和回源分别保持 h、d 的库 ID 和版本。"
+      ]
     }
   ]
 }

@@ -1,8 +1,36 @@
 # 搜索、精读与来源
 
+## 按来源选择知识库
+
+以执行端和实际知识根区分来源。不要从显示名、上次访问的库或相同卡 ID 推断归属。以下两种接口按当前工具定义选一种。
+
+**聚合查询**。默认调用一次，核对 `data.searched`、`total` 和 `failures`。示例中两库都命中 `shared`，按各自的库 ID 和版本精读。用户明确只查 Device 时，首查就传 `"library_id":"device"`。遇到 `timeout` 或 `unavailable` 时，按失败项的 `library_id` 仅补查该库一次。`changed` 等待新的授权范围。
+
+```text
+knowledge_search({"query":"AMSDU"})
+knowledge_read({"library_id":"host","card_id":"shared","view_revision":"r1"})
+knowledge_read({"library_id":"device","card_id":"shared","view_revision":"r2"})
+knowledge_source_resolve({"library_id":"device","source_id":"code-example"})
+```
+
+聚合结果中的 `data.truncated_libraries` 列出只返回了部分命中的库 ID，`data.query_hints` 按 `library_id` 给出换词提示。即使所有库都查询成功，也要核对这些信息，按证据缺口调整关键词。保持用户指定的检索范围。回源需要指定 `parser` 时按工具声明传对象。
+
+**逐根查询**。从工具参数枚举或 `knowledge_system_info({})` 返回的 `data.knowledge_roots` 取得清单。假设已授权 Host 和 Device 两库，默认并行发出前两条调用。接下来用 Device 命中的卡和版本回查其源码，Host 的证据也在 Host 内核对。
+
+```text
+knowledge_search({"knowledge_root":"/kb/host","query":"AMSDU"})
+knowledge_search({"knowledge_root":"/kb/device","query":"AMSDU"})
+knowledge_read({"knowledge_root":"/kb/device","card_id":"shared","view_revision":"r2"})
+knowledge_source_resolve({"knowledge_root":"/kb/device","source_id":"code-example"})
+```
+
+按各库实际返回的 `citation_markdown` 原文引用。工具未声明 `knowledge_root` 时不能添加它。固定根工具沿用其连接。直接 CLI 逐库传 `--knowledge-root`。
+
 ## 搜索请求
 
 以下字段用于普通 CLI `knowledge search "关键词" --top-k 5 --json` 与 `knowledge query --input FILE.json --json`，两者使用同一整卡候选搜索能力。MCP 和 CLI 发布视图入口的差异见下文。
+
+若普通搜索因无法写入 `artifacts/query` 报告而失败，且只需查询已发布卡片，可在同一知识根按下文使用 `library search` 和 `library read`。发布视图不可用时说明原因，不把权限错误当成零命中。
 
 | 请求字段 | 规则 |
 |---|---|
@@ -41,7 +69,7 @@
 
 `read` 返回的 `sources[].path` 是登记路径，其基准来自同一绑定知识库：普通文档相对知识根，外部目录来源沿用已配置映射；代码未指定仓库时相对配置确定的代码工作区基准（默认布局的 manifest 根），指定仓库时相对对应的已配置仓库。会话 cwd 不自动等于该基准，同名文件也不证明来源相同。直接打开原文件前先根据绑定知识根的 `config.yml` 确认代码根、模块及仓库映射；路径基准未知时先确认，不能按 cwd 猜测。
 
-需要回查当前登记代码时，使用 `knowledge_source_resolve`，请求仅传该代码的实际 `source_id`（来自 `code_ref.code_id` 或对应 `sources` 项），例如 `{"source_id":"code-example"}`。CLI 对应 `knowledge source resolve --input FILE.json --json`。无版本参数时读取当前登记位置的内容，不需要 Git；返回 `hash` 为本次原字节指纹，`original_ref` 和可用的 `text_ref` 相对同一知识根，沿用同一执行端读取。本次材料不能再按其他工作区的 artifacts 目录定位。原件同样可按文档来源 ID 解析，章节、PDF 页和行号按实际卡片定位核对。
+需要回查当前登记代码时，使用 `knowledge_source_resolve`，传入实际 `source_id`（来自 `code_ref.code_id` 或对应 `sources` 项）及该工具要求的原库标识。固定根连接示例为 `{"source_id":"code-example"}`。CLI 对应 `knowledge source resolve --knowledge-root "<知识根绝对路径>" --input FILE.json --json`。无版本参数时读取当前登记位置的内容，不需要 Git。返回 `hash` 为本次原字节指纹，`original_ref` 和可用的 `text_ref` 相对同一知识根，沿用同一执行端读取。本次材料不能再按其他工作区的 artifacts 目录定位。原件同样可按文档来源 ID 解析，章节、PDF 页和行号按实际卡片定位核对。
 
 宿主可在成功来源回执中提供 `execution: {mode, knowledgeRoot}`，表示本次操作实际执行端的知识根。`mode: ssh_mcp` 时将材料相对路径与该远端根组合，通过已有且获准的 SSH 文件读取工具读取；`mode: local` 才在本地读取。Windows 绑定盘符或 UNC 展示路径不代替远端根。未提供该字段的 CLI 等入口仍沿用已确认的知识根和执行端。来源解析成功后误走 Samba 读取被拒绝，应纠正为同一已授权 SSH 端读取；不能把此情况等同于 Knowledge MCP 的授权拒绝，也不能据此放宽权限。该规则同样适用于 `extract` 的阅读材料。
 

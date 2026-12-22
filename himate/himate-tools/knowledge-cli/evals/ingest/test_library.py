@@ -256,6 +256,126 @@ def test_source_resolve_without_version_reads_current_configured_code(tmp_path, 
     assert not (root / "artifacts/evidence").exists()
 
 
+def test_first_publication_follows_formal_files_and_isolates_roots(tmp_path):
+    fresh = root_at(tmp_path / "fresh")
+    (fresh / "artifacts").rmdir()
+    card(fresh, "waiting", "doc-design", "Not yet published.", stage=True)
+    other = root_at(tmp_path / "other")
+    document(other)
+    register(other)
+    formal = card(other, "waiting", "doc-design", "Process staged packets.")
+    panel = module("panel")
+
+    def state(root):
+        with pytest.raises(ValueError, match="PANEL_VIEW_UNAVAILABLE") as unavailable:
+            panel.run(root, "overview", {})
+        return unavailable.value.data["index_state"]
+
+    assert state(fresh) == "empty" and not (fresh / "artifacts").exists()
+    assert state(other) == "missing"
+    query(other, "packets")
+    formal.unlink()
+    assert state(other) == "empty"
+    card(fresh, "waiting", "doc-design", "Formal card.")
+    assert state(fresh) == "missing" and not (fresh / "artifacts").exists()
+
+
+@pytest.mark.parametrize("damage", [
+    "zero", "non-sqlite", "unknown", "partial-catalog", "stale-search", "missing-panel-state",
+    "partial-panel", "old-panel", "invalid-overview", "permission", "journal",
+])
+def test_first_publication_refuses_unknown_or_damaged_indexes(tmp_path, damage, monkeypatch):
+    root = root_at(tmp_path / "library")
+    document(root)
+    register(root)
+    card(root, "waiting", "doc-design", "Process the staged packets.")
+    database = root / "artifacts/knowledge.sqlite"
+    library = module("library")
+    if damage in {"zero", "non-sqlite"}:
+        database.write_bytes(b"" if damage == "zero" else b"unrelated content")
+    elif damage == "permission":
+        original = Path.lstat
+
+        def deny_index(path):
+            if path == database:
+                raise PermissionError("access denied")
+            return original(path)
+
+        monkeypatch.setattr(Path, "lstat", deny_index)
+    elif damage == "journal":
+        database.unlink()
+        database.with_name(database.name + "-journal").write_bytes(b"preserve")
+    else:
+        if damage == "stale-search":
+            query(root, "packets")
+        elif damage not in {"unknown", "partial-catalog"}:
+            library.patrol(root, "reindex", {})
+        with sqlite3.connect(database) as db:
+            db.execute({
+                "unknown": "CREATE TABLE foreign_data(value)",
+                "partial-catalog": "ALTER TABLE files RENAME COLUMN encoding TO broken",
+                "stale-search": "UPDATE search_state SET value='old' WHERE key='format'",
+                "missing-panel-state": "DROP TABLE panel_state",
+                "partial-panel": "DROP TABLE panel_terms",
+                "old-panel": "UPDATE panel_state SET version=1",
+                "invalid-overview": "UPDATE panel_state SET overview='bad'",
+            }[damage])
+
+    def snapshot():
+        return {p.name: (p.read_bytes(), p.stat().st_mtime_ns) for p in database.parent.glob("knowledge.sqlite*")}
+
+    before = snapshot()
+    for operation in (lambda: module("panel").run(root, "overview", {}),
+                      lambda: library.patrol(root, "reindex", {"initialize_only": True})):
+        with pytest.raises(ValueError, match="PANEL_VIEW_UNAVAILABLE") as result:
+            operation()
+        assert result.value.data == {"index_state": "unavailable"}
+        assert snapshot() == before
+    if damage == "non-sqlite":
+        with pytest.raises(sqlite3.DatabaseError):
+            library.patrol(root, "reindex", {})
+        assert snapshot() == before
+
+
+def test_first_publication_rechecks_after_another_writer_or_last_card_removed(tmp_path, monkeypatch):
+    root = root_at(tmp_path / "library")
+    document(root)
+    register(root)
+    path = card(root, "waiting", "doc-design", "Process the staged packets.")
+    lib, panel = module("library"), module("panel")
+    init = {"initialize_only": True}
+    check = lib.initial_index
+
+    def remove_after_check(target):
+        assert check(target) is None
+        path.unlink()
+
+    monkeypatch.setattr(lib, "initial_index", remove_after_check)
+    with pytest.raises(ValueError, match="PANEL_VIEW_UNAVAILABLE") as result:
+        lib.patrol(root, "reindex", init)
+    assert result.value.data == {"index_state": "empty"}
+    card(root, "waiting", "doc-design", "Process the staged packets.")
+
+    def publish_after_check(target):
+        assert check(target) is None
+        lib.patrol(target, "reindex", {})
+        path.write_text("Not a valid card.", encoding="utf-8")
+
+    monkeypatch.setattr(lib, "initial_index", publish_after_check)
+    receipt, phase = lib.patrol(root, "reindex", init)
+    assert phase == "reindexed" and receipt["mode"] == "unchanged"
+    assert panel.run(root, "overview", {})[0]["card_count"] == 1
+
+
+@pytest.mark.parametrize("request_data", [{"initialize_only": True, "full": True},
+                                          {"initialize_only": 1}, {"initialize_only": "false"}])
+def test_first_publication_rejects_conflicting_or_untyped_options(tmp_path, request_data):
+    root = root_at(tmp_path / "library")
+    with pytest.raises(ValueError, match="INVALID_REINDEX_REQUEST"):
+        module("library").patrol(root, "reindex", request_data)
+    assert not (root / "artifacts/knowledge.sqlite").exists()
+
+
 def test_reindex_replaces_the_implicit_snapshot_panel_format_with_current_references(tmp_path):
     root = root_at(tmp_path / "library")
     document(root)

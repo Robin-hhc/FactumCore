@@ -54,6 +54,8 @@ def test_ownership_resists_interleaved_scans_and_stale_responses(knowledge):
     receipt = cli(root, "workflow", "claim", request={})
     assert receipt["state"] == "active" and receipt["owned"]
     assert cli(root, "workflow", "claim") == receipt
+    cli(root, "maintain", "reindex", owner=None, request={"initialize_only": True}, error=BUSY)
+    assert not (root / "artifacts/knowledge.sqlite").exists()
     card = prepare(root)
     current = cli(root, "workflow", "status")
     assert current["state"] == "pending" and current["can_discard"]
@@ -230,7 +232,9 @@ def test_status_does_not_create_state_and_output_cannot_replace_internal_data(kn
     assert cli(knowledge, "workflow", "status")["state"] == "idle"
     assert not (knowledge / ".scratch").exists()
     for name in (".build/task.json", ".build/cards/draft.md", ".build/code-evidence-check.json",
-                 "artifacts/knowledge.sqlite", "artifacts/knowledge.sqlite-wal", "artifacts/ingest/latest.json"):
+                 "artifacts/knowledge.sqlite", "artifacts/knowledge.sqlite-wal", "artifacts/ingest/latest.json",
+                 "artifacts/usage.sqlite", "artifacts/usage.sqlite-wal", "artifacts/usage.sqlite-journal",
+                 "artifacts/usage.sqlite-shm", "artifacts/usage-gap-abc"):
         cli(knowledge, "workflow", "status", "--output", name, error="OUTPUT_RESERVED_PATH")
         assert not (knowledge / name).exists()
     cli(knowledge, "workflow", "status", "--output", ".build/response.json")

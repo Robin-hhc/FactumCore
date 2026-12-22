@@ -5,8 +5,10 @@ const { test } = require('node:test');
 const path = require('node:path');
 const fs = require('node:fs');
 const os = require('node:os');
-const { settings, inspectProjects, allowedAdd, allowedRefresh, checkCard, main } = require('./project-smoke.cjs');
+const { settings, inspectProjects, allowedAdd, allowedAssociation, indexGuard, checkCard, main } = require('./project-smoke.cjs');
+const { checkLinks, scopeHeaders } = require('./projects.cjs');
 const { guard, permits } = require('./project-races.cjs');
+const matrix = require('./project-matrix.cjs');
 
 function fixture(windows = false) {
   const root = windows ? 'W:\\week\\a\\library' : '/week/a/library';
@@ -33,6 +35,45 @@ function fixture(windows = false) {
   ] };
   return { input, rebind, verify, snapshot };
 }
+
+test('matrix classifies nested roots by directory boundary, including UNC and mapped drive paths', () => {
+  for (const windows of [false, true]) {
+    const { input } = fixture(windows);
+    const parent = windows ? '\\\\demo.test\\share\\set' : '/set';
+    const join = windows ? path.win32.join : path.posix.join;
+    const p = join(parent, 'P'), one = join(p, 'one');
+    const cfg = { ...input, isolatedMatrix: true, linkedLibraries: true, workspacePath: p,
+      mixedWorkspacePath: one, otherWorkspacePath: join(parent, 'Q'),
+      ...(windows ? { canonicalRoot: join(one, 'A'), otherCanonicalRoot: join(p, 'one-more', 'B') }
+        : { root: join(one, 'A'), otherRoot: join(p, 'one-more', 'B') }) };
+    assert.equal(matrix.settings(cfg).spaces.M, one);
+    assert.throws(() => matrix.settings({ ...cfg, isolatedMatrix: false }));
+    assert.throws(() => matrix.settings({ ...cfg, otherWorkspacePath: join(parent, 'P', 'one-more') }));
+    assert.throws(() => matrix.settings({ ...cfg, mixedWorkspacePath: p }));
+    if (windows) assert.throws(() => matrix.settings({ ...cfg, canonicalRoot: undefined }));
+  }
+});
+
+test('matrix distinguishes missing associations from two grants and detects stale conversation scope', () => {
+  const a = { id: 'A', revision: 'ra', knowledgeRoot: '/inside' };
+  const b = { id: 'B', revision: 'rb', knowledgeRoot: '/outside' };
+  const row = { id: 'P', candidates: [a, b], mainId: null, linkedIds: [] };
+  const empty = { projectId: 'P', status: 'unconfigured', binding: null };
+  const both = { ...empty, libraries: [b, a] };
+  const one = { projectId: 'P', status: 'configured', binding: a, libraryId: 'A', mainRevision: 'ra' };
+  matrix.checkConversation(empty, row);
+  assert.throws(() => matrix.checkConversation(one, row));
+  row.linkedIds = ['A', 'B'];
+  matrix.checkConversation(both, row);
+  for (const wrong of [empty, one, { ...both, projectId: 'Q' },
+    { ...both, libraries: [a, { ...b, revision: 'old' }] }, { ...both, libraries: [a, a] }]) {
+    assert.throws(() => matrix.checkConversation(wrong, row));
+  }
+  row.mainId = 'A';
+  row.linkedIds = ['A'];
+  matrix.checkConversation(one, row);
+  assert.throws(() => matrix.checkConversation({ ...one, binding: b }, row));
+});
 
 test('only the planned project action on the unchanged R can be released', () => {
   const row = { id: 'R', mainId: 'A', mainRevision: '1' };
@@ -119,15 +160,115 @@ test('only a scoped add to a still empty project may leave the page', () => {
   }
 });
 
-test('index initialization requires advance approval and the exact project, library and revision', () => {
-  const approval = { 'X-OpenFlow-Project': 'Q', 'X-OpenFlow-Library': 'lib-B', 'X-OpenFlow-Main-Revision': 'r2' };
-  const headers = { 'x-openflow-project': 'Q', 'x-openflow-library': 'lib-B', 'x-openflow-main-revision': 'r2' };
-  assert.equal(allowedRefresh(headers, approval), true);
-  assert.equal(allowedRefresh(headers), false);
-  assert.equal(allowedRefresh(headers, {}), false);
+test('linked sets preserve individual grant revisions and cannot silently enter legacy mode', () => {
+  const { input, rebind, verify, snapshot } = fixture();
+  for (const item of [input, rebind, verify]) item.linkedLibraries = true;
+  const config = settings(input, rebind, verify);
+  const [p, q, r] = snapshot.projects;
+  assert.throws(() => inspectProjects(snapshot, config));
+  p.linkedIds = [p.mainId];
+  q.linkedIds = []; r.linkedIds = [];
+  p.candidates[0].revision = 'ga';
+  inspectProjects(snapshot, config);
+  const a = scopeHeaders(p);
+  assert.equal(a['X-OpenFlow-Main-Revision'], 'ga');
+  const b = config.B.libraryId;
+  assert.throws(() => scopeHeaders(p, b));
+  assert.equal(scopeHeaders(p, b, true)['X-OpenFlow-Main-Revision'], 'r3');
+  p.mainId = null; p.linkedIds.push(b); p.mainRevision = 'r4'; p.candidates[1].revision = 'gb';
+  inspectProjects(snapshot, config, 'r4');
+  assert.throws(() => inspectProjects(snapshot, config));
+  assert.throws(() => scopeHeaders(p));
+  assert.deepEqual(scopeHeaders(p, config.A.libraryId), a);
+  assert.equal(scopeHeaders(p, b)['X-OpenFlow-Main-Revision'], 'gb');
+  assert.throws(() => scopeHeaders(p, b, true));
+  assert.throws(() => checkLinks(p, [b, b]));
+  delete p.candidates[1].revision;
+  assert.throws(() => inspectProjects(snapshot, config, 'r4'));
+});
+
+test('new add is candidate-only, association is fenced to the planned exact set and revision', () => {
+  const approval = { id: 'R', input: '/week/a', linked: true };
+  const add = { action: 'add', projectId: 'R', expectedMain: null, expectedRevision: null,
+    alias: '', primary: false, knowledgeRoot: approval.input };
+  assert.ok(allowedAdd(add, approval));
+  assert.ok(!allowedAdd({ ...add, primary: true }, approval));
+  const grant = { id: 'P', main: 'A', revision: 'r1', ids: ['A', 'B'] };
+  const change = { action: 'associate', projectId: 'P', expectedMain: 'A', expectedRevision: 'r1', libraryIds: ['B', 'A'] };
+  assert.ok(allowedAssociation(change, grant));
+  for (const edits of [{ expectedRevision: 'old' }, { projectId: 'Q' }, { libraryIds: ['A'] },
+    { libraryIds: ['B', 'B'] }, { libraryIds: ['A', 'C'] }]) assert.ok(!allowedAssociation({ ...change, ...edits }, grant));
+  const clear = { ...change, projectId: 'R', libraryIds: [] };
+  const planned = { row: { id: 'R', mainId: 'A', linkedIds: ['A'], mainRevision: 'r1' }, action: 'associate' };
+  assert.ok(permits(clear, planned));
+  assert.ok(!permits({ ...clear, libraryIds: ['B'] }, planned));
+});
+
+function refreshFixture(windows = false, linked = true) {
+  const { input, rebind, verify } = fixture(windows);
+  const { B } = settings(input, rebind, verify);
+  const tag = '"binding-b"';
+  const row = { id: 'Q', mainId: B.libraryId, mainRevision: 'r2',
+    ...(linked && { linkedIds: [B.libraryId] }),
+    candidates: [{ id: B.libraryId, knowledgeRoot: B.input, tag, ...(linked && { revision: 'grant' }) }] };
+  const headers = { 'x-openflow-project': 'Q', 'x-openflow-library': B.libraryId, 'if-match': tag,
+    'x-openflow-main-revision': linked ? 'grant' : 'r2' };
+  const data = { root_id: B.rootId, binding_tag: tag, view_revision: 'c'.repeat(32) };
+  const request = ({ body = { initializeOnly: true }, patch = {} } = {}) => ({
+    method: () => 'POST', headers: () => ({ ...headers, ...patch }),
+    postData: () => body === null ? null : JSON.stringify(body), postDataJSON: () => body,
+    response: async () => ({ status: () => 200, json: async () => ({ ok: true, data }) })
+  });
+  return { row, headers, data, request, guard: indexGuard('Q', B) };
+}
+
+test('automatic publication is scoped to the selected library grant and consumed once', async () => {
+  for (const windows of [false, true]) {
+    const { row, guard, request, data } = refreshFixture(windows);
+    assert.equal(guard.allow(request()), false);
+    assert.throws(() => guard.arm({ ...row, id: 'P' }, 'initializeOnly'));
+    assert.throws(() => guard.arm({ ...row, linkedIds: [] }, 'initializeOnly'));
+    guard.arm(row, 'initializeOnly');
+    assert.equal(guard.allow(request()), true);
+    assert.equal(guard.allow(request()), false);
+    assert.throws(() => guard.arm(row, 'manual'));
+    assert.deepEqual(await guard.finish(row), { mode: 'initializeOnly', projectId: 'Q', libraryId: 'lib-B',
+      revision: 'grant', rootId: data.root_id, viewRevision: data.view_revision });
+  }
+});
+
+test('wrong scope, stale grants, empty bodies and full rebuilds cannot use an automatic permit', () => {
+  const { row, headers, guard, request } = refreshFixture();
+  const attempts = [null, {}, { initializeOnly: false }, { initializeOnly: true, full: true }].map(body => ({ body }));
   for (const key of Object.keys(headers)) {
-    assert.equal(allowedRefresh({ ...headers, [key]: 'other' }, approval), false);
-    assert.equal(allowedRefresh({ ...headers, [key]: undefined }, approval), false);
+    for (const value of ['r2', undefined]) attempts.push({ patch: { [key]: value } });
+  }
+  for (const attempt of attempts) {
+    guard.arm(row, 'initializeOnly');
+    assert.equal(guard.allow(request(attempt)), false);
+  }
+});
+
+test('published libraries do not refresh, and manual approval cannot silently turn into an automatic write', async () => {
+  const { row, guard, request } = refreshFixture(false, false);
+  guard.arm(row, 'initializeOnly');
+  assert.equal(await guard.finish(row), undefined);
+  assert.equal(guard.allow(request()), false);
+  guard.arm(row, 'manual');
+  assert.equal(guard.allow(request()), false);
+  guard.arm(row, 'manual');
+  assert.equal(guard.allow(request({ body: null })), true);
+  assert.equal((await guard.finish(row)).mode, 'manual');
+});
+
+test('stale publication responses and revoked grants cannot certify the new view', async () => {
+  for (const field of ['binding_tag', 'root_id', 'view_revision', 'revision']) {
+    const { row, guard, request, data } = refreshFixture();
+    guard.arm(row, 'initializeOnly');
+    assert.ok(guard.allow(request()));
+    if (field === 'revision') row.candidates[0].revision = 'changed';
+    else data[field] = 'stale';
+    await assert.rejects(guard.finish(row));
   }
 });
 

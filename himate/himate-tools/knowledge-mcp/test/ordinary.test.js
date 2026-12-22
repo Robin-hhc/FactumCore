@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { writeFile, readFile, lstat } from 'node:fs/promises';
+import { writeFile, readFile, lstat, rename } from 'node:fs/promises';
 import { spawnSync } from 'node:child_process';
 import path from 'node:path';
 import { fixture, connect, environment, actualCliVersion } from '../test-support/stdio.js';
@@ -58,13 +58,13 @@ test('ordinary approved repository commit uses the configured CLI without execut
   } finally { await session.close(); }
 });
 
-test('ordinary discovery preserves the eleven legacy business tools and native source-material delivery without model events', async () => {
+test('ordinary discovery exposes read-only source audit and native source-material delivery without model events', async () => {
   const root = await fixture('ordinary-sources'), session = await connect(root);
   try {
     const tools = (await session.client.listTools()).tools;
     assert.deepEqual(tools.map(tool => tool.name).sort(), ['knowledge_system_info', 'knowledge_search', 'knowledge_read',
       'knowledge_source_list', 'knowledge_source_resolve', 'knowledge_source_extract', 'knowledge_source_renew', 'knowledge_source_release',
-      'knowledge_repo_status', 'knowledge_repo_commit', 'knowledge_usage_summary', 'knowledge_usage_sync',
+      'knowledge_maintain_audit', 'knowledge_repo_status', 'knowledge_repo_commit', 'knowledge_usage_summary', 'knowledge_usage_sync',
       'knowledge_usage_export', 'knowledge_usage_upload', 'knowledge_usage_upload_status'].sort());
     const call = async (name, args = {}) => (await session.client.callTool({ name: `knowledge_${name}`, arguments: args })).structuredContent;
     const info = await call('system_info');
@@ -81,4 +81,54 @@ test('ordinary discovery preserves the eleven legacy business tools and native s
     assert.equal((await session.client.callTool({ name: 'knowledge_usage_sync', arguments: { events: [] } })).isError, true);
     assert.equal((await call('usage_sync')).status, 'ok');
   } finally { await session.close(); }
+});
+
+test('a fixed model connection reports missing sources and their cards without changing business files', async t => {
+  const root = await fixture('ordinary-audit');
+  const session = await connect(root, { profile: 'model' });
+  t.after(() => session.close());
+  const tools = (await session.client.listTools()).tools;
+  const audit = tools.find(tool => tool.name === 'knowledge_maintain_audit');
+  assert.equal(audit?.annotations?.readOnlyHint, true);
+  assert.match(audit.description, /hs-knowledge-maintain/);
+  const call = (name, args = {}) => session.client.callTool({ name, arguments: args });
+  const original = path.join(root, 'docs-raw/specs/aster.md');
+  const saved = path.join(root, '..', 'aster.md');
+  const contents = () => Promise.all(['governance/sources.lock.yaml', 'knowledge/rules/shared.md',
+    'knowledge/rules/link.md', 'knowledge/rules/peer.md'].map(file => readFile(path.join(root, file), 'utf8')));
+  const before = await contents();
+  const checkClean = async () => {
+    const result = await call(audit.name);
+    assert.equal(result.structuredContent.phase, 'passed');
+    assert.deepEqual(result.structuredContent.data.findings, []);
+  };
+  await checkClean();
+  await rename(original, saved);
+  try {
+    const missing = await call(audit.name);
+    assert.equal(missing.isError, true);
+    assert.equal(missing.structuredContent.status, 'failed');
+    assert.equal(missing.structuredContent.phase, 'failed');
+    assert.equal(missing.structuredContent.cli_exit_code, 1);
+    const findings = missing.structuredContent.data.findings;
+    assert.deepEqual(findings, [{ source_id: 'doc-aster', code: 'SOURCE_MISSING', path: 'docs-raw/specs/aster.md' }]);
+    const links = await call('knowledge_source_list', { source_id: findings[0].source_id });
+    assert.deepEqual(links.structuredContent.data.cards.map(card => card.id).sort(), ['link', 'shared']);
+    await assert.rejects(lstat(original), { code: 'ENOENT' });
+  } finally { await rename(saved, original); }
+  await checkClean();
+  assert.deepEqual(await contents(), before);
+});
+
+test('default model audit does not expand the host catalog or explicit operation lists', async () => {
+  const root = await fixture('audit-disabled');
+  for (const config of [{ profile: 'host' }, { allowed_operations: [] }, { allowed_operations: ['source-list'] }]) {
+    const session = await connect(root, config);
+    try {
+      const tools = (await session.client.listTools()).tools;
+      assert.ok(!tools.some(tool => tool.name === 'knowledge_maintain_audit'));
+      const info = await session.client.callTool({ name: 'knowledge_system_info', arguments: {} });
+      assert.equal(Object.hasOwn(info.structuredContent.data.operations, 'maintain-audit'), false);
+    } finally { await session.close(); }
+  }
 });

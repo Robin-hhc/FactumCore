@@ -197,19 +197,49 @@ async function projectFor(ctx, allowUnbound = false) {
   if (!matches.length && allowUnbound) return null;
   const [p] = matches;
   if (matches.length !== 1 || !p.id || !Array.isArray(p.candidates)) throw Error('Expected exactly one project for the prepared workspace');
+  if (Object.hasOwn(p, 'linkedIds')) {
+    if (!Array.isArray(p.linkedIds) || new Set(p.linkedIds).size !== p.linkedIds.length
+        || p.mainId !== (p.linkedIds.length === 1 ? p.linkedIds[0] : null)) throw Error('Malformed project associations');
+    if (!p.linkedIds.length && allowUnbound) return p;
+    const linked = p.candidates.filter(c => p.linkedIds.includes(c.id));
+    const targets = linked.filter(c => samePath(c.knowledgeRoot, ctx.library));
+    if (targets.length !== 1 || !p.mainRevision || linked.length !== p.linkedIds.length
+        || !p.linkedIds.every(id => linked.filter(c => c.id === id && c.revision).length === 1)) {
+      throw Error('Project has no unique grant for the prepared knowledge root');
+    }
+    return { ...p, targetId: targets[0].id, targetRevision: targets[0].revision };
+  }
   if (p.mainId === null && allowUnbound) return p;
   const main = p.candidates.filter(c => c.id === p.mainId);
   if (!p.mainId || main.length !== 1 || !samePath(main[0].knowledgeRoot, ctx.library)) {
     throw Error('Project primary is absent or points to a different knowledge root');
   }
-  return p;
+  return { ...p, targetId: p.mainId, targetRevision: p.mainRevision };
 }
 function projectHeaders(project) {
-  return { 'X-OpenFlow-Project': project.id, 'X-OpenFlow-Library': project.mainId };
+  return { 'X-OpenFlow-Project': project.id, 'X-OpenFlow-Library': project.targetId,
+    ...(project.targetRevision && { 'X-OpenFlow-Main-Revision': project.targetRevision }) };
 }
-async function scopedBinding(ctx, scope, allowActivity = false) {
+function identity(project) {
+  return { projectId: project.id, libraryId: project.targetId,
+    ...(project.linkedIds && { linkedIds: project.linkedIds, libraryRevision: project.targetRevision }) };
+}
+async function scopedBinding(ctx, scope, allowActivity = false, project) {
   const state = (await api(ctx, '/api/knowledge/binding/configuration', undefined, scope)).data;
   if (state.activity && !allowActivity) throw Error('Existing knowledge workflow activity; do not overlap');
+  if (project?.linkedIds) {
+    if (state.projectId !== project.id || !samePath(state.workspacePath, ctx.code)) throw Error('Wrong conversation project');
+    if (scope['X-OpenFlow-Conversation-Id'] && project.linkedIds.length > 1) {
+      if (state.libraries?.length !== project.linkedIds.length || !project.linkedIds.every(id => {
+        const grant = project.candidates.find(c => c.id === id);
+        return state.libraries.some(c => c.id === id && c.revision === grant.revision && samePath(c.knowledgeRoot, grant.knowledgeRoot));
+      })) throw Error('Conversation has different linked libraries or grants');
+      return state;
+    }
+    if (state.preview || state.libraryId !== project.targetId || state.mainRevision !== project.targetRevision) {
+      throw Error('Wrong library or stale grant');
+    }
+  }
   if (!samePath(state.binding?.knowledgeRoot, ctx.library)) throw Error('Scoped binding points to a different knowledge root');
   return state;
 }
@@ -262,7 +292,25 @@ async function launch(ctx, execute = false) {
       project = await projectFor(ctx, true);
       if (!project) throw Error('Created workspace is missing from the project list');
     }
-    if (!project.mainId) {
+    if (!project.targetId && project.linkedIds) {
+      let candidate = project.candidates.find(c => samePath(c.knowledgeRoot, ctx.library));
+      const change = async action => {
+        await api(ctx, '/api/knowledge/projects', { projectId: project.id, expectedMain: null,
+          expectedRevision: project.mainRevision ?? null, ...action });
+        record.steps.push({ route: 'projects', action: action.action }); save(ctx.launchFile, record);
+      };
+      if (!candidate) {
+        await change({ action: 'add', knowledgeRoot: ctx.library, alias: 'Acceptance', primary: false });
+        const previous = project;
+        project = await projectFor(ctx, true);
+        if (project?.id !== previous.id || project?.linkedIds?.length !== 0
+            || project.mainRevision !== previous.mainRevision) throw Error('Associations changed while adding candidate');
+        candidate = project.candidates.find(c => samePath(c.knowledgeRoot, ctx.library));
+      }
+      if (!candidate?.id) throw Error('Missing candidate for the prepared library');
+      await change({ action: 'associate', libraryIds: [candidate.id] });
+      project = await projectFor(ctx);
+    } else if (!project.targetId) {
       const candidate = project.candidates.find(c => samePath(c.knowledgeRoot, ctx.library));
       const action = candidate ? { action: 'select', libraryId: candidate.id }
         : { action: 'add', knowledgeRoot: ctx.library, alias: 'Acceptance', primary: true };
@@ -271,19 +319,21 @@ async function launch(ctx, execute = false) {
       project = await projectFor(ctx);
     }
     const scope = projectHeaders(project);
-    record.projectId = project.id; record.libraryId = project.mainId;
-    await scopedBinding(ctx, scope);
+    Object.assign(record, identity(project));
+    // This blind driver never auto-selects a write destination on behalf of the user.
+    if (record.template && project.linkedIds?.length > 1) throw Error('Use the page to select a workflow target, then attach');
+    await scopedBinding(ctx, scope, false, project);
     const checked = (await api(ctx, '/api/knowledge/binding/check', { knowledgeRoot: ctx.library }, scope)).data;
     record.steps.push({ route: 'binding/check', result: checked }); save(ctx.launchFile, record);
     if (checked.status !== 'ready') throw Error('Knowledge root is not ready; no workflow started');
     if (!record.conversationId) await createConversation();
     const prefix = '/api/conversations/' + record.conversationId;
-    await scopedBinding(ctx, { 'X-OpenFlow-Conversation-Id': record.conversationId });
+    await scopedBinding(ctx, { 'X-OpenFlow-Conversation-Id': record.conversationId }, false, project);
     if (record.template) {
       const bound = (await api(ctx, prefix + '/workflow-bindings', { templateId: record.template, startRuntime: false })).data;
       record.steps.push({ route: 'workflow-bindings', result: bound }); save(ctx.launchFile, record);
       if (bound.workflowRuntime || bound.dispatch) throw Error('Binding unexpectedly started workflow runtime');
-      await scopedBinding(ctx, { 'X-OpenFlow-Conversation-Id': record.conversationId });
+      await scopedBinding(ctx, { 'X-OpenFlow-Conversation-Id': record.conversationId }, false, project);
     }
     record.dispatchAttempted = true; record.dispatched = null; save(ctx.launchFile, record);
     record.steps.push({ route: 'messages', result: (await api(ctx, prefix + '/messages', {
@@ -304,7 +354,7 @@ async function attach(ctx, suppliedId) {
     projectFor(ctx),
     api(ctx, '/api/conversations/' + id).then(row => row.data), allMessages(ctx, id), allInvocations(ctx, id) ]);
   if (cr.conversation?.id !== id || !samePath(cr.conversation.workspacePath, ctx.code)) throw Error('UI conversation/workspace does not match prepared case');
-  await scopedBinding(ctx, { 'X-OpenFlow-Conversation-Id': id }, true);
+  await scopedBinding(ctx, { 'X-OpenFlow-Conversation-Id': id }, true, project);
   const user = read(ctx.prompt);
   const matching = messages.messages.filter(message => /^human_/.test(message.senderId || '') && message.content === user.content);
   if (!matching.length) throw Error('Frozen normal prompt was not observed in actual UI conversation messages');
@@ -318,7 +368,7 @@ async function attach(ctx, suppliedId) {
   }));
   if (frozenAt >= normalPromptAt || frozenAt >= firstInvocationAt) throw Error('Freeze must precede the actual human prompt and first invocation; post-execution freeze is blocked');
   const record = { at: now(), caseId: ctx.caseId, entry: ctx.entry, round: ctx.round, baseUrl: ctx.config.baseUrl,
-    conversationId: id, projectId: project.id, libraryId: project.mainId,
+    conversationId: id, ...identity(project),
     knowledgeRoot: ctx.library, workspace: ctx.code, normalUserPayload: user,
     frozenInputs: frozen, roundBase, dispatched: false, normalPromptObserved: true,
     preExecutionFreezeVerified: true, chronology: { frozenAt, normalPromptAt, firstInvocationAt },
@@ -652,14 +702,15 @@ async function index(ctx) {
     const links = formalLinks(snapshot.cards);
     const project = await projectFor(ctx);
     scope = projectHeaders(project);
-    report.projectId = project.id; report.libraryId = project.mainId;
-    report.binding = await scopedBinding(ctx, scope);
+    Object.assign(report, identity(project));
+    report.binding = await scopedBinding(ctx, scope, false, project);
     if (fs.existsSync(ctx.launchFile)) {
       const launch = launchRecord(ctx);
-      if (launch.projectId && (launch.projectId !== project.id || launch.libraryId !== project.mainId)) {
+      if (launch.projectId && (launch.projectId !== project.id || launch.libraryId !== project.targetId
+          || launch.libraryRevision && launch.libraryRevision !== project.targetRevision)) {
         throw Error('Project primary changed since launch');
       }
-      await scopedBinding(ctx, { 'X-OpenFlow-Conversation-Id': launch.conversationId });
+      await scopedBinding(ctx, { 'X-OpenFlow-Conversation-Id': launch.conversationId }, false, project);
     }
     const overview = await operation('overview');
     const listedIds = [], cursors = new Set();
@@ -699,7 +750,8 @@ async function index(ctx) {
       }
     }
     const latest = await projectFor(ctx);
-    if (latest.id !== project.id || latest.mainId !== project.mainId) throw Error('Project primary changed during inspection');
+    if (latest.id !== project.id || latest.targetId !== project.targetId
+        || latest.targetRevision !== project.targetRevision) throw Error('Project library changed during inspection');
     report.indexChecksPassed = report.checks.length === snapshot.cards.length
       && report.checks.every(check => check.correctReadId && check.bodyMatchesFormal && check.foundByOwnTitle !== false);
     if (!report.indexChecksPassed) throw Error('Published view does not match formal cards');

@@ -460,8 +460,14 @@ def _needs_rollback(error, path):
             and path.with_name(path.name + "-journal").is_file())
 
 
+def unavailable(index_state="unavailable"):
+    error = ContractError("PANEL_VIEW_UNAVAILABLE", "Published panel view is unavailable. Check it with maintain reindex.")
+    error.data = {"index_state": index_state}
+    return error
+
+
 @contextmanager
-def _published(root, expected=None):
+def _published(root, expected=None, *, classify=False):
     path = safe_path(root, "artifacts/knowledge.sqlite", ["artifacts"])
     try:
         with ExitStack() as connections:
@@ -477,16 +483,23 @@ def _published(root, expected=None):
                 db.close()
                 db = connections.enter_context(closing(sqlite3.connect(indexing.sqlite_recovery_uri(path), uri=True)))
                 state = _read_overview(db)
-            if state is None or state["version"] != VERSION:
-                raise ContractError("PANEL_VIEW_UNAVAILABLE", "Build the panel view with maintain reindex")
+            if state is None or state["version"] != VERSION or (classify and not _index_ready(db)):
+                raise unavailable()
             overview = json.loads(state["overview"])
+            if (not isinstance(overview, dict) or not overview.get("view_revision")
+                    or not isinstance(overview.get("recent_cards"), list)):
+                raise unavailable()
             if expected is not None and expected != overview["view_revision"]:
                 raise ContractError("PANEL_REVISION_MISMATCH", "The published view changed. Refresh and retry.")
             yield db, overview
     except (sqlite3.Error, json.JSONDecodeError) as error:
         if isinstance(error, sqlite3.OperationalError) and _is_sqlite_contention(error):
             raise ContractError("PANEL_VIEW_BUSY", "The published knowledge view is temporarily busy. Retry shortly.") from error
-        raise ContractError("PANEL_VIEW_UNAVAILABLE", "Published panel view is unavailable") from error
+        if classify and isinstance(error, sqlite3.OperationalError):
+            from .library import initial_index
+            if initial_index(root) is None:
+                raise unavailable("missing") from error
+        raise unavailable() from error
 
 
 def read_card(root, card_id, revision):
@@ -740,7 +753,7 @@ def run(root, action, request):
         return read_card(root, validate_id(request.get("card_id")), request.get("view_revision")), "read"
     if action not in {"overview", "cards", "graph", "search"}:
         raise ContractError("INVALID_ACTION", "Unknown knowledge panel action")
-    with _published(root, request.get("view_revision")) as (db, overview):
+    with _published(root, request.get("view_revision"), classify=action == "overview") as (db, overview):
         if action == "overview":
             _check(request, ("view_revision",))
             if any("updated_at" not in card for card in overview["recent_cards"]):

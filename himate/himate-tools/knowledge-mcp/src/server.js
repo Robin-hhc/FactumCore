@@ -3,11 +3,11 @@ import { z } from 'zod';
 import { readFile, lstat, realpath } from 'node:fs/promises';
 import path from 'node:path';
 import { parse as parseYaml } from 'yaml';
-import { CONTRACT, PROJECTION, TIMEOUTS, CLI_RANGE, supportsCliVersion, supportsUsageReporting, failure } from './cli.js';
+import { checkRoot, CONTRACT, PROJECTION, TIMEOUTS, CLI_RANGE, supportsCliVersion, supportsUsageReporting, failure } from './cli.js';
 import { withCitations } from './references.js';
-import { ReadCache } from './cache.js';
+import { CardStore, ReadCache } from './cache.js';
 import { UsageQueue } from './usage.js';
-import { workflowControls, extraDefinitions, ordinaryOperations, reportingOperations, writers, commands, operationTimeout } from './operations.js';
+import { multiRootReads, workflowControls, extraDefinitions, ordinaryOperations, reportingOperations, writers, commands, operationTimeout } from './operations.js';
 import requestBudgets from './request-budgets.cjs';
 import { RequestBudget } from './request-context.js';
 
@@ -25,6 +25,7 @@ const graphFields = { scope: z.enum(['global', 'neighbors']).optional(), card_id
 const usageFields = { days: z.union([z.literal(1), z.literal(7), z.literal(30)]).optional(), limit: z.int().min(1).max(100).optional(), include_card_counts: z.boolean().optional() };
 const event = z.strictObject({ event_id: z.string().regex(/^[A-Za-z0-9_.:-]{1,160}$/), type: z.enum(['cache_read', 'citation']),
   card_id: text(256).min(1).refine(value => Boolean(value.trim())), title: text(512).optional(), occurred_at: z.int() });
+const supportsIndexInitialization = version => supportsCliVersion(version) && Number(version.split('.')[2]) >= 39;
 const definitions = [
   ['system-info', 'knowledge_system_info', {}, 'Return package, CLI compatibility, knowledge/1 capabilities and target identity.'],
   ['read-context', 'knowledge_read_context', {}, 'Return the canonical root, execution identity, published view revision and reader projection.'],
@@ -34,9 +35,10 @@ const definitions = [
   ['published-search', 'knowledge_search', { query: text(160).trim().min(1), tags: z.array(text(160).min(1).refine(value => Boolean(value.trim()))).max(16).optional(), top_k: z.int().min(1).max(30).optional(), view_revision: revision }, 'Read hs-knowledge-query Skill before use. Search with a few technical keywords or exact symbols; inspect matching cards using their returned view_revision.'],
   ['published-read', 'knowledge_read', { card_id: id, view_revision: revision }, 'Read hs-knowledge-query Skill before use. Read a published card and sources. For related rules, follow relevant card_ref or backlinks with the same view_revision. Cite only cards actually read, copying citation_markdown from the matching passage or whole card.'],
   ['published-read-path', 'knowledge_read_path', { path: text(2048).min(1), view_revision: revision }, 'Read a published card by its controlled knowledge/ Markdown path.'],
-  ['refresh', 'knowledge_refresh', {}, 'Refresh the derived published view with the existing CLI reindex operation.'],
+  ['refresh', 'knowledge_refresh', { initialize_only: z.boolean().optional() },
+    'Refresh the derived published view. For a writable, fixed knowledge root, initialize_only:true asks the CLI to publish only a missing index with existing cards.'],
   ['doctor', 'knowledge_doctor', {}, 'Check the actual CLI, locked rules, dependencies and knowledge-root configuration.'],
-  ['usage-summary', 'knowledge_usage_summary', usageFields, 'Read account-local usage counts. Tool reads and completed-answer citations are counted separately.'],
+  ['usage-summary', 'knowledge_usage_summary', usageFields, 'Read usage counts for this knowledge root. Tool reads and completed-answer citations are counted separately.'],
   ['usage-sync', 'knowledge_usage_sync', { ...usageFields, events: z.array(event).max(500).optional(), incomplete: z.boolean().optional() }, 'Trusted host only: synchronize stable cache-read and completed-answer citation events. Retry with the same event_id and occurred_at. incomplete=true durably reports a known host collection gap and requires CLI 0.26.22+.'],
   ['environment-check', 'knowledge_environment_check', { capability: z.enum(['documents', 'libreoffice']).optional() }, 'Check CLI environment readiness and optional document capabilities without modifying the environment.'],
   ['environment-install', 'knowledge_environment_install', { capability: z.enum(['documents', 'libreoffice']).optional() }, 'Explicitly authorized trusted host only: prepare locked Python dependencies through CLI setup. Does not install or replace the CLI package.'],
@@ -83,12 +85,58 @@ async function controlledCard(root, requestedPath, signal) {
   return { card_id, relative: parts.join('/') };
 }
 
+function createReader(config, runner, timeouts, store) {
+  const context = view_revision => ({ contract: CONTRACT, root_id: config.root_id, knowledge_root: config.root,
+    execution_id: config.execution_id, view_revision, projection_version: PROJECTION });
+
+  async function doctor(signal) {
+    const result = await runner.run(['doctor'], undefined, signal, timeouts.read_ms);
+    if (isFailure(result)) return result;
+    const data = result.data;
+    if (data.knowledge_root !== config.root) return failure('KNOWLEDGE_ROOT_MISMATCH', 'CLI doctor returned a different knowledge root.', 'blocked');
+    if (!supportsCliVersion(data.runtime_version)) return failure('KNOWLEDGE_CLI_INCOMPATIBLE', `CLI ${data.runtime_version || 'unknown'} is unsupported; expected ${CLI_RANGE}.`, 'blocked');
+    if (!/^[a-f0-9]{64}$/.test(data.rules_digest)) return failure('KNOWLEDGE_RULES_UNVERIFIED', 'CLI doctor did not provide a verified rules digest.', 'blocked');
+    return result;
+  }
+  const cache = new ReadCache(config, runner, doctor, timeouts, store);
+  const usage = new UsageQueue(runner, config.usage_origin);
+  async function readPublished(args, signal, expectedPath) {
+    const publication = await cache.publication(signal);
+    if (isFailure(publication)) return publication;
+    const revision = publication.data.view_revision;
+    const key = cache.key(context(revision), args.card_id);
+    const ticket = cache.ticket();
+    let result = args.view_revision && args.view_revision !== revision ? null : cache.get(key);
+    const hit = Boolean(result);
+    if (!result) {
+      result = await runner.run(['library', 'read', '--usage-origin', config.usage_origin], { ...args, view_revision: args.view_revision || revision }, signal, timeouts.read_ms);
+      if (!isFailure(result)) result = { ...result, data: withCitations(result.data, context(result.data.view_revision)) };
+      if (!await cache.valid(ticket, signal)) return failure('KNOWLEDGE_CONTEXT_CHANGED', 'The reading context changed before this card completed. Retry.');
+      if (!isFailure(result) && result.data.view_revision) cache.put(key, result);
+    }
+    if (!isFailure(result) && expectedPath && result.data.path !== expectedPath) return failure('KNOWLEDGE_CARD_PATH_MISMATCH', 'The published card no longer matches this path. Refresh and retry.');
+    if (!isFailure(result)) {
+      if (hit) usage.record(result.data);
+      result = { ...result, data: { ...result.data, usage: usage.status() } };
+    }
+    return result;
+  }
+
+  return { config, runner, cache, usage, context, readPublished };
+}
+
 export function createKnowledgeServer(config, runner, packageVersion, { timeouts = TIMEOUTS } = {}) {
   const allDefinitions = [...definitions, ...extraDefinitions];
-  const allowed = new Set(config.allowed_operations ?? (config.profile === 'host'
+  const multi = config.knowledge_roots;
+  const allowed = new Set(config.allowed_operations ?? (multi ? multiRootReads : config.profile === 'host'
     ? [...definitions.map(([operation]) => operation).filter(operation => !['environment-install', 'prepare-update'].includes(operation)), ...ordinaryOperations]
-    : [...ordinaryOperations]));
+    : [...ordinaryOperations, 'maintain-audit']));
   for (const operation of allowed) if (!allDefinitions.some(([known]) => known === operation)) throw new Error(`Unsupported allowed operation: ${operation}`);
+  if (multi) {
+    for (const op of allowed) {
+      if (op !== 'system-info' && !multiRootReads.has(op)) throw new Error('Multi-root access only supports query and source reads.');
+    }
+  }
   if (config.profile !== 'host') { allowed.delete('environment-install'); allowed.delete('prepare-update'); }
   if (config.profile !== 'host' || !config.workflow_run_id) {
     for (const name of workflowControls) allowed.delete(name);
@@ -118,28 +166,39 @@ export function createKnowledgeServer(config, runner, packageVersion, { timeouts
     } finally { budget.dispose(); }
   }
   const canQuery = config.profile === 'model' && allowed.has('published-search') && allowed.has('published-read');
+  const multiInstructions = '先调用 knowledge_system_info({}) 获取本次授权的 knowledge_roots。默认逐库查询全部授权库，可并行，用户明确指定范围时只查该范围。每次搜索、读卡和回源都原样传入一个 knowledge_root。每库使用自己的 view_revision，按原始 citation_markdown 分库引用，说明未覆盖的库。';
   const server = new McpServer({ name: '@himate/knowledge-mcp', version: packageVersion }, {
     capabilities: { tools: {} },
-    instructions: canQuery ? queryInstructions : undefined,
+    instructions: multi ? [multiInstructions, canQuery && queryInstructions].filter(Boolean).join('\n') : canQuery ? queryInstructions : undefined,
   });
-  const context = view_revision => ({ contract: CONTRACT, root_id: config.root_id, knowledge_root: config.root,
-    execution_id: config.execution_id, view_revision, projection_version: PROJECTION });
   const ok = (data, phase = 'listed') => ({ schema_version: '2.0', record_kind: 'result', status: 'ok', phase, data, diagnostics: [] });
+  const store = new CardStore(config.cache);
+  const fixed = multi ? null : createReader(config, runner, timeouts, store);
+  const readers = new Map();
+  const queues = () => fixed ? [fixed.usage] : [...readers.values()].map(reader => reader.usage);
 
-  async function doctor(signal) {
-    const result = await runner.run(['doctor'], undefined, signal, timeouts.read_ms);
-    if (isFailure(result)) return result;
-    const data = result.data;
-    if (data.knowledge_root !== config.root) return failure('KNOWLEDGE_ROOT_MISMATCH', 'CLI doctor returned a different knowledge root.', 'blocked');
-    if (!supportsCliVersion(data.runtime_version)) return failure('KNOWLEDGE_CLI_INCOMPATIBLE', `CLI ${data.runtime_version || 'unknown'} is unsupported; expected ${CLI_RANGE}.`, 'blocked');
-    if (!/^[a-f0-9]{64}$/.test(data.rules_digest)) return failure('KNOWLEDGE_RULES_UNVERIFIED', 'CLI doctor did not provide a verified rules digest.', 'blocked');
-    return result;
+  async function readerFor(grant) {
+    const root = grant.knowledge_root;
+    if (!readers.has(root)) {
+      const bound = await config.bind(grant);
+      if (!readers.has(root)) {
+        // A shared process supervisor keeps cancellation and shutdown bounded.
+        // The CLI root and usage queue stay immutable for this specific grant.
+        const scoped = {
+          get stopFailure() { return runner.stopFailure; },
+          async run(words, request, signal, timeout) {
+            return await checkRoot(config, grant, signal) || runner.run(words, request, signal, timeout, bound);
+          }
+        };
+        readers.set(root, createReader(bound, scoped, timeouts, store));
+      }
+    }
+    return readers.get(root);
   }
-  const cache = new ReadCache(config, runner, doctor, timeouts);
-  const usage = new UsageQueue(runner, config.usage_origin);
+
   const active = new Set();
   let preparing, prepared, shuttingDown = false;
-  server.stopUsage = () => usage.stop();
+  server.stopUsage = () => queues().forEach(q => q.stop());
 
   async function prepareUpdate(signal, timeoutMs = timeouts.shutdown_ms) {
     if (prepared) return prepared;
@@ -151,20 +210,23 @@ export function createKnowledgeServer(config, runner, packageVersion, { timeouts
         const idle = await Promise.race([Promise.allSettled([...active]).then(() => true),
           new Promise(resolve => { timer = setTimeout(() => resolve(false), timeoutMs); })]);
         if (!idle || signal?.aborted) return failure('KNOWLEDGE_MCP_UPDATE_BUSY', 'Knowledge calls have not finished; retry the update.', 'blocked');
-        usage.pause();
-        const result = await usage.drain(signal, { timeoutMs: Math.max(0, deadline - Date.now()) });
+        const all = queues();
+        all.forEach(q => q.pause());
+        const results = await Promise.all(all.map(q => q.drain(signal, { timeoutMs: Math.max(0, deadline - Date.now()) })));
+        const result = multi ? { drained: results.every(r => r.drained),
+          pending_events: results.reduce((count, r) => count + r.pending_events, 0) } : results[0];
         if (!result.drained) return { ...failure('USAGE_PENDING', 'Usage synchronization is pending; retry the update.', 'blocked'),
           data: { ...result, update_ready: false } };
         prepared = ok({ ...result, update_ready: true }, 'prepared');
         return prepared;
       } finally {
         clearTimeout(timer);
-        if (!prepared && !shuttingDown) usage.resume();
+        if (!prepared && !shuttingDown) queues().forEach(q => q.resume());
       }
     })().finally(() => { preparing = null; });
     return preparing;
   }
-  server.beginShutdown = () => { shuttingDown = true; usage.stopTimer(); };
+  server.beginShutdown = () => { shuttingDown = true; queues().forEach(q => q.stopTimer()); };
   server.prepareShutdown = async (timeoutMs = timeouts.shutdown_ms) => {
     shuttingDown = true;
     // A cancelled host preparation can finish while stdin is closing. A fresh
@@ -175,6 +237,7 @@ export function createKnowledgeServer(config, runner, packageVersion, { timeouts
   };
 
   async function prepareUsageReporting(signal) {
+    const { usage } = fixed;
     const pending = () => failure('USAGE_PENDING', 'Usage synchronization is pending; retry reporting.', 'blocked');
     let state = usage.status();
     // The queue holds at most 1000 events; bound even concurrent producers or
@@ -196,128 +259,143 @@ export function createKnowledgeServer(config, runner, packageVersion, { timeouts
     return usage.status().pending_events ? pending() : null;
   }
 
-  async function readPublished(args, signal, expectedPath) {
-    const publication = await cache.publication(signal);
-    if (isFailure(publication)) return publication;
-    const revision = publication.data.view_revision;
-    const key = cache.key(context(revision), args.card_id);
-    const ticket = cache.ticket();
-    let result = args.view_revision && args.view_revision !== revision ? null : cache.get(key);
-    const hit = Boolean(result);
-    if (!result) {
-      result = await runner.run(['library', 'read', '--usage-origin', config.usage_origin], { ...args, view_revision: args.view_revision || revision }, signal, timeouts.read_ms);
-      if (!isFailure(result)) result = { ...result, data: withCitations(result.data, context(result.data.view_revision)) };
-      if (!await cache.valid(ticket, signal)) return failure('KNOWLEDGE_CONTEXT_CHANGED', 'The reading context changed before this card completed. Retry.');
-      if (!isFailure(result) && result.data.view_revision) cache.put(key, result);
+  const budgets = { ...timeouts, operations_ms: Object.fromEntries(Object.keys(operations).map(operation => [operation, mainTimeout(operation)])), request_budget_version: requestBudgets.REQUEST_BUDGET_VERSION, requests_ms };
+  async function execute(operation, args, signal, { config, runner, cache, usage, context, readPublished }) {
+    let result;
+    const environmentOperation = ['environment-check', 'environment-install'].includes(operation);
+    const health = environmentOperation ? null : await cache.health(signal, operation === 'doctor');
+    if (environmentOperation) {
+      const check = ['doctor', '--environment-only'];
+      // Startup already verified the managed npm launcher; the shell shim is optional.
+      if (config.managedCliVerified) check.push('--dependencies-only');
+      const words = operation === 'environment-check' ? check : ['setup', '--dependencies-only'];
+      if (args.capability) words.push('--capability', args.capability);
+      if (operation === 'environment-install') {
+        const preflight = await runner.run(check, undefined, signal, timeouts.read_ms);
+        if (!preflight.data.toolkit_version) result = preflight;
+        else if (!supportsCliVersion(preflight.data.toolkit_version)) result = failure('KNOWLEDGE_CLI_INCOMPATIBLE', `Environment setup requires CLI ${CLI_RANGE}.`, 'blocked');
+      }
+      if (!result) result = await runner.run(words, undefined, signal, mainTimeout(operation));
+      if (result.data.toolkit_version && !supportsCliVersion(result.data.toolkit_version)) result = failure('KNOWLEDGE_CLI_INCOMPATIBLE', `Environment check requires CLI ${CLI_RANGE}.`, 'blocked');
+      if (operation === 'environment-install') { cache.invalidate(); cache.healthy = null; }
     }
-    if (!isFailure(result) && expectedPath && result.data.path !== expectedPath) return failure('KNOWLEDGE_CARD_PATH_MISMATCH', 'The published card no longer matches this path. Refresh and retry.');
-    if (!isFailure(result)) {
-      if (hit) usage.record(result.data);
-      result = { ...result, data: { ...result.data, usage: usage.status() } };
+    else if (operation === 'doctor') result = health;
+    else if (operation === 'system-info') {
+      const overview = isFailure(health) ? null : await cache.publication(signal);
+      const current = context(overview && !isFailure(overview) ? overview.data.view_revision : null);
+      result = { ...health, data: { contract: CONTRACT, package_version: packageVersion,
+        cli: { runtime_version: health.data.runtime_version ?? null, rules_digest: health.data.rules_digest ?? null, supported_range: CLI_RANGE },
+        context: current, operations, profile: config.profile, cache: cache.summary(), usage: usage.status(),
+        update_state: prepared ? 'prepared' : preparing ? 'preparing' : shuttingDown ? 'closing' : 'active',
+        capabilities: { multi_root_supported: true, multi_root: false, published_reads: true,
+          index_initialization: allowed.has('refresh') && supportsIndexInitialization(health.data.runtime_version),
+          workflow_control: supportsCliVersion(health.data.runtime_version) && Number(health.data.runtime_version.split('.')[2]) >= 35, generic_citations: true, read_cache: true, usage_sync: allowed.has('usage-sync'), usage_reporting: supportsUsageReporting(health.data.runtime_version) && [...reportingOperations].some(value => allowed.has(value)), environment_check: allowed.has('environment-check'), environment_install: allowed.has('environment-install'), prepare_update: allowed.has('prepare-update') }, timeouts: budgets } };
+    } else if (isFailure(health)) result = health;
+    else if (config.workflow_run_id && Number(health.data.runtime_version.split('.')[2]) < 35) {
+      result = failure('KNOWLEDGE_CLI_UPDATE_REQUIRED', '工作流保护需要 CLI 0.26.35 或更新版本，请先更新知识环境。', 'blocked');
+    }
+    else if (operation === 'intake-preflight' && args.files?.some(file => file.sample === false)
+      && Number(health.data.runtime_version.split('.')[2]) < 30) {
+      result = failure('KNOWLEDGE_CLI_UPDATE_REQUIRED', 'Skipping optional intake sampling requires CLI 0.26.30 or newer.', 'blocked');
+    }
+    else if ((reportingOperations.has(operation) || operation === 'usage-sync' && args.incomplete === true)
+      && !supportsUsageReporting(health.data.runtime_version)) {
+      result = failure('KNOWLEDGE_CLI_UPDATE_REQUIRED', 'Usage reporting requires CLI 0.26.22 or newer in the supported 0.26 release line.', 'blocked');
+    }
+    else if (operation === 'read-context') {
+      const overview = await cache.publication(signal);
+      if (!isFailure(overview)) result = ok(context(overview.data.view_revision));
+      else if (overview.diagnostics.some(item => item.code === 'PANEL_VIEW_UNAVAILABLE')) result = ok(context(null));
+      else result = overview;
+    } else if (operation === 'refresh' && args.initialize_only && !supportsIndexInitialization(health.data.runtime_version)) {
+      result = failure('KNOWLEDGE_CLI_UPDATE_REQUIRED', 'Index initialization requires CLI 0.26.39 or newer.', 'blocked');
+    } else if (operation === 'refresh') {
+      cache.invalidate();
+      const request = args.initialize_only ? { initialize_only: true } : {};
+      result = await runner.run(['maintain', 'reindex'], request, signal, timeouts.refresh_ms);
+      if (!isFailure(result)) result = await cache.publication(signal, true);
+    } else if (operation === 'usage-summary' || operation === 'usage-sync') {
+      await usage.flush(signal, timeouts.read_ms);
+      const request = { ...args };
+      if (request.incomplete !== true) delete request.incomplete;
+      else request.events ??= [];
+      result = await runner.run(['usage', operation === 'usage-sync' && Object.hasOwn(request, 'events') ? 'sync' : 'summary'], request, signal, timeouts.read_ms);
+      if (!isFailure(result)) result.data = { ...result.data, coverage: { ...result.data.coverage, incomplete: result.data.coverage?.incomplete || usage.status().state !== 'complete' }, pending_sync: usage.status() };
+    } else if (extraDefinitions.some(([known]) => known === operation)) {
+      if (operation === 'usage-export' || operation === 'usage-upload') result = await prepareUsageReporting(signal);
+      const request = { ...args };
+      if (operation === 'raw-path' && request.path_base === undefined) request.path_base = request.path.startsWith('docs-raw/') ? 'knowledge-root' : 'docs-raw';
+      if (operation === 'ingest-scan' && request.reprocess && !request.code_review && request.source && !request.source.startsWith('docs-raw/')) {
+        const listed = await runner.run(['source', 'list'], {}, signal, mainTimeout('source-list'));
+        if (isFailure(listed)) result = listed;
+        else if (!Array.isArray(listed.data.files)) result = failure('KNOWLEDGE_CLI_PROTOCOL_ERROR', 'The CLI source list is unavailable.');
+        else {
+          const exact = listed.data.files.some(row => row.source_id === request.source || row.id === request.source || row.path === request.source);
+          if (!exact && listed.data.files.some(row => ['doc', 'raw'].includes(row.kind) && row.path === `docs-raw/${request.source}`)) request.source = `docs-raw/${request.source}`;
+        }
+      }
+      if (!result) result = await runner.run(commands(operation), request, signal, mainTimeout(operation));
+      if (!isFailure(result)) result = { ...result, data: { ...result.data, context: context(null) } };
+      if (writers.has(operation)) cache.invalidate();
+    } else if (operation === 'published-read') {
+      result = await readPublished(args, signal);
+    } else if (operation === 'published-read-path') {
+      const card = await controlledCard(config.root, args.path, signal);
+      result = await readPublished({ card_id: card.card_id, ...(args.view_revision ? { view_revision: args.view_revision } : {}) }, signal, card.relative);
+    } else if (operation === 'overview' && !args.view_revision) {
+      result = await cache.publication(signal);
+    } else {
+      const action = { 'published-search': 'search', 'published-read': 'read' }[operation] || operation;
+      result = await runner.run(['library', action, ...(['search', 'read'].includes(action) ? ['--usage-origin', config.usage_origin] : [])], args, signal, timeouts.read_ms);
     }
     return result;
+  }
+
+  async function dispatch(operation, args, signal) {
+    if (operation === 'prepare-update') return prepareUpdate(signal);
+    if ((preparing || prepared || shuttingDown) && operation !== 'system-info') {
+      return failure('KNOWLEDGE_MCP_UPDATING', 'Knowledge MCP is preparing for an update; retry after reconnecting.', 'blocked');
+    }
+    if (multi && operation === 'system-info') {
+      return await checkRoot(config, null, signal) || ok({
+        contract: CONTRACT, package_version: packageVersion, operations, profile: config.profile,
+        knowledge_roots: multi, cache: store.summary(), timeouts: budgets,
+        capabilities: { multi_root_supported: true, multi_root: true, published_reads: true,
+          generic_citations: true, read_cache: true, workflow_control: false, index_initialization: false }
+      });
+    }
+    if (multi && active.size >= 16) return failure('KNOWLEDGE_MCP_BUSY', 'Too many concurrent requests. Retry.', 'blocked');
+    let release;
+    const completed = new Promise(resolve => { release = resolve; });
+    if (operation !== 'system-info') active.add(completed);
+    try {
+      if (!multi) return await execute(operation, args, signal, fixed);
+      const { knowledge_root, ...business } = args;
+      const grant = multi.find(r => r.knowledge_root === knowledge_root);
+      if (!grant) return failure('KNOWLEDGE_ROOT_UNAUTHORIZED', 'Choose an authorized knowledge root.', 'blocked');
+      const denied = await checkRoot(config, grant, signal);
+      if (denied) return denied;
+      const reader = await readerFor(grant);
+      const result = await execute(operation, business, signal, reader);
+      const changed = await checkRoot(config, grant, signal);
+      if (changed) { reader.cache.invalidate(); return changed; }
+      const { root_id } = grant;
+      return { ...result, data: { ...result.data, knowledge_root, root_id,
+        context: reader.context(result.data.view_revision ?? null) } };
+    } finally { active.delete(completed); release(); }
   }
 
   for (const [operation, name, fields, description] of allDefinitions) {
     if (!allowed.has(operation)) continue;
     const visibleFields = operation === 'usage-sync' && config.profile !== 'host' ? usageFields : fields;
-    server.registerTool(name, { description: operation === 'usage-sync' && config.profile !== 'host' ? 'Flush pending adapter reads and return usage counts. Caller-supplied events are unavailable in this profile.' : description, inputSchema: z.strictObject(visibleFields), outputSchema,
+    const schema = multi && operation !== 'system-info'
+      ? { ...visibleFields, knowledge_root: z.enum(multi.map(r => r.knowledge_root)).describe('Choose one exact path from this enum. Keep the same root for follow-up reads.') } : visibleFields;
+    const help = multi ? (operation === 'system-info' ? 'List all authorized knowledge_roots before querying. ' :
+      'Choose one knowledge_root from this tool’s enum or knowledge_system_info. Query all authorized roots separately unless scoped. ') : '';
+    server.registerTool(name, { description: operation === 'usage-sync' && config.profile !== 'host' ? 'Flush pending adapter reads and return usage counts. Caller-supplied events are unavailable in this profile.' : help + description, inputSchema: z.strictObject(schema), outputSchema,
       annotations: { readOnlyHint: !writers.has(operation) && !['source-resolve', 'source-extract', 'source-renew', 'source-release', 'refresh', 'usage-sync', 'usage-upload', 'environment-install', 'prepare-update'].includes(operation), destructiveHint: false, openWorldHint: operation === 'usage-upload' } }, async (args, ctx) => {
-      return toolResponse(operation, await withinRequestBudget(operation, ctx.mcpReq.signal, async signal => {
-      if (operation === 'prepare-update') return prepareUpdate(signal);
-      if ((preparing || prepared || shuttingDown) && operation !== 'system-info') {
-        return failure('KNOWLEDGE_MCP_UPDATING', 'Knowledge MCP is preparing for an update; retry after reconnecting.', 'blocked');
-      }
-      let release;
-      const completed = new Promise(resolve => { release = resolve; });
-      if (operation !== 'system-info') active.add(completed);
-      let result;
-      try {
-        const environmentOperation = ['environment-check', 'environment-install'].includes(operation);
-        const health = environmentOperation ? null : await cache.health(signal, operation === 'doctor');
-        if (environmentOperation) {
-          const check = ['doctor', '--environment-only'];
-          // Startup already verified the managed npm launcher; the shell shim is optional.
-          if (config.managedCliVerified) check.push('--dependencies-only');
-          const words = operation === 'environment-check' ? check : ['setup', '--dependencies-only'];
-          if (args.capability) words.push('--capability', args.capability);
-          if (operation === 'environment-install') {
-            const preflight = await runner.run(check, undefined, signal, timeouts.read_ms);
-            if (!preflight.data.toolkit_version) result = preflight;
-            else if (!supportsCliVersion(preflight.data.toolkit_version)) result = failure('KNOWLEDGE_CLI_INCOMPATIBLE', `Environment setup requires CLI ${CLI_RANGE}.`, 'blocked');
-          }
-          if (!result) result = await runner.run(words, undefined, signal, mainTimeout(operation));
-          if (result.data.toolkit_version && !supportsCliVersion(result.data.toolkit_version)) result = failure('KNOWLEDGE_CLI_INCOMPATIBLE', `Environment check requires CLI ${CLI_RANGE}.`, 'blocked');
-          if (operation === 'environment-install') { cache.invalidate(); cache.healthy = null; }
-        }
-        else if (operation === 'doctor') result = health;
-        else if (operation === 'system-info') {
-          const overview = isFailure(health) ? null : await cache.publication(signal);
-          const current = context(overview && !isFailure(overview) ? overview.data.view_revision : null);
-          result = { ...health, data: { contract: CONTRACT, package_version: packageVersion,
-            cli: { runtime_version: health.data.runtime_version ?? null, rules_digest: health.data.rules_digest ?? null, supported_range: CLI_RANGE },
-            context: current, operations, profile: config.profile, cache: cache.summary(), usage: usage.status(),
-            update_state: prepared ? 'prepared' : preparing ? 'preparing' : shuttingDown ? 'closing' : 'active',
-            capabilities: { published_reads: true, workflow_control: supportsCliVersion(health.data.runtime_version) && Number(health.data.runtime_version.split('.')[2]) >= 35, generic_citations: true, read_cache: true, usage_sync: allowed.has('usage-sync'), usage_reporting: supportsUsageReporting(health.data.runtime_version) && [...reportingOperations].some(value => allowed.has(value)), environment_check: allowed.has('environment-check'), environment_install: allowed.has('environment-install'), prepare_update: allowed.has('prepare-update') }, timeouts: { ...timeouts, operations_ms: Object.fromEntries(Object.keys(operations).map(operation => [operation, mainTimeout(operation)])), request_budget_version: requestBudgets.REQUEST_BUDGET_VERSION, requests_ms } } };
-        } else if (isFailure(health)) result = health;
-        else if (config.workflow_run_id && Number(health.data.runtime_version.split('.')[2]) < 35) {
-          result = failure('KNOWLEDGE_CLI_UPDATE_REQUIRED', '工作流保护需要 CLI 0.26.35 或更新版本，请先更新知识环境。', 'blocked');
-        }
-        else if (operation === 'intake-preflight' && args.files?.some(file => file.sample === false)
-          && Number(health.data.runtime_version.split('.')[2]) < 30) {
-          result = failure('KNOWLEDGE_CLI_UPDATE_REQUIRED', 'Skipping optional intake sampling requires CLI 0.26.30 or newer.', 'blocked');
-        }
-        else if ((reportingOperations.has(operation) || operation === 'usage-sync' && args.incomplete === true)
-          && !supportsUsageReporting(health.data.runtime_version)) {
-          result = failure('KNOWLEDGE_CLI_UPDATE_REQUIRED', 'Usage reporting requires CLI 0.26.22 or newer in the supported 0.26 release line.', 'blocked');
-        }
-        else if (operation === 'read-context') {
-          const overview = await cache.publication(signal);
-          if (!isFailure(overview)) result = ok(context(overview.data.view_revision));
-          else if (overview.diagnostics.some(item => item.code === 'PANEL_VIEW_UNAVAILABLE')) result = ok(context(null));
-          else result = overview;
-        } else if (operation === 'refresh') {
-          cache.invalidate();
-          result = await runner.run(['maintain', 'reindex'], {}, signal, timeouts.refresh_ms);
-          if (!isFailure(result)) result = await cache.publication(signal, true);
-        } else if (operation === 'usage-summary' || operation === 'usage-sync') {
-          await usage.flush(signal, timeouts.read_ms);
-          const request = { ...args };
-          if (request.incomplete !== true) delete request.incomplete;
-          else request.events ??= [];
-          result = await runner.run(['usage', operation === 'usage-sync' && Object.hasOwn(request, 'events') ? 'sync' : 'summary'], request, signal, timeouts.read_ms);
-          if (!isFailure(result)) result.data = { ...result.data, coverage: { ...result.data.coverage, incomplete: result.data.coverage?.incomplete || usage.status().state !== 'complete' }, pending_sync: usage.status() };
-        } else if (extraDefinitions.some(([known]) => known === operation)) {
-          if (operation === 'usage-export' || operation === 'usage-upload') result = await prepareUsageReporting(signal);
-          const request = { ...args };
-          if (operation === 'raw-path' && request.path_base === undefined) request.path_base = request.path.startsWith('docs-raw/') ? 'knowledge-root' : 'docs-raw';
-          if (operation === 'ingest-scan' && request.reprocess && !request.code_review && request.source && !request.source.startsWith('docs-raw/')) {
-            const listed = await runner.run(['source', 'list'], {}, signal, mainTimeout('source-list'));
-            if (isFailure(listed)) result = listed;
-            else if (!Array.isArray(listed.data.files)) result = failure('KNOWLEDGE_CLI_PROTOCOL_ERROR', 'The CLI source list is unavailable.');
-            else {
-              const exact = listed.data.files.some(row => row.source_id === request.source || row.id === request.source || row.path === request.source);
-              if (!exact && listed.data.files.some(row => ['doc', 'raw'].includes(row.kind) && row.path === `docs-raw/${request.source}`)) request.source = `docs-raw/${request.source}`;
-            }
-          }
-          if (!result) result = await runner.run(commands(operation), request, signal, mainTimeout(operation));
-          if (!isFailure(result)) result = { ...result, data: { ...result.data, context: context(null) } };
-          if (writers.has(operation)) cache.invalidate();
-        } else if (operation === 'published-read') {
-          result = await readPublished(args, signal);
-        } else if (operation === 'published-read-path') {
-          const card = await controlledCard(config.root, args.path, signal);
-          result = await readPublished({ card_id: card.card_id, ...(args.view_revision ? { view_revision: args.view_revision } : {}) }, signal, card.relative);
-        } else if (operation === 'overview' && !args.view_revision) {
-          result = await cache.publication(signal);
-        } else {
-          const action = { 'published-search': 'search', 'published-read': 'read' }[operation] || operation;
-          result = await runner.run(['library', action, ...(['search', 'read'].includes(action) ? ['--usage-origin', config.usage_origin] : [])], args, signal, timeouts.read_ms);
-        }
-      } catch (error) { result = failure('KNOWLEDGE_REQUEST_FAILED', error.message); }
-      finally { active.delete(completed); release(); }
-      return result;
-      }));
+      return toolResponse(operation, await withinRequestBudget(operation, ctx.mcpReq.signal,
+        signal => dispatch(operation, args, signal)));
     });
   }
   return server;

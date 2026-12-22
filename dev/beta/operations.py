@@ -203,6 +203,23 @@ def isolated_environment(work, node):
                 os.unlink('node', dir_fd=directory)
 
 
+def validate_multi_root(proof):
+    """Require a single live connection, distinct roots and independent evidence."""
+    expected = {
+        'initializations': 1, 'sequence': ['seven', 'three', 'seven'],
+        'parallel': ['three', 'seven', 'three', 'seven'],
+        'rejected': ['missing', 'unbound'], 'recovered': 'seven', 'sources': [7, 3],
+    }
+    if (not isinstance(proof, dict) or type(proof.get('pid')) is not int or proof['pid'] <= 0
+            or type(proof.get('initializations')) is not int
+            or any(proof.get(key) != value for key, value in expected.items())):
+        raise ValueError('Incomplete multi-root stdio evidence')
+    roots = proof.get('roots')
+    if (not isinstance(roots, list) or len(roots) != 2 or roots[0] == roots[1]
+            or not all(isinstance(root, str) and re.fullmatch('[0-9a-f]{32}', root) for root in roots)):
+        raise ValueError('Invalid multi-root identities')
+
+
 class Stdio:
     def __init__(self, command, cwd, stderr, env):
         self.stream = subprocess.Popen(command, cwd=cwd, env=env, stdin=subprocess.PIPE,
@@ -211,6 +228,7 @@ class Stdio:
         self.reader.register(self.stream.stdout, selectors.EVENT_READ)
         self.remaining = b""
         self.counter = 0
+        self.initializations = 0
 
     def receive(self, timeout):
         deadline = time.monotonic() + timeout
@@ -224,7 +242,7 @@ class Stdio:
         line, self.remaining = self.remaining.split(b"\n", 1)
         return json.loads(line)
 
-    def send(self, method, params=None, *, notify=False, timeout=180):
+    def submit(self, method, params=None, *, notify=False):
         message = {"jsonrpc": "2.0", "method": method}
         if params is not None:
             message["params"] = params
@@ -233,13 +251,36 @@ class Stdio:
             message["id"] = self.counter
         self.stream.stdin.write(json.dumps(message).encode() + b"\n")
         self.stream.stdin.flush()
+        if method == 'initialize':
+            self.initializations += 1
+        return message.get('id')
+
+    def collect(self, ids, timeout=180):
+        deadline = time.monotonic() + timeout
+        pending = set(ids)
+        if len(pending) != len(ids):
+            raise ValueError('Duplicate MCP request id')
+        replies = {}
+        while pending:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise TimeoutError('Missing MCP responses')
+            result = self.receive(remaining)
+            if 'id' not in result and 'method' in result:
+                continue  # notifications can interleave with responses
+            key = result.get('id')
+            if key not in pending:
+                raise RuntimeError(f'Unexpected MCP response id {key}')
+            pending.remove(key)
+            if 'error' in result:
+                raise RuntimeError(json.dumps(result['error'], ensure_ascii=False))
+            replies[key] = result['result']
+        return [replies[key] for key in ids]
+
+    def send(self, method, params=None, *, notify=False, timeout=180):
+        key = self.submit(method, params, notify=notify)
         if not notify:
-            while True:
-                result = self.receive(timeout)
-                if result.get("id") == self.counter:
-                    if "error" in result:
-                        raise RuntimeError(json.dumps(result["error"], ensure_ascii=False))
-                    return result["result"]
+            return self.collect([key], timeout)[0]
 
     def close(self):
         self.stream.stdin.close()
@@ -285,7 +326,7 @@ class Matrix:
         if (cli_package / 'runtime/deployment/team-usage-policy.json').exists():
             raise ValueError('Use a test build without an external usage endpoint')
         # Reuse the installed npm launcher and its unmodified postinstall, but
-        # give it an entirely separate installation, state and usage DB.
+        # isolate its installation and account state. Each fixture root owns its usage DB.
         subprocess.run([self.args.node, cli_package / 'distribution/npm/install.js'],
                        cwd=self.work, env=self.env, check=True, capture_output=True, timeout=60)
         self.report['manifest_sha256'] = digest(self.work / 'HOME/.himate/knowledge/runtime/manifest.json')
@@ -403,11 +444,16 @@ class Matrix:
         self.cli('maintain', 'reindex', root=root)
 
     @contextmanager
-    def connected(self, root, *, run_id=None):
+    def connected(self, root, *, run_id=None, roots=None):
         with (self.work / 'mcp.stderr').open('a', encoding='utf-8') as stderr:
             config = self.work / 'host-profile.json'
             declared = self.report['command_map']
-            if run_id is None:
+            if roots:
+                declarations = {op: declared[op] for op in
+                                ('system-info', 'published-search', 'published-read', 'source-resolve')}
+                profile = {'profile': 'model', 'allowed_operations': list(declarations),
+                           'knowledge_roots': [{'name': p.parent.name, 'knowledge_root': str(p)} for p in roots]}
+            elif run_id is None:
                 # Even if requested, a connection without an assigned run must hide controls.
                 profile = {'profile': 'host', 'allowed_operations': list(declared)}
                 declarations = {op: name for op, name in declared.items() if not op.startswith('workflow-')}
@@ -416,7 +462,8 @@ class Matrix:
                                 if op.startswith('workflow-') or op == 'system-info'}
                 profile = {'profile': 'host', 'workflow_run_id': run_id, 'allowed_operations': list(declarations)}
             write(config, json.dumps(profile))
-            self.client = Stdio([self.args.node, self.args.mcp, '--knowledge-root', str(root), '--config', str(config)],
+            target = [] if roots else ['--knowledge-root', str(root)]
+            self.client = Stdio([self.args.node, self.args.mcp, *target, '--config', str(config)],
                                 self.work, stderr, self.env)
             try:
                 self.client.send('initialize', {'protocolVersion': '2025-11-25', 'capabilities': {},
@@ -440,6 +487,12 @@ class Matrix:
                 yield
             finally:
                 self.client.close()
+            # A late usage-sync failure is only reported on shutdown. Check
+            # after finally so a failed business call keeps its own error.
+            code = self.client.stream.returncode
+            self.report.setdefault('mcp_exits', []).append(code)
+            if code != 0:
+                raise RuntimeError(f'MCP shutdown failed ({code}). Check mcp.stderr.')
 
     def missing_root(self):
         # These are the only deliberately unscoped library requests.
@@ -475,6 +528,7 @@ class Matrix:
             for name, data in [('cli', cli), ('mcp', mcp)]:
                 assert data['card_id'] == 'shared' and f'exactly {word} times.' in data['body'], data
                 evidence[name].append(word)
+        self.exercise_multi_root()
         with self.connected(self.library):
             self.exercise_tools()
         self.direct_cli()
@@ -483,6 +537,53 @@ class Matrix:
         assert set(self.report['advertised_mcp']) == set(self.report['command_map'].values())
         assert digest(old) == before, 'Commands changed the old installation state'
         self.report['root_isolation'] = evidence
+
+    def exercise_multi_root(self):
+        roots = (self.library, self.other)
+        with self.connected(None, roots=roots):
+            client = self.client
+            pid = client.stream.pid
+            info = self.tool('system_info')
+            ids = {r['knowledge_root']: r['root_id'] for r in info['knowledge_roots']}
+            assert set(ids) == set(map(str, roots))
+            proof = {'pid': pid, 'roots': [ids[str(p)] for p in roots], 'sources': [], 'rejected': []}
+            requests = []
+            for root in roots:
+                result = self.tool('search', {'knowledge_root': str(root), 'query': 'Aster'})
+                assert result['root_id'] == ids[str(root)] and result['matches'][0]['card_id'] == 'shared'
+                requests.append({'knowledge_root': str(root), 'card_id': 'shared',
+                                 'view_revision': result['view_revision']})
+                source = self.tool('source_resolve', {'knowledge_root': str(root), 'source_id': 'code-retry'})
+                ref = (root / source['text_ref']).resolve(strict=True)
+                assert ref.is_relative_to(root) and source['root_id'] == ids[str(root)]
+                proof['sources'].append(int(re.search(r'return (\d+);', ref.read_text(encoding='utf-8'))[1]))
+
+            def observed(index, data):
+                request = requests[index]
+                assert data['knowledge_root'] == request['knowledge_root']
+                assert data['root_id'] == ids[request['knowledge_root']]
+                assert data['card_id'] == 'shared' and data['view_revision'] == request['view_revision']
+                return re.search(r'exactly (\w+) times\.', data['body'])[1]
+
+            proof['sequence'] = [observed(i, self.tool('read', requests[i])) for i in (0, 1, 0)]
+            order = (1, 0, 1, 0)
+            batch = [client.submit('tools/call', {'name': 'knowledge_read', 'arguments': requests[i]})
+                     for i in order]
+            replies = client.collect(batch)
+            assert all(not r.get('isError') for r in replies)
+            proof['parallel'] = [observed(i, checked_result(r['structuredContent'])['data'])
+                                 for i, r in zip(order, replies, strict=True)]
+            for label, target in [('missing', {}), ('unbound', {'knowledge_root': str(self.work)})]:
+                result = client.send('tools/call', {'name': 'knowledge_search', 'arguments': {
+                    'query': 'Aster', **target}})
+                assert result.get('isError') and 'knowledge_root' in json.dumps(result).lower(), result
+                proof['rejected'].append(label)
+            proof['recovered'] = observed(0, self.tool('read', requests[0]))
+            assert client is self.client and client.stream.pid == pid and client.stream.poll() is None
+            proof['initializations'] = client.initializations
+            validate_multi_root(proof)
+            self.report['multi_root_isolation'] = proof
+            self.save()
 
     def exercise_workflows(self):
         # Use only our disposable alternate library. The business connection

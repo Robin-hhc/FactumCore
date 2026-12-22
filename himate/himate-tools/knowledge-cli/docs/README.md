@@ -17,9 +17,9 @@
 
 | 任务 | 直接调用 CLI | 宿主通过 Knowledge MCP 调用 |
 |---|---|---|
-| 选择知识库 | 每条业务命令显式传入执行端绝对路径 `--knowledge-root` | 连接启动时指定知识根，工具请求沿用该连接 |
+| 选择知识库 | 每条业务命令显式传入执行端绝对路径 `--knowledge-root` | 固定连接沿用启动时指定的知识根。多库只读连接的每次业务请求须传入已授权的 `knowledge_root` |
 | 检索、读卡 | `search`、`read` 可直接读取正式卡。使用发布视图时选 `library search`、`library read` | `knowledge_search`、`knowledge_read` 使用发布视图。精读时沿用搜索返回的 `view_revision` |
-| 发布视图尚未建立 | 在知识根执行 `maintain reindex` | 在工作台刷新，视图可用后重试 |
+| 发布视图尚未建立 | 在知识根执行 `maintain reindex` | 仅当已授权写入的固定连接声明 `index_initialization` 且概览返回 `index_state: missing` 时，才可调用 `knowledge_refresh` 并传 `{"initialize_only":true}` 自动初始化。其他情况按诊断处理或手工刷新 |
 
 修改参数、路径基准或返回值时，同时核对 CLI 与 MCP 的公开契约。宿主负责保留工具授权和操作范围。受控任务遇到拒绝或 `blocked` 时按原诊断处理，不能切到其他执行端或终端绕过限制。
 

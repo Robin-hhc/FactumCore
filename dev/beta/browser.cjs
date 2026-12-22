@@ -25,6 +25,9 @@ function configuration(stage, config) {
   assert.ok(['linux', 'windows-ssh'].includes(config.deployment), 'Unknown deployment');
   const ssh = config.deployment === 'windows-ssh';
   const projectBinding = config.projectBinding ?? false;
+  const linkedLibraries = config.linkedLibraries ?? false;
+  assert.equal(typeof linkedLibraries, 'boolean');
+  assert.ok(!linkedLibraries || projectBinding, 'Linked libraries require a project host');
   assert.equal(typeof projectBinding, 'boolean');
   if (projectBinding) {
     workspaceKey(config.workspacePath, ssh);
@@ -59,7 +62,7 @@ function configuration(stage, config) {
   const recovery = stage.startsWith('recover-');
   if (recovery) assert.match(config.previousCliVersion, /^\d+\.\d+\.\d+$/u, 'Specify the installed CLI before recovery');
   return { stage, baseUrl: url.origin, a, b, hubBinding: !projectBinding && config.hubBinding !== false,
-    projectBinding, workspacePath: config.workspacePath, previousProjectBinding: config.previousProjectBinding,
+    projectBinding, linkedLibraries, workspacePath: config.workspacePath, previousProjectBinding: config.previousProjectBinding,
     deployment: config.deployment, pair: pair(config.cliVersion, config.mcpVersion),
     recovery: recovery && [config.previousCliVersion, null],
     previous: stage === 'update' && pair(config.previousCliVersion, config.previousMcpVersion),
@@ -676,6 +679,7 @@ async function main(args = process.argv.slice(2)) {
     report.deployment = config.deployment;
     report.hubBinding = config.hubBinding;
     report.projectBinding = config.projectBinding;
+    report.linkedLibraries = config.linkedLibraries;
     if (config.projectBinding) report.workspacePath = config.workspacePath;
     report.root = config.a.input;
     if (config.b) report.otherRoot = config.b.input;

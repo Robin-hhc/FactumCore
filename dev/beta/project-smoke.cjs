@@ -1,11 +1,11 @@
 'use strict';
 // B07, after rebind + verify, before the fixture is changed by ingest or patrol.
-// Only the explicitly named empty Q/R projects may acquire a main, via the UI.
+// Only grant Q/R their expected library and extend P from A to A+B.
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const { configuration, checkDestination, checkSavedRoot, waitForShell } = require('./browser.cjs');
-const { workspaceKey, findProject, projectDriver, scopeHeaders } = require('./projects.cjs');
+const { workspaceKey, findProject, projectDriver, scopeHeaders, checkLinks } = require('./projects.cjs');
 
 const projects = '/api/knowledge/projects';
 const busy = 'tx-profile1-peer-busy';
@@ -19,6 +19,7 @@ function settings(input, rebind, verify) {
     'Set three distinct P/Q/R workspace paths');
   for (const [row, stage] of [[rebind, 'rebind'], [verify, 'verify']]) {
     assert.ok(row.stage === stage && row.status === 'PASS' && row.projectBinding === true);
+    assert.equal(row.linkedLibraries ?? false, config.linkedLibraries);
     assert.ok(Date.parse(row.startedAt) <= Date.parse(row.finishedAt), 'Missing completed stage: ' + stage);
     assert.equal(row.deployment, config.deployment);
     assert.equal(workspaceKey(row.workspacePath, input.deployment === 'windows-ssh'),
@@ -49,12 +50,12 @@ function settings(input, rebind, verify) {
     B: { ...config.b, libraryId: visits[1].libraryId, rootId: visits[1].rootId } };
 }
 
-function inspectProjects(snapshot, config) {
+function inspectProjects(snapshot, config, dualRevision) {
   assert.ok(!snapshot.pending, 'Assign the old global binding before this test');
   const [P, Q, R] = config.spaces.map(workspacePath => findProject(snapshot, { ...config, workspacePath }));
   assert.equal(new Set([P.id, Q.id, R.id]).size, 3);
   assert.equal(P.id, config.projectId);
-  assert.equal(P.mainRevision, config.mainRevision);
+  assert.equal(P.mainRevision, dualRevision || config.mainRevision);
   function candidate(row, target) {
     const library = row.candidates.find(c => c.id === target.libraryId);
     assert.ok(library, 'Required library missing in ' + row.id);
@@ -62,6 +63,15 @@ function inspectProjects(snapshot, config) {
   }
   candidate(P, config.B);
   for (const [row, target] of [[P, config.A], [Q, config.B], [R, config.A]]) {
+    assert.equal(Array.isArray(row.linkedIds), Boolean(config.linkedLibraries));
+    if (row.linkedIds) {
+      if (row === P && dualRevision) {
+        checkLinks(row, [config.A.libraryId, config.B.libraryId]);
+        candidate(P, config.A);
+        continue;
+      }
+      checkLinks(row, row !== P && !row.candidates.length ? [] : [target.libraryId]);
+    }
     if (row !== P && row.mainId === null && !row.candidates.length) continue;
     assert.equal(row.mainId, target.libraryId, 'Refusing to replace or adopt a different binding');
     candidate(row, target);
@@ -71,12 +81,66 @@ function inspectProjects(snapshot, config) {
 
 function allowedAdd(payload, approved) {
   return Boolean(approved && payload.action === 'add' && payload.projectId === approved.id
-    && payload.expectedMain === null && payload.primary === true && payload.knowledgeRoot === approved.input);
+    && payload.expectedMain === null && payload.primary === !approved.linked
+    && (!approved.linked || (payload.expectedRevision === null && payload.alias === ''))
+    && payload.knowledgeRoot === approved.input);
 }
 
-function allowedRefresh(headers, approved) {
-  return Boolean(approved && approved['X-OpenFlow-Project'] && approved['X-OpenFlow-Library']
-    && Object.entries(approved).every(([key, value]) => headers[key.toLowerCase()] === value));
+function allowedAssociation(payload, approved) {
+  return Boolean(approved && payload.action === 'associate' && payload.projectId === approved.id
+    && payload.expectedMain === approved.main && payload.expectedRevision === approved.revision
+    && Array.isArray(payload.libraryIds) && payload.libraryIds.length === approved.ids.length
+    && approved.ids.every(id => payload.libraryIds.includes(id)));
+}
+
+// A missing index can trigger a POST before the first overview finishes.
+// Permit one conditional publish for Q/B, or one explicit legacy click, never both.
+function indexGuard(projectId, target) {
+  let planned, sent;
+  function arm(row, mode) {
+    assert.ok(!sent, 'Refusing a second index request');
+    assert.equal(row.id, projectId);
+    assert.equal(row.mainId, target.libraryId);
+    const library = row.candidates.find(c => c.id === target.libraryId);
+    checkSavedRoot(target, library.knowledgeRoot);
+    assert.ok(library.tag);
+    planned = { mode, headers: scopeHeaders(row, target.libraryId), tag: library.tag };
+  }
+  function allow(req) {
+    const permit = planned;
+    planned = null;
+    if (!permit || req.method() !== 'POST') return false;
+    const actual = req.headers();
+    if (actual['if-match'] !== permit.tag
+      || !Object.entries(permit.headers).every(([key, value]) => actual[key.toLowerCase()] === value)) return false;
+    if (permit.mode === 'initializeOnly') {
+      if (!permit.headers['X-OpenFlow-Main-Revision']) return false;
+      let body;
+      try { body = req.postDataJSON(); } catch { return false; }
+      if (body?.initializeOnly !== true || Object.keys(body).length !== 1) return false;
+    } else if (permit.mode !== 'manual' || req.postData() !== null) return false;
+    sent = { ...permit, req };
+    return true;
+  }
+  async function finish(row) {
+    assert.notEqual(planned?.mode, 'manual', 'Manual refresh did not issue a request');
+    planned = null;
+    if (!sent) return;
+    const { req, headers, mode, tag } = sent;
+    assert.equal(row.id, projectId);
+    assert.equal(row.candidates.find(c => c.id === target.libraryId)?.tag, tag);
+    assert.deepEqual(scopeHeaders(row, target.libraryId), headers);
+    const response = await req.response();
+    assert.equal(response?.status(), 200);
+    const { ok, data } = await response.json();
+    assert.equal(ok, true);
+    assert.equal(data.root_id, target.rootId);
+    assert.equal(data.binding_tag, tag);
+    assert.match(data.view_revision, /^[a-f0-9]{32}$/u);
+    return { mode, projectId, libraryId: target.libraryId, rootId: data.root_id,
+      revision: headers['X-OpenFlow-Main-Revision'], viewRevision: data.view_revision };
+  }
+  return { arm, allow, finish };
 }
 
 function checkCard(label, sources, links) {
@@ -87,6 +151,25 @@ function checkCard(label, sources, links) {
   return { docs, links };
 }
 
+async function readBusyCard(page, baseUrl, headers, label) {
+  await page.locator('[data-knowledge-view=cards]').click();
+  const search = page.locator('#knowledgeSearch');
+  await search.fill('busy');
+  const [request] = await Promise.all([page.waitForRequest(r => r.url() === baseUrl + '/api/knowledge/operation'
+    && r.method() === 'POST' && r.postDataJSON()?.operation === 'cards' && r.postDataJSON()?.args?.query === 'busy'),
+  search.press('Enter')]);
+  for (const [header, value] of Object.entries(headers)) assert.equal(request.headers()[header.toLowerCase()], value);
+  const viewRevision = request.postDataJSON().args.view_revision;
+  assert.match(viewRevision, /^[a-f0-9]{32}$/u);
+  await page.locator('#knowledgeCardList [data-card-id="' + busy + '"]').click();
+  const detail = page.locator('#knowledgeCardDetail');
+  await detail.locator('.knowledge-card-reader-title').filter({ hasText: 'Profile 1 对端 busy 确认握手' }).waitFor();
+  const sources = await detail.locator('.knowledge-reference-title').allTextContents();
+  const links = await detail.locator('.knowledge-card-markdown a[href^="#knowledge-card="]')
+    .evaluateAll(nodes => nodes.map(node => new URLSearchParams(node.hash.slice(1)).get('knowledge-card')));
+  return { viewRevision, ...checkCard(label, sources, links) };
+}
+
 async function run(page, config, report, shot) {
   const { baseUrl, A, B } = config;
   const get = async (route, headers = {}, status = 200) => {
@@ -94,20 +177,24 @@ async function run(page, config, report, shot) {
     assert.equal(response.status(), status, route + ' returned ' + response.status());
     return response.json();
   };
-  const state = async () => inspectProjects(await get(projects), config);
-  let approved, approvedRefresh;
+  let approved, grant, dualRevision, guard;
+  const errors = [];
+  const state = async () => inspectProjects(await get(projects), config, dualRevision);
   await page.route(baseUrl + projects, route => {
     const req = route.request();
     if (req.method() === 'GET') return route.continue();
+    if (req.method() === 'POST' && allowedAssociation(req.postDataJSON(), grant)) {
+      grant = null;
+      return route.continue();
+    }
     if (req.method() !== 'POST' || !allowedAdd(req.postDataJSON(), approved)) return route.abort();
     approved = null;
     return route.continue();
   });
   await page.route(baseUrl + '/api/knowledge/refresh', route => {
-    const req = route.request();
-    if (req.method() !== 'POST' || !allowedRefresh(req.headers(), approvedRefresh)) return route.abort();
-    approvedRefresh = null;
-    return route.continue();
+    if (guard?.allow(route.request())) return route.continue();
+    errors.push('Unexpected index request during ' + report.phase);
+    return route.abort();
   });
   const submit = async (selector, route) => {
     assert.equal(route, projects);
@@ -119,7 +206,6 @@ async function run(page, config, report, shot) {
   const driver = (row, target) => projectDriver({ page, get, submit, checkSavedRoot,
     shot: label => shot(report.phase + '-' + label),
     config: { ...config, a: target, workspacePath: row.workspacePath, stage: row.mainId ? 'verify' : 'cold' } });
-  const errors = [];
   page.on('pageerror', e => errors.push(e.message.slice(0, 160)));
   await page.addLocatorHandler(page.locator('[data-bootcamp-action=decline]'), button => button.click());
   await page.addLocatorHandler(page.locator('#knowledgeGuideSkip'), button => button.click());
@@ -131,6 +217,7 @@ async function run(page, config, report, shot) {
   // before selecting a project from the list.
   await page.locator('#knowledgeWorkspaceEnabled:checked:enabled:visible, #knowledgeProjectsBack:visible').first().waitFor();
   const initial = await state();
+  guard = indexGuard(initial.Q.id, B);
   report.cardId = busy;
   report.projects = Object.fromEntries(Object.entries(initial).map(([name, row]) =>
     [name, { projectId: row.id, workspacePath: row.workspacePath }]));
@@ -138,25 +225,34 @@ async function run(page, config, report, shot) {
 
   async function visit(name, target, phase, preview = false) {
     report.phase = phase;
+    const mayPublish = phase === 'Q-B' && name === 'Q' && target === B && !preview;
     const row = (await state())[name];
     if (preview) {
       await p.home();
       await page.locator('#kpCard-' + row.id + ' .kp-settings').click();
       const dialog = page.locator('#projectLibraryDialog[open]');
-      await dialog.locator('[data-kp=choose][data-id="' + target.libraryId + '"]').click();
-      await dialog.locator('[data-kp=preview]').click();
-    } else {
-      if (!row.mainId) {
-        assert.ok(name === 'Q' || name === 'R');
-        approved = { id: row.id, input: target.input };
+      if (row.linkedIds) await dialog.locator('[data-kp=preview][data-id="' + target.libraryId + '"]').click();
+      else {
+        await dialog.locator('[data-kp=choose][data-id="' + target.libraryId + '"]').click();
+        await dialog.locator('[data-kp=preview]').click();
       }
-      await driver(row, target).enter();
-      assert.ok(!approved);
-      if (!row.mainId) report.added.push(name);
+    } else {
+      const empty = !row.mainId && !row.linkedIds?.length;
+      if (empty) {
+        assert.ok(name === 'Q' || name === 'R');
+        approved = { id: row.id, input: target.input, linked: config.linkedLibraries };
+        if (row.linkedIds) grant = { id: row.id, main: null, revision: null, ids: [target.libraryId] };
+      }
+      if (dualRevision && name === 'P') {
+        await p.home();
+        await p.open(target);
+      } else await driver(row, target).enter(mayPublish ? current => guard.arm(current, 'initializeOnly') : undefined);
+      assert.ok(!approved && !grant);
+      if (empty) report.added.push(name);
     }
     await page.locator('#knowledgeLayout').waitFor();
     const live = (await state())[name];
-    const headers = { ...scopeHeaders(live), 'X-OpenFlow-Library': target.libraryId };
+    const headers = scopeHeaders(live, target.libraryId, preview);
     const binding = await get('/api/knowledge/binding', headers);
     assert.equal(binding.status, 'ready');
     assert.equal(binding.rootId, target.rootId);
@@ -170,43 +266,33 @@ async function run(page, config, report, shot) {
       for (const token of ['knowledgeAddMaterial', 'knowledgeCaptureCode', 'knowledgeRefresh']) {
         assert.equal(await page.locator('#' + token).isVisible(), false);
       }
-      const guard = await get('/api/knowledge/intake', headers, 403);
-      assert.equal(guard.code, 'KNOWLEDGE_READ_ONLY');
-      blocked = guard.code;
+      const rejection = await get('/api/knowledge/intake', headers, 403);
+      assert.equal(rejection.code, 'KNOWLEDGE_READ_ONLY');
+      blocked = rejection.code;
     }
     // B can be a newly bound fixture without a published reader index. A
     // candidate is read-only, so only Q's verified main may initialize B.
     await page.locator('[data-knowledge-view=overview]').click();
     const ready = page.locator('#knowledgeOverview .knowledge-metrics');
-    const unpublished = page.locator('#knowledgeOverview p').filter({ hasText: '正式知识视图尚未发布' });
+    const unpublished = page.locator('#knowledgeOverview p, #knowledgeOverview .knowledge-index-notice h2')
+      .filter({ hasText: '正式知识视图尚未发布' });
     await ready.or(unpublished).first().waitFor();
     if (await unpublished.isVisible()) {
-      assert.ok(phase === 'Q-B' && live.mainId === B.libraryId && !preview,
-        'Expected a published library before opening this view: ' + phase);
-      approvedRefresh = headers;
-      const [response] = await Promise.all([page.waitForResponse(r => r.url() === baseUrl + '/api/knowledge/refresh'
-        && r.request().method() === 'POST'), page.locator('#knowledgeRefresh').click()]);
-      assert.equal(response.status(), 200);
-      assert.equal(approvedRefresh, null);
-      assert.ok((await response.json()).data.view_revision);
-      report.initializedIndex = phase;
+      assert.ok(mayPublish, 'Expected a published library before opening this view: ' + phase);
+      guard.arm(live, 'manual');
+      await page.locator('#knowledgeRefresh').click();
       await ready.waitFor();
     }
-    await page.locator('[data-knowledge-view=cards]').click();
-    const search = page.locator('#knowledgeSearch');
-    await search.fill('busy');
-    const [request] = await Promise.all([page.waitForRequest(r => r.url() === baseUrl + '/api/knowledge/operation'
-      && r.method() === 'POST' && r.postDataJSON()?.operation === 'cards' && r.postDataJSON()?.args?.query === 'busy'),
-    search.press('Enter')]);
-    for (const [header, value] of Object.entries(headers)) assert.equal(request.headers()[header.toLowerCase()], value);
-    await page.locator('#knowledgeCardList [data-card-id="' + busy + '"]').click();
-    const detail = page.locator('#knowledgeCardDetail');
-    await detail.locator('.knowledge-card-reader-title').filter({ hasText: 'Profile 1 对端 busy 确认握手' }).waitFor();
-    const sources = await detail.locator('.knowledge-reference-title').allTextContents();
-    const links = await detail.locator('.knowledge-card-markdown a[href^="#knowledge-card="]')
-      .evaluateAll(nodes => nodes.map(node => new URLSearchParams(node.hash.slice(1)).get('knowledge-card')));
-    const actual = checkCard(target === A ? 'A' : 'B', sources, links);
-    report.visits.push({ phase, projectId: live.id, libraryId: target.libraryId, rootId: binding.rootId,
+    const published = mayPublish && await guard.finish(live);
+    if (published) {
+      report.initializedIndex = phase;
+      report.indexRefresh = published;
+    }
+    const { viewRevision, ...actual } = await readBusyCard(page, baseUrl, headers, target === A ? 'A' : 'B');
+    if (published) assert.equal(viewRevision, published.viewRevision, 'Search did not use the published index');
+    report.visits.push({ phase, projectId: live.id, libraryId: target.libraryId, rootId: binding.rootId, viewRevision,
+      ...(live.linkedIds && { linkedIds: live.linkedIds, libraryRevision: live.candidates.find(c => c.id === target.libraryId).revision,
+        execution: binding.execution.knowledgeRoot }),
       mainRevision: live.mainRevision, preview, blocked, ...actual });
     await shot(phase);
   }
@@ -224,6 +310,24 @@ async function run(page, config, report, shot) {
   for (const key of ['P', 'Q', 'R']) {
     assert.deepEqual(scopeHeaders(final[key]), scopeHeaders(bound[key]));
     if (initial[key].mainId) assert.deepEqual(scopeHeaders(final[key]), scopeHeaders(initial[key]));
+  }
+  if (config.linkedLibraries) {
+    await p.home();
+    const ids = [A.libraryId, B.libraryId];
+    grant = { id: final.P.id, main: A.libraryId, revision: final.P.mainRevision, ids };
+    const dual = await p.associate(ids);
+    assert.equal(grant, null);
+    assert.ok(dual.mainRevision && dual.mainRevision !== final.P.mainRevision);
+    dualRevision = dual.mainRevision;
+    await visit('P', A, 'P-linked-A');
+    await visit('P', B, 'P-linked-B');
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await waitForShell(page);
+    await page.locator('.app-nav-button[data-app-view="knowledge"]').click();
+    await visit('P', A, 'P-reloaded-A');
+    const latest = await state();
+    for (const id of ids) assert.deepEqual(scopeHeaders(latest.P, id), scopeHeaders(dual, id));
+    for (const key of ['Q', 'R']) assert.deepEqual(scopeHeaders(latest[key]), scopeHeaders(bound[key]));
   }
   assert.deepEqual(errors, []);
 }
@@ -258,5 +362,5 @@ async function main([file, dir, ...extra] = process.argv.slice(2)) {
   }
 }
 
-module.exports = { settings, inspectProjects, allowedAdd, allowedRefresh, checkCard, main };
+module.exports = { settings, inspectProjects, allowedAdd, allowedAssociation, indexGuard, checkCard, readBusyCard, main };
 if (require.main === module) main().catch(error => { console.error(error.message); process.exitCode = 1; });

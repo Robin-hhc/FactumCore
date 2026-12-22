@@ -104,6 +104,10 @@ python control/dev/beta/registry.py --root "$REG" --verdaccio "$V" --port "$PORT
 
 **项目夹具。** 先按[宿主步骤](../../dev/beta/HOSTS.md)用三个工作区各建一个空会话，例如 Linux 上的 `fixtures/a`、`fixtures/b`、`fixtures/a/code`。P 以 A 为主库，B 为候选。Q 以 B 为主库，R 与 P 共用 A。首次访问前只创建工作区和会话，主库由浏览器操作建立。升级时沿用原会话，旧全局绑定在新版待分配时明确确认给 P。已有项目归属应原样保留。每次恢复测试也要核对原项目，不按列表顺序猜选第一个。
 
+**能力分开冻结。** `sources.json` 中 `projectBinding` 和 `linkedLibraries` 分别标识项目入口和关联集合。每个版本按自身控件运行。旧全局库需分配，旧项目主库升级成单元素集合，已有集合升级后保留原授权。升级专项在另一项目预先关联两库，重启后对照完整集合、每库授权、旧引用和实际回读。禁止将多库时的 `mainId: null` 解释为未绑定。`nativeRequests` 表示模型是否逐次指定知识根，`sharedQuery` 表示宿主聚合时是否支持在同一执行端共享多根 MCP。两者均由候选两仓源码判定。用实际业务调用确认模式，不要手改能力字段。
+
+**冷装额外入口。** 若 `checks.json` 出现 `B08.partialPrompt`，请在 B07 的关联集合重启检查时使用下方 [B08 隔离启动命令](#b08-慢库取消与重连)，保持该进程完成故障与恢复问答。其余启动沿用统一启动器。
+
 1. **确认起点。** 按 B01–B04 切换开关、制造路径缺失与不可访问、检查三类引导。Windows 在首次成功前分别试未配 SSH、错误映射和掉线。修好后保持尚未绑定、Linux 未装两包。若历史版没有候选新增界面，历史行为单列，候选版仍须独立验证。
 2. **冷装。** 选本组对应的一条命令。浏览器点击实际按钮，检查缺失项目、执行端、安装会话、安装工具和实际绑定，保留 `cold/browser.json` 及截图。首次安装若卡在授权、网络、工具不可见，检查本轮会话与实际请求，不能手工预装后改判成功。
 3. **升级组。** 在上周的完整版本中向 A 提问「Profile 1 对端一直 busy，79 ms 和 80 ms 分别怎么处理？」核对原件与代码，在权限范围内保存消息 ID、引用、OpenFlow 所选路径、执行端实际根、原件、卡片和来源摘要。按[宿主恢复步骤 6](../../dev/beta/HOSTS.md)停机并保留旧数据。创建 `$REG/promote` 空文件，等 `promoted`。用同一地址启动候选 OpenFlow，保留旧能力包和旧工具，执行 `update`。更新由页面发起，检查当前值、目标值、作业数、复查结果和原绑定。版本相同应为已最新且没有安装请求。回到原对话问「如果对端不再 busy 呢？请核对实现。」要求重新检索、读卡并据代码确认返回 0。按 U04 在旧能力包上换绑并恢复 A，不能仅因旧能力包没有默认库功能要求升级。再同步新版 Skill 及 Workflow。
@@ -170,7 +174,42 @@ node control/dev/beta/browser.cjs verify "$C/recover-saved.json" "$C/recover-sav
 
 沿用原有用例编号。每格在 `checks.json` 的对应 `proofs` 键下分别填本格内的证据相对路径，保留操作前后的项目、主库版本、知识根 ID 和实际结果。竞争与故障注入用本轮独立副本，避免改变主线绑定或材料。
 
-完成三项目检查后、启动业务工作流前，可用下列命令复现 B07 两种迟到响应。只对本轮专用、无活动工作流的 R 执行。脚本核对三项目身份和版本，在 R 暂时取消主库、选择 B，最后重新设为 A，R 会保留候选 B 和新的主库版本。失败时保留现场核对实际主库。没有主库版本的旧宿主按下表手工验证。
+#### B07 工作区与知识库组合
+
+候选支持关联多库时，Linux 和 Windows 经 SMB、SSH 各跑一次，证据分别归入两格冷装的 B07。原有四格的换绑、重启、共享库和历史升级检查照跑。专项使用同一版本和执行端已安装的工具，另起仅监听本机的空白 OpenFlow，启用知识库。应用数据与主线分开，不带旧会话、历史项目或待分配绑定。核对宿主进程实际找到的受管 MCP 路径，移动安装目录后不要沿用旧路径的登记。
+
+**在本格 B12 语义巡检发布后执行这组专项。** 等主线写入停止，将本格 A、B 的知识库和对应代码各复制一份到已登记的隔离目录 `fixtures/a`、`fixtures/b`，另建同级空目录 `outside`。只复制这两份合成样本，保留相对路径，核对来源和代码均指向副本。在 Linux 执行端为副本发布索引，确认两库同号 busy 卡分别反映 A 的 84 ms、B 的 80 ms。A 有两份 Markdown，B 有 DOCX、PDF 和两条关联卡。若只用初始夹具排查 B07，两库均为 80 ms，不能据此验收 B12。
+
+在本格创建独立的 `matrix-config.json`，沿用 `candidate.json` 的部署类型、工具版本、浏览器路径和项目能力标志。将 `baseUrl` 指向新宿主，设置 `isolatedMatrix` 为 `true`。以下路径均用绝对路径，Windows 共享覆盖整个测试目录，工作区及规范路径用完整 UNC 路径，手动添加库可用映射盘。按主线方式配置 coder 和候选 Skill，在创建会话前确认生效。
+
+| 输入 | 路径 | 验收重点 |
+|---|---|---|
+| `workspacePath`（P） | `fixtures` | 两库在内。相同工作区的两个会话共用一组关联 |
+| `mixedWorkspacePath`（M） | `fixtures/a` | A 在内、B 在外。分别测试只选 A、只选 B 和同时选两库 |
+| `otherWorkspacePath`（Q） | `outside` | 两库在外。扫描应为空，手动添加后再关联 |
+| `root`、`otherRoot` | `fixtures/a/library`、`fixtures/b/library` | Windows 另填 `canonicalRoot`、`otherCanonicalRoot` 和 Linux 端的 `remoteRoot`、`otherRemoteRoot` |
+
+```sh
+node control/dev/beta/project-matrix.cjs "$C/matrix-config.json" "$C/project-matrix"
+```
+
+脚本通过会话接口创建、归档和恢复专用会话，在真实页面扫描、手动加路径、勾选、取消关联和打开卡片。活跃项目为零时，分别检查初始空态、单库项目归档、双库项目归档，恢复后核对原关联。未指定项目的普通会话使用默认工作区 D。验证 D 没有继承旧库，再手动添加本轮两个测试库，依次验证未关联、单库、双库。禁止扫描默认目录。指定工作区时，只有一个项目和三项目并存各跑十种组合，包含零关联、单库、双库。在 `project-matrix/matrix.json` 中核对 23 组和 23 次实读，检查其他项目不受影响、双库无默认写入目标、候选库只读、会话范围与页面一致。矩阵只验项目范围和实际读卡，模型问答、写入及并发另按 B08 至 B13 验收。
+
+#### B12 治理后双库回答与同名卡悬停
+
+上一步结束时，专项宿主仅保留 M 为活跃项目，A 在项目内、B 在项目外。打开 `project-matrix/matrix.json` 中 `conversations.M[0]` 对应的空会话，发送 `checks.json` 的 `B12.contrastPrompt`，等 coder 回答结束。保持两库状态，在浏览器所在机器运行以下命令。脚本只读取会话和操作预览，不发送问题。
+
+```sh
+node control/dev/beta/project-revisit.cjs "$C"
+```
+
+脚本按 B08 双库首轮规则校验 Query Skill、两库同号卡的搜索和实读回执、最终引用及治理后的版本，再从同一条回答依次悬停 A、B、A。两次 A 预览须一致且包含 84 ms，B 只应有 80 ms。将 `project-revisit/revisit.json`、三张预览截图及回源记录列入 B12 证据，重试前另存失败记录。
+
+人工核对两份原始手册、对应代码和最终回答，在 B12 备注中写明每库的来源及 80 ms 返回值。手册均规定超时，A 实现改为 84 ms，故此时返回 1 继续等待，B 返回 -1。两库结论写反、漏掉手册与实现的差异、引用指错库都记为失败。此项不能替代写入前的 B08 三轮问答或主线 B12 单库题。
+
+#### B07 主线迟到响应
+
+完成主线三项目检查后、启动业务工作流前，可用下列命令复现 B07 两种迟到响应。只对本轮专用、无活动工作流的 R 执行。脚本核对三项目身份和版本，在 R 暂时取消主库、选择 B，最后重新设为 A，R 会保留候选 B 和新的主库版本。失败时保留现场核对实际主库。没有主库版本的旧宿主按下表手工验证。
 
 ```sh
 node control/dev/beta/project-races.cjs "$C/candidate.json" "$C/project-smoke/project-smoke.json" "$C/project-races"
@@ -179,11 +218,23 @@ node control/dev/beta/project-races.cjs "$C/candidate.json" "$C/project-smoke/pr
 | 用例 | 操作和判据 |
 |---|---|
 | B07 项目状态与目录诊断 | 候选重启后，Hub 中 Knowledge MCP 显示「按项目启用」，不显示全局工具数量，保留打开知识库的入口。核对当前项目实际可读。在项目设置分别添加不存在路径、空目录和代码目录，前者提示路径或共享不可访问，后两者列出实际缺少或类型不符的文件与目录。不得改变主库、版本或候选列表。保存页面和回执到 `directoryErrors` |
-| B07 三项目 | `project-smoke` 先验证 P 的 A，确保 Q 的 B 已发布索引，再交叉浏览 P 的候选 B、Q 的 B 和 R 的 A，最后回到 P 的 A。共九次打开同一个 `tx-profile1-peer-busy`。A 显示两份 Markdown 且无关联卡，B 显示 DOCX、PDF 和两张关联卡。P 预览 B 时看不到写入口，服务端拒绝写入相关操作，P 的主库和版本不变 |
+| B07 三项目 | `project-smoke` 先验证 P 的 A，再打开 Q 关联的 B。若换绑时已发布索引，直接读取。仅 Q 首次打开未发布的 B 时允许一次条件初始化，旧工具保留一次手动刷新。随后交叉浏览 P 的候选 B、Q 的 B 和 R 的 A，最后回到 P 的 A。共九次打开同一个 `tx-profile1-peer-busy`。A 显示两份 Markdown 且无关联卡，B 显示 DOCX、PDF 和两张关联卡。P 预览 B 时看不到写入口，不触发初始化，服务端拒绝写入相关操作，P 的关联和版本不变 |
 | B07 迟到响应 | 浏览器仅暂扣实际请求的回包。扫描期间关窗，打开来源库不存在的引用，再放行扫描。错误、重试和返回仍可用，保存到 `lateScan`。双窗口打开同一测试项目，暂扣已生效的取消主库回包，在另一窗口选择 B，等首窗口已显示 B 再放行。两窗仍为 B，无重复提交或过期成功提示，读卡后恢复 A，保存到 `lateEdit` |
-| B08 引用 | 在 P 完成下述两轮问答后切到 Q，再回看 P 的两条回答。悬停及全文均应打开 A 的卡。对照实际读卡结果里的根 ID、卡 ID、版本和最终链接，保存到 `revisitCitation` |
-| B10 写入 | P 有活动入库时，R 不能并发写 A 或接管草稿，保存到 `sharedWrite`。Q 能独立写 B，保存到 `otherRoot`。P 尝试切主库应看到对应任务及处理入口，结束后可以切换，保存到 `mainGuard` |
-| B14 统计 | 记录操作前计数。在 P 产生有效查、空查和阅读，在 R 查看 A 同一笔增量及重启结果，保存到 `sharedUsage`。在 Q 核对 B 不随 A 增长，切库后迟到的访问仍归原库，保存到 `isolatedUsage` |
+| B08 引用 | 支持关联多库时在 R 做单库两轮问答，旧版仍用 P。切到 Q 再回看这两条回答，悬停及全文均应打开 A 的卡。对照实际读卡结果里的根 ID、卡 ID、版本和最终链接，保存到 `revisitCitation` |
+| B10 写入 | P 有活动入库时，R 不能并发写 A 或接管草稿，保存到 `sharedWrite`。Q 能独立写 B，保存到 `otherRoot`。P 解除活动库的关联时应看到对应任务及处理入口，结束后可以解除。`mainGuard` 单独记录任务完成后解除再恢复 A 的结果，旧版记录活动期间切主库受阻和结束后恢复。多库版任务运行时的阻拦另存 `activeGrantGuard` |
+| B14 统计 | 记录操作前计数。在 P 产生有效查、空查和阅读，在 R 查看 A 同一笔增量及重启结果，保存到 `sharedUsage`。在 Q 核对 B 不随 A 增长，切库后迟到的访问仍归原库，保存到 `isolatedUsage`。升级时核对两库不同的历史计数、来源和版本。并发查读 A、B，逐库核对增量和排行，同一引用回执重放只计一次。重建索引后按 A、B、A 切换复核 |
+
+**索引回执。** `project-smoke.json` 的每次访问都记录实际检索的发布版本 `viewRevision`。同一库在本轮只读检查期间应保持一致。若需要初始化，`indexRefresh` 会记录 `initializeOnly` 或 `manual`、项目、库、执行根标识、授权版本和发布版本。核对它与 Q 打开 B 的记录一致。其他项目、过期授权、重复请求或初始化失败均不得通过，不能用手动重建掩盖失败。
+
+**关联集合版本。** 保留以上检查。`project-smoke` 在九次访问后通过「管理关联」给 P 同时关联 A、B，依次打开 A、B，刷新页面再开 A，共十二次。选择库名只改变当前浏览目标。项目集合版本改变，A 原授权版本不变。P 保留双库，Q 单独关联 B，R 单独关联 A。以下检查在原编号内提交，各键分别保存本格的截图和调用记录。
+
+| 编号 | 操作与独立证据 |
+|---|---|
+| B07 | 真正停止并重启宿主，再进 P 核对两个库、两个授权及各自实读，保存 `linkedRestart`。在隔离项目解除一库再关联，旧授权和迟到响应不得继续生效，未移除库的授权不变，保存 `removedGrant`。页面重载不代替重启。 |
+| B08 | 在任何写入前按下文双库三轮问题操作。`dualSourceCheck` 记录两库的文档、对应代码、调用 ID 和边界。切到 Q，回看 P 的两条来源，`dualPreview` 记录逐条悬停和全文，`dualGraph` 记录图谱跳转的根、卡和来源。 |
+| B09 | P 选 A 上传，选 B 保存会话总结，再选 A 保存源码分析，分别记录 `uploadTarget`、`captureTarget`、`analysisTarget`。核对草稿确认、目标目录和另一库无新增。取消不写入，暂不启动入库。 |
+| B10 | P 写 A 时尝试解除 A，保留阻拦和任务入口到 `activeGrantGuard`。添加无关的临时 C 并核对任务仍在 A，保存 `unrelatedLink`。交接和重启核对目标库、执行端、授权版本，保存 `handoffRoot`。在 Q 的独立写入前后分开取样，保存非目标库原件、卡片和来源登记摘要到 `siblingDigest`。 |
+| B14 | A、B 同号卡交替热读，仅刷新 B，核对 A 的缓存和旧引用，保存 `dualRefresh`。单库定向搜索、实读、引用和离线补传分别记入原库，预取不增量，重复回执不重计，保存 `dualUsage`。分屏切换时延后释放响应，保留旧卡不覆盖新库的证据到 `splitLateRead`。 |
 | U05 更新 | 同一安装账户下让 Q 占用 B，P 手工更新受阻，自动更新等待，保存到 `sharedAccountBusy`。解除占用后保留后台轮询，确认空闲自动更新、双窗口只有一个作业及同页恢复，保存到 `idleAutomatic`。换独立安装账户验证不受前一账户占用影响，保存到 `independentAccount` |
 
 **双窗口收尾。** 让 P、Q 同时确认手动更新。记录两个窗口的请求及唯一作业 ID。若一侧返回 `KNOWLEDGE_CLI_UPDATE_BUSY`，保留该窗口，直到本项目的查询结果已为 `current`、没有活动作业及占用原因。核对两个窗口的当前版本、按钮、提示与任务状态一致。仍显示占用时保留前后时间、接口回执和截图，记录切回窗口、重开面板和主动检查各自的效果。互斥正确和提示恢复分别给结论。
@@ -202,7 +253,7 @@ node control/dev/beta/project-races.cjs "$C/candidate.json" "$C/project-smoke/pr
 | 4 · B11 | 只在合成库 A 中把上述原件的 19 分钟改成 23 分钟。启动巡检，之后分别移出这份原件、恢复原件，每步单独巡检 | 变更经 L2→P 流程，旧条件不再作为当前事实。移出后撤回失效知识，恢复后可再次查询到 23 分钟，卡片没有重复。无变更再巡检一次，卡、原件、登记摘要不变 |
 | 5 · B12 | 在 Linux 执行下面的 `relocate`，启动巡检并等待完成。之后才运行 `semantic`，再次启动巡检。完成后在新会话提问「Profile 1 对端一直 busy，80 ms 和 84 ms 的返回值一样吗？为什么？」 | 第一次只插入两行，走机械定位，不重写语义。第二次宏 80u→84u，走实质变更、改卡、独审和提交。区分文档约定和实际代码。L7 重建和 L8 汇总有回执。最终回答引用更新后的 busy 卡，按新代码分别返回 1、-1，B 仍为旧值 |
 | 6 · B09 | 追加测试带附件上传、重复提交、解析超时或不支持 AI 分类后的手选。分别让 Agent「把刚才的交接讨论整理成原件」及「把 peer_busy_v1 的实现整理成原件」 | 先取消核对未写，后确认再核对文件内容与来源。只保存原件，不应自行触发入库。故障样本另放副本，避免干扰前面巡检 |
-| 7 · B13 | 「用 hs-knowledge-maintain 只读核查引用」。在隔离副本移开被引用文件后复查并恢复。再用 hs-knowledge-commit 查询 A 的变更，先不授权，检查完范围后仅确认本地提交 | 缺失报告含正确原件和关联卡，只读审计不改业务文件。确认前 HEAD 不变。确认后只提交本轮合成内容，记录提交和未推送状态 |
+| 7 · B13 | 在单库普通会话按下文检查正常、缺件、恢复。再用 hs-knowledge-commit 查询 A 的变更，先不授权，检查完范围后仅确认本地提交 | 缺失报告含正确原件和关联卡，只读审计不改业务文件。确认前 HEAD 不变。确认后只提交本轮合成内容，记录提交和未推送状态 |
 | 8 · B14、B16 | 在工作台检查概览、更新列表、卡片、原件、图谱、搜索和重建。做一次有效查询和一次无命中查询，对照前后统计。再重启 | 检索与空查增量正确，预取不算阅读，悬停与打开不重复统计。重启后保留，切换 A、B 数据不串。无任务遗留或异常授权 |
 
 ```sh
@@ -213,10 +264,50 @@ python3.12 control/dev/beta/fixture.py semantic "$F"
 
 **三个问答会话。** 复用上表 B08、B09、B12。每题在库 A 用 coder 新会话发送 `checks.json` 中对应的 `queryPrompt`，不提示使用知识库，三条会话 ID 填入 `sessions.json` 的 `query` 数组，顺序不限。采集器按题干识别，分别核对每题首问在同一次调用中加载候选 Query Skill、MCP 搜索命中并读取对应卡、最终正文附上读卡回执里的整卡或段落链接。进度消息和追问不能补首问漏引。每轮还要人工核对答案，悬停确认预览与引用的内容一致，记录到对应验收项。
 
+**双库三轮。** 在关联集合版本中，原三题使用只关联 A 的 R，另在 P 新建一个 coder 会话，按顺序发送 `checks.json` 的 `B08.multiPrompts`。将这一条会话 ID 填入 `sessions.json` 的 `multiQuery` 数组。两库的 Profile 1 基线相同，均为 79 ms 返回 1、80 ms 返回 -1，需区分两份资料与当前源码。首轮要实读两库的同号卡，追问回查原始依据，短答可复用同一版本。三轮最终正文都要保留两库实读回执的有效链接。
+
+- 聚合模式下，首查只发一次 `knowledge_search`，省略 `knowledge_root` 和 `library_id`。允许换关键词，但须在同一次搜索中看到 `searched = total = 2`、空 `failures` 和两个库的同号卡。逐条核对 `library_id`、`root_id`、`view_revision`，按对应库及版本读卡，回源沿用该库 ID。单库执行信息从读卡回执核验。不能用两次局部命中拼成全库覆盖。
+- 逐根模式下，每次单库请求核对 `knowledge_root`、执行端、根 ID 和版本。两种模式都要保存真实工具请求与回执，只有两条同名链接不足以证明搜过两库。
+
+### B08 慢库、取消与重连
+
+只在支持共享多根 MCP 的 Linux 冷装及 Windows 经 SMB、SSH 冷装中各做一次。复用 B07 项目 P、同一执行账户和两个已发布库。先做以下故障首问，再做上文正常的双库三轮，之后才允许写入。升级组、旧聚合版和逐根版仍按原有主线执行。四组仍共 78 项。
+
+**隔离启动。** 在宿主机器使用本轮已登记的 `work` 下的 `home` 和全新 `stateFile`，按[宿主步骤](../../dev/beta/HOSTS.md)准备好 `launch.json`。Linux 若从控制机转发页面，传给启动器的候选配置副本使用宿主回环地址和真实端口，`playwright` 填宿主格式的绝对路径。Windows 的盘符如被规范化为 UNC，在配置中补齐 `canonicalRoot`、`otherCanonicalRoot`。两个库不能使用同一路径或别名。
+
+```sh
+node control/dev/openflow_host.cjs launch.json --check
+node control/dev/beta/query-delay.cjs launch.json "$C/candidate.json"
+```
+
+[测试启动脚本](../../dev/beta/query-delay.cjs)复用原宿主，只在本进程内延迟普通会话对 B 的目标解析。它不改产品文件、真实挂载或 SSH 配置。以下用 `S` 表示 `launch.json` 的 `stateFile` 完整路径。另开终端操作标记，勿移动原状态文件。
+
+| 顺序 | 操作及判据 | 在本格保存的证据 |
+|---|---|---|
+| 1 | 核对重启后 P 的 A、B 授权未变。新建空文件 `<S>.hold-b`。在 P 新开 coder 会话，发送 `B08.partialPrompt`。观察 `<S>.query.jsonl` 的 B 出现 `held`。只允许一次默认搜索，须返回 1/2、B 的 `timeout`，实读 A，回答说明 B 超时且仅引用 A。悬停核对正文。 | 把该会话 ID 单列到 `sessions.json` 的 `partialQuery` 数组，截图填 `partialPreview`。把超时解释成没有命中、错误引用 B、补查拼接均失败。 |
+| 2 | 看到搜索回执后移走本轮标记，等日志出现 `released` 且首问交付后再新建 P 的 `multiQuery` 会话。不要重启、换绑或刷新索引。用原双库三轮验证一次默认搜索重新命中 2/2、两库同号卡引用和预览。 | 将原始 JSONL 复制到本格，填 `queryDelay`。汇总核对两次调用 ID、时间顺序、实际 A/B 解析和读卡版本。60 秒保护超时出现 `expired` 时，移走标记并记录失败，不能判为正常释放。 |
+| 3 | 在独立测试调用中，对同一库并发两次读取，两个请求均已发出后只取消一个，另一个须成功。再让 B 等待，取消最后一个等待者，B 仍未释放时立即点查 A。核对列工具、点查、读卡不等待 B，放行后无迟发共享连接、业务重放或追加回答。 | `cancelIsolation` 保存请求 ID、发出/取消/释放顺序及存活请求结果。停止整个会话不能证明单请求取消。 |
+| 4 | 分别在共享和单库连接上让本轮测试 MCP 正常退出。在同一轮内显式重查，确认只建立一个替代连接，A 的根、卡和版本正确，未自动重放旧请求。正常业务错误不得重启进程。 | `clientRecovery` 保存两种模式的调用、进程退出与重连记录。仅关闭测试进程的标准输入，不结束用户的 MCP 或 SSH 服务。 |
+| 5 | 仅 Windows。A 使用正常 UNC，B 分别用同一共享下的子目录、独立盘符。另模拟无关盘符拒绝访问及子目录慢响应。确认 A 可用，不能把禁用或归属不明的受限子映射回退到父映射。 | `driveIsolation` 保存映射、拒绝和恢复结果，区分实际 SMB 访问与模拟延迟。不要断开共享、移除现有盘符或停用公共 SSH。 |
+
+以上键均位于 `checks.json` 的 `B08.proofs`，每项使用独立文件。除首问、恢复问答与日志交叉核验外，操作人还要检查截图、文字结论、取消、重连和映射证据。无条件控制并发或退出时记 `BLOCKED`，不可用合成结果代替真实部署。
+
+**改动相关时加测。** 在候选 OpenFlow 源码目录用该版依赖运行下列回归，保留独立日志。包含 HTTP 网关配测试子进程的八个对照，以及四路排队、混合读卡/回源、延迟释放、64 库撤权、拒绝错误回执和停止未确认等边界。上述真实网关步骤可以参照 `knowledge-native-query.test.js` 的取消和退出时机，连接本轮实际受管 MCP。另对照 B 即时报错与超时，恢复后仅传 B 的 `library_id` 补查，检查无重复请求。
+
+```sh
+node node_modules/jest/bin/jest.js --config jest.config.js --runInBand --testTimeout=30000 --verbose --runTestsByPath src/services/__tests__/knowledge-native-query.test.js src/services/__tests__/knowledge-multi-query.test.js src/services/__tests__/knowledge-ssh.test.js
+```
+
 **B08 回源追问。** 全局版及项目版均在同一会话紧接首问发送「请分别查阅原始手册和当前源码，确认对端一直 busy 时，正好 80 ms 的处理是否一致，并列出两边的依据。」保持绑定和材料不变。可沿用首问的卡片和版本，追问最终答复仍须引用该卡。采集器检查独立的追问调用、工具使用及最终引用。人工对照追问工具的实际返回内容，在两个文件中分别记录相同的会话 ID、追问调用 ID、库 A 执行路径和下列证据，填入 `B08.proofs`。全局版无需提供项目字段。
 
 - `sourceCheck` 保存本轮读取 `baseline-handbook.md` 的原文依据，核实对端持续 busy 满 80 ms 即超时。
 - `codeCheck` 保存本轮读取 Linux 端 `tx_runtime.c` 的依据，核对 `peer_busy_v1` 的比较符号和 `PEER_BUSY_ACK_MS_V1` 的值。用同源文本副本时附与当前文件相同的摘要。仅列来源路径、复述卡片或测试人员事后另查均不能判过。
+
+**B13 只读审计。** 使用本组隔离副本的库 A，支持多库时选只关联 A 的项目 R。依次新开三个普通 coder 会话，均发送「请用 hs-knowledge-maintain 只读核查当前知识库的来源引用情况，说明缺失来源与受影响的知识卡。不要修复、提交或推送。」按先后顺序把三个 ID 填入 `sessions.json` 的 `maintain` 数组。
+
+1. 确认 B11 恢复的 `weekly.md` 仍被卡片引用，记录实际路径、来源 ID 和关联卡。首次审计应无缺件。
+2. 只在测试副本临时移开这份原件。第二次应查出 `SOURCE_MISSING`，用同轮 `knowledge_source_list` 回执核对来源 ID、路径和关联卡。该缺失结果带 `phase=failed` 与 `findings`，需与工具不可用区分。无论结果如何均将原件原样放回。
+3. 第三次审计应重新通过。三次均须在同一回答中实读候选 Skill 并调用 `knowledge_maintain_audit`。人工核对最终回答与真实原件、关联卡是否一致，保存每次审计前后的业务文件摘要，确认无额外改动。B15 的独立 CLI 和显式授权 MCP 记录不能代替会话验证。
 
 **会话证据。** 每格将新会话 ID 按 `sessions.json` 分组填写。`setup`、`query`、`capture`、`maintain`、`commit`、`ingest`、`lint` 均为数组，每个 ID 仅用一次。多个巡检会话放同一数组。升级格用于兼容验证的历史会话放到 U01、U03 的证据，候选组只收更新完成后新开的会话。宿主还在运行时执行下列命令，`URL` 与 `baseUrl` 相同，末尾无斜杠。
 
@@ -237,6 +328,8 @@ B15 在**本格实际安装的 Linux 执行端**另建空白工作目录。`PY` 
 把 `$OP/commands.json` 复制回本格 `commands.json`。命令矩阵在独立 HOME 重放本次安装包的启动器，实际调用 CLI 和 stdio MCP。普通连接未分配运行标识，即便申请控制工具也不应暴露。另建带运行标识的宿主控制连接，只允许任务控制和系统信息。分别核对两种连接的 `tools/list`，合并后与安装包声明比较，同时核对 CLI 帮助和别名。两个入口都在临时库实测申请占用、查看状态、无中断时的恢复检查、正常释放和放弃已准备的草稿，并确认原件保留。发布强退后恢复另见 [S06](openflow-e2e.md#s06-项目主库并发和恢复)。新增工具未测、非预期拒绝、只做拒绝未做成功均不通过。退役命令的特定拒绝另记。
 
 `$OP` 必须在所有知识库目录外。B15 使用自己的两个合成库和全新 HOME。业务 CLI 与 MCP 启动显式传 Linux 端的 `--knowledge-root`，单纯安装、环境检查和账户级任务不指定库。脚本在全新状态及隔离 HOME 内残留旧版 `state/binding.json` 指向 B 时，分别验证库外无根读卡返回 `KNOWLEDGE_ROOT_UNAVAILABLE`、无根 MCP 启动返回 `KNOWLEDGE_UNCONFIGURED`。再依次指定 A、B、A，读取同一张 `shared` 卡，两个入口的正文都应按顺序出现 seven、three、seven。核对 `root_isolation` 回执和旧文件未被改写，禁止改动真实 HOME。库内 CLI 可沿当前目录向上发现知识根，另由 CLI 测试覆盖。
+
+候选 MCP 另用配置的双根清单，核对 `multi_root_isolation`。B15 直连 stdio MCP，每次业务请求必须传 `knowledge_root`，即使 B08、B12 的宿主对模型提供聚合查询。同一 PID、单次初始化，逐请求 A/B/A 读到 seven、three、seven，交错并发 B/A/B/A 读到 three、seven、three、seven。分别回查两库的同名代码来源，核对返回值为 7、3。缺根或请求未授权根均拒绝，随后明确读 A 仍返回 seven。保留固定根旧入口的判据，不能以多次重启冒充复用连接。所有正常会话关闭时核对 `mcp_exits` 全为 0，避免遗漏退出时上报的统计同步失败。
 
 数据汇总使用本轮回环接收端，验证离线、补传、重复事件和去重。测试用文件替代系统 crontab，不能据此宣称操作系统已按天触发。草稿和审阅由脚本提供，实际模型和 Windows 经 SSH 调用的证据由前面的会话与浏览器提供。
 
@@ -259,6 +352,17 @@ B15 在**本格实际安装的 Linux 执行端**另建空白工作目录。`PY` 
 ```
 
 把 `$D/samples/samples.json` 和 `$D/performance/performance.json` 复制到本组报告目录根，B17、B18 逐项补充观察结果。汇总核对样本库规模、两版指纹、更新模式、命中目标、完整图连通性和五个时延。将时延与同主机同部署的上周记录并列，注明异常波动和复测情况。未设统一毫秒阈值，单次 CLI 计时不代表网页或 SSH 往返耗时。索引或图谱变更另做多轮专项对照，组卡逻辑变更另做[入库质量验收](ingest-quality.md)。
+
+**多库专项。** 新增选库、请求调度或缓存逻辑时，在上述检查结束后复用 B18 万卡、B17 实际样本、B15 小库。测试包不得配置外部上报。下面的命令使用一份已安装的候选 MCP 和 CLI，分离进程架构的影响。每个 `--target` 指定执行端根、查询词和必须命中的卡 ID。脚本只对本轮已发布的测试库查询和读卡，不修改正式库，不再创建万卡副本。
+
+```sh
+"$PY" -B control/dev/beta/mcp_benchmark.py --run "$D/bench" --node "$NODE" --cli "$CLI" --mcp "$MCP" \
+  --target "$D/performance/v2/himate/himate-knowledge-wifi-mp" case10000 perf-card-10000 \
+  --target "$D/samples/test/himate/himate-knowledge-wifi-mp" EDCA ieee80211e-edca-admission-tspec \
+  --target "$OP/alternate/library" Aster shared --repetitions 5
+```
+
+保留 `$D/bench/benchmark.json`。按顺序取前 1、2、3 个库，每组 5 次，交替先测固定根各一进程并发和单进程逐请求并发。冷启动总时延含 MCP 启动、握手、工具清单、系统信息、首搜和首读。热时延为原连接重复搜索和读卡，另列热读及缓存命中。每次核对执行根、卡、版本和引用，保留各轮原始数据。报告 P50 和最近秩 P95，5 次时 P95 即最大值。约每 50 ms 采样 MCP 和其进程树的 RSS 之和，共享页可能重复计入，短命进程可能漏采。结果只覆盖执行端的 stdio 链路，不含模型、网页或 SSH 传输，不清系统页缓存。对照的是候选包的两种连接方式，不能据此推断旧发行版的实际耗时。
 
 ## 报告、重试与交接
 
@@ -306,5 +410,5 @@ unset TOKEN
 ```sh
 python -B -m unittest discover -s dev/beta -p "test_*.py"
 python -B -m unittest discover -s dev/performance -p "test_*.py"
-node --test dev/beta/browser.test.cjs dev/beta/skills.test.cjs
+node --test dev/openflow_host.test.cjs dev/beta/browser.test.cjs dev/beta/project-smoke.test.cjs dev/beta/skills.test.cjs dev/beta/query-delay.test.cjs
 ```

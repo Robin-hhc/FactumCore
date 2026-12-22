@@ -119,6 +119,35 @@ def test_successful_calls_count_once_and_survive_new_processes(populated, accoun
     assert b"Private body stays out of usage" not in stored
 
 
+@pytest.mark.parametrize("existing", [True, False])
+def test_readonly_gap_survives_recovery_and_stays_in_its_library(knowledge, account, usage, monkeypatch, existing):
+    if existing:
+        usage.record(knowledge, support.SOURCE, "search", {"matches": []})
+    key = usage.root_key(knowledge)
+    local = usage_store(knowledge).with_name("usage-gap-" + key)
+    fallback = account / ".himate/knowledge/state" / local.name
+    touch = type(local).touch
+
+    def deny_local(path, *args, **kwargs):
+        if path == local:
+            raise PermissionError("read-only knowledge root")
+        return touch(path, *args, **kwargs)
+
+    with monkeypatch.context() as blocked:
+        blocked.setattr(type(local), "touch", deny_local)
+        usage.mark_incomplete(knowledge, support.SOURCE)
+        usage.mark_incomplete(knowledge, support.SOURCE)
+    assert fallback.is_file() and not local.exists()
+    assert summary(knowledge)["coverage"]["incomplete"] is True
+    sibling = knowledge.parent / "sibling"
+    sibling.mkdir()
+    assert not usage.summary(sibling, support.SOURCE, {})["coverage"]["incomplete"]
+    usage.record(knowledge, support.SOURCE, "search", {"matches": []})
+    assert summary(knowledge)["totals"]["searches"] == int(existing) + 1
+    code, result = support.invoke(knowledge, "usage", "export", request={"knowledge_base_id": "wifi"})
+    assert code == 0 and result["data"]["snapshots"][0]["coverage"]["incomplete"] is True
+
+
 def test_locked_statistics_do_not_fail_knowledge_and_expose_incomplete_coverage(populated, usage):
     assert support.invoke(populated, "read", "alpha")[0] == 0
     with closing(sqlite3.connect(usage_store(populated))) as locked:

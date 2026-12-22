@@ -119,6 +119,10 @@ OpenFlow 的缓存读取和最终引用由宿主持久队列先后台批量补�
 
 每个知识根的 `artifacts/usage.sqlite` 保存本库计数、排行及事件去重记录。入库和重建索引不会清除这些记录。统计无法从知识卡重建，备份时单独保存，清理缓存时不要删除。独立知识仓将 `artifacts/usage.sqlite`、`artifacts/usage.sqlite-*` 和 `artifacts/usage-gap-*` 加入 Git 忽略规则。
 
+从 CLI 0.26.40 起，如果知识根不可写，CLI 会尝试在执行账户的工具状态目录保留按知识根区分的 `usage-gap-*` 标记。恢复写入后，概览和导出仍会注明统计不完整。标记不含问题或卡片内容，也不会补算丢失的次数。
+
+统计写入失败不阻塞 OpenFlow 对已有发布索引的 `library search` 和 `library read`。独立的 `knowledge search` 还需要写入 `artifacts/query` 下的查询报告。该目录不可写时，可用上述发布视图命令查询已发布卡片。
+
 升级前停止旧版写入，使用原执行账户和原知识根路径升级。首次记账、查看统计或导出时，CLI 只从旧 `state/usage.sqlite` 读取当前根的历史，保留来源标识、版本、去重记录和已有的缺口标记。各库分别初始化，旧文件保留。初始化后只读写本库统计，旧客户端继续写入的记录不会再次合并。没有历史和新事件的库查看统计时不会生成空库。移动知识根会改变路径标识，需另行核对统计范围和上报配置。
 
 执行账户的 `state/usage-reporting.sqlite` 保存上报配置、凭据和上传确认，`state/usage-schedule.json` 保存每日任务登记。源码 CLI 默认使用 `~/.himate/knowledge/state/`，npm 安装使用实际工具状态目录。备份时保护上传凭据，勿将其复制到知识仓。

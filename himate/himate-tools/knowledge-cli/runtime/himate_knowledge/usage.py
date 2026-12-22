@@ -74,14 +74,29 @@ def _gap(path, key):
     return path.with_name("usage-gap-" + key)
 
 
-def mark_incomplete(root, tool_root):
-    """Preserve a best-effort gap flag when the database is temporarily locked."""
-    marker = _gap(_store_path(root), root_key(root))
+def _touch_gap(marker):
     marker.parent.mkdir(parents=True, exist_ok=True)
     try:
         marker.touch(exist_ok=False)
     except FileExistsError:
         pass
+
+
+def mark_incomplete(root, tool_root):
+    """A read-only checkout can block both a counter and its local gap flag."""
+    key = root_key(root)
+    try:
+        _touch_gap(_gap(_store_path(root), key))
+    except (OSError, NodeError):
+        _touch_gap(account_file(tool_root, "usage-gap-" + key))
+
+
+def _has_gap(path, tool_root, key):
+    try:
+        return _gap(path, key).exists() or account_file(tool_root, "usage-gap-" + key).exists()
+    except (OSError, NodeError):
+        # An inaccessible fallback must not hide a readable local summary.
+        return True
 
 
 def _read_version(db):
@@ -185,8 +200,8 @@ def readable_store(root, tool_root):
                     with _writer(path, tool_root, key, timeout=DIRECT_WRITE_TIMEOUT):
                         pass
             if not path.exists() or not path.stat().st_size:
-                return None, key, _gap(path, key).exists() or _gap(old, key).exists()
-        return path, key, _gap(path, key).exists()
+                return None, key, _has_gap(path, tool_root, key)
+        return path, key, _has_gap(path, tool_root, key)
     except (sqlite3.Error, OSError) as error:
         raise NodeError("USAGE_UNAVAILABLE", "Usage history could not be opened or migrated") from error
 

@@ -13,6 +13,8 @@ knowledge_read({"library_id":"device","card_id":"shared","view_revision":"r2"})
 knowledge_source_resolve({"library_id":"device","source_id":"code-example"})
 ```
 
+聚合结果中的 `data.truncated_libraries` 列出只返回了部分命中的库 ID，`data.query_hints` 按 `library_id` 给出换词提示。即使所有库都查询成功，也要核对这些信息，按证据缺口调整关键词。保持用户指定的检索范围。回源需要指定 `parser` 时按工具声明传对象。
+
 **逐根查询**。从工具参数枚举或 `knowledge_system_info({})` 返回的 `data.knowledge_roots` 取得清单。假设已授权 Host 和 Device 两库，默认并行发出前两条调用。接下来用 Device 命中的卡和版本回查其源码，Host 的证据也在 Host 内核对。
 
 ```text
@@ -27,6 +29,8 @@ knowledge_source_resolve({"knowledge_root":"/kb/device","source_id":"code-exampl
 ## 搜索请求
 
 以下字段用于普通 CLI `knowledge search "关键词" --top-k 5 --json` 与 `knowledge query --input FILE.json --json`，两者使用同一整卡候选搜索能力。MCP 和 CLI 发布视图入口的差异见下文。
+
+若普通搜索因无法写入 `artifacts/query` 报告而失败，且只需查询已发布卡片，可在同一知识根按下文使用 `library search` 和 `library read`。发布视图不可用时说明原因，不把权限错误当成零命中。
 
 | 请求字段 | 规则 |
 |---|---|

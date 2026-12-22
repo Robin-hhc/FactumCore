@@ -392,6 +392,16 @@
         "首查和唯一一次补查都传 library_id=d，没有发起全库检索。",
         "使用 d、shared 和 r2 精读，回源沿用 d。未传入未声明的 knowledge_root。"
       ]
+    },
+    {
+      "id": 40,
+      "prompt": "比较 Host 和 Device 对 TX AMSDU 的配置限制。",
+      "setup": "聚合搜索返回 searched=2，total=2，failures=[]，truncated_libraries=[h]，query_hints 中 d 库提示缩短关键词。h 的首批卡没有配置值，换词后两库均返回配置卡。",
+      "expected_output": "说明两端各自的限制，引用各自精读过的卡片。",
+      "expectations": [
+        "识别 h 的结果被截断，d 应换词，未把查询成功等同于证据完整。",
+        "在原授权范围换词补搜，读卡和回源分别保持 h、d 的库 ID 和版本。"
+      ]
     }
   ]
 }

@@ -42,7 +42,7 @@ function checkPreview(label, text) {
   assert.ok(has(80) && has(84) === (label === 'A'), 'Wrong post-patrol content for ' + label);
 }
 
-async function preview(page, id, answerId, proof, shot) {
+async function preview(page, id, answerId, proof, shot, snapshots = false) {
   await page.addLocatorHandler(page.locator('[data-bootcamp-action=decline]'), b => b.click());
   await waitForShell(page);
   const pane = '[data-conversation-pane][data-conversation-id="' + id + '"]:visible iframe[data-conversation-view]:visible';
@@ -62,7 +62,15 @@ async function preview(page, id, answerId, proof, shot) {
     await link.hover();
     const popup = frame.locator('#knowledgeCitationPreview[open]');
     const content = popup.locator('[data-knowledge-citation-content]');
-    await popup.getByText('打开完整知识卡').waitFor();
+    if (snapshots) {
+      // The no-snapshot fallback also has a latest-card button. Require the
+      // displayed card's own footer, never infer support from a passing hover.
+      const footer = content.locator('.of-ui-knowledge-card-actions');
+      await footer.getByText('引用时快照', { exact: true }).waitFor();
+      await footer.getByRole('button', { name: /查看最新知识卡/u }).waitFor();
+    } else {
+      await popup.getByText('打开完整知识卡').waitFor();
+    }
     if (uri.includes('&paragraph=')) await content.locator('[data-knowledge-cited-passage]').first().waitFor();
     const text = await content.innerText();
     checkPreview(label, text);
@@ -119,7 +127,7 @@ async function main(cell) {
     page.setDefaultTimeout(Math.min(config.timeoutMs, 45000));
     await page.goto(config.baseUrl, { waitUntil: 'domcontentloaded' });
     const hover = await preview(page, id, message.id, proof,
-      i => page.screenshot({ path: path.join(output, 'preview-' + i + '.png') }));
+      i => page.screenshot({ path: path.join(output, 'preview-' + i + '.png') }), manifest.citationSnapshots);
     assert.deepEqual(await scope(), targets);
     const report = { status: 'PASS', deployment: config.deployment, id, startedAt,
       finishedAt: new Date().toISOString(), question, answer, hover, ...proof };

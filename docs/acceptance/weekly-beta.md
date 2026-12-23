@@ -168,7 +168,7 @@ node control/dev/beta/browser.cjs verify "$C/recover-saved.json" "$C/recover-sav
 
 脚本先看同一页面自动恢复并打开最近更新的卡，再允许复查版本。刷新后才恢复仍记失败。无统计历史时允许明确的 `not_recorded` 空态，B14 仍需验证真实增量。升级组两份副本重启后各用普通会话询问 A 中的 busy 阈值，核对检索、读卡、最终引用和预览，分别存入 U02 的重启证据。不要把这些会话混入主线三个问答会话。
 
-**悬停验收。** U01、U02、U03 及三次业务问答均需等到引用的标题和正文实际出现再截图。段落引用还需核对定位和高亮。浮层仍显示「正在读取知识卡」时不能判通过。打开全文和悬停成功分别记录，回放原消息时无需重新发送提问。
+**悬停验收。** U01、U02、U03 及三次业务问答均需等到引用的标题和正文实际出现再截图。段落引用还需核对定位和高亮。浮层仍显示「正在读取知识卡」「正在读取引用快照」或只有缺失提示和跳转按钮时，均不能判定正文预览通过。打开全文和悬停成功分别记录，回放原消息时无需重新发送提问。
 
 ### 项目版补充检查
 
@@ -203,7 +203,7 @@ node control/dev/beta/project-matrix.cjs "$C/matrix-config.json" "$C/project-mat
 node control/dev/beta/project-revisit.cjs "$C"
 ```
 
-脚本按 B08 双库首轮规则校验 Query Skill、两库同号卡的搜索和实读回执、最终引用及治理后的版本，再从同一条回答依次悬停 A、B、A。两次 A 预览须一致且包含 84 ms，B 只应有 80 ms。将 `project-revisit/revisit.json`、三张预览截图及回源记录列入 B12 证据，重试前另存失败记录。
+脚本按 B08 双库首轮规则校验 Query Skill、两库同号卡的搜索和实读回执、最终引用及治理后的版本，再从同一条回答依次悬停 A、B、A。两次 A 预览须一致且包含 84 ms，B 只应有 80 ms。准备阶段按候选 OpenFlow 提交冻结 `sources.json` 的 `citationSnapshots`。支持快照时，三次预览都要显示「引用时快照」和「查看最新知识卡」，只有按钮或提示不可用均不通过。旧版沿用「打开完整知识卡」。将 `project-revisit/revisit.json`、三张预览截图及回源记录列入 B12 证据，重试前另存失败记录。
 
 人工核对两份原始手册、对应代码和最终回答，在 B12 备注中写明每库的来源及 80 ms 返回值。手册均规定超时，A 实现改为 84 ms，故此时返回 1 继续等待，B 返回 -1。两库结论写反、漏掉手册与实现的差异、引用指错库都记为失败。此项不能替代写入前的 B08 三轮问答或主线 B12 单库题。
 
@@ -237,12 +237,18 @@ node control/dev/beta/project-races.cjs "$C/candidate.json" "$C/project-smoke/pr
 | B14 | A、B 同号卡交替热读，仅刷新 B，核对 A 的缓存和旧引用，保存 `dualRefresh`。单库定向搜索、实读、引用和离线补传分别记入原库，预取不增量，重复回执不重计，保存 `dualUsage`。分屏切换时延后释放响应，保留旧卡不覆盖新库的证据到 `splitLateRead`。 |
 | U05 更新 | 同一安装账户下让 Q 占用 B，P 手工更新受阻，自动更新等待，保存到 `sharedAccountBusy`。解除占用后保留后台轮询，确认空闲自动更新、双窗口只有一个作业及同页恢复，保存到 `idleAutomatic`。换独立安装账户验证不受前一账户占用影响，保存到 `independentAccount` |
 
-**B14 历史引用。** 对支持按会话当前关联解析引用的候选版，在两端的冷装格完成 B12 后，用独立项目回看一条没有读卡记录的分享链接，核对双库可读、解绑目标后拒绝、原库原版本重新关联后恢复。证据并入 `dualRefresh`。保留 B08 和 B12 原有的真实问答及工具回执检查。涉及引用、项目授权、预览缓存或工具适配变更时，两端加跑[历史引用预览](openflow-e2e.md#历史引用预览)全表。将迟到响应和统计对照分别并入 `splitLateRead` 和 `dualUsage`。
+**B14 历史引用。** 在两端冷装格完成 B12 后，用独立项目复核快照。切库、刷新、解绑后，原消息仍展示引用时的原文，悬停不补读远端。点「查看最新知识卡」才进入原库查看当前版本。另用一条缺少快照的分享链接检查提示和入口。归档再恢复后旧快照不可读，满 15 天的记录同样不可读。旧版按原有预览能力记录。证据并入 `dualRefresh`。保留 B08 和 B12 的真实问答及工具回执检查。涉及引用、项目授权、预览缓存或工具适配变更时，两端加跑[历史引用预览](openflow-e2e.md#历史引用预览)全表，迟到响应和统计对照分别并入 `splitLateRead` 和 `dualUsage`。
 
 在候选 OpenFlow 目录运行对应回归。用例覆盖同根歧义、其他库离线、读卡中换绑、私聊成员边界和页面跳转。仅在测试进程中将 `OPENFLOW_KNOWLEDGE_MCP_TEST_ENTRY`、`KNOWLEDGE_TEST_CLI` 和 `KNOWLEDGE_TEST_PYTHON` 分别指向同一执行端的候选 `bin/knowledge-mcp.js`、`knowledge.py` 和配套解释器的绝对路径。未指定 MCP 入口时，Jest 会跳过真实工具联调。记录通过数与跳过原因，页面结论另记。
 
 ```sh
 node node_modules/jest/bin/jest.js --config jest.config.js --runInBand --testTimeout=30000 --silent --runTestsByPath src/services/__tests__/knowledge-projects.test.js src/services/__tests__/knowledge-mcp-service.test.js src/master/__tests__/knowledge-routes.test.js public/js/__tests__/knowledge-projects.test.js public/js/__tests__/knowledge-workspace.test.js public/js/__tests__/interactive-private-messages.test.js
+```
+
+支持快照时追加以下回归，核对采集、私聊隔离、缺失降级、归档及 15 天边界。
+
+```sh
+node node_modules/jest/bin/jest.js --runInBand --silent --runTestsByPath src/services/__tests__/knowledge-snapshots.test.js src/master/__tests__/worker-events-subprocess-killed.test.js src/master/__tests__/knowledge-snapshot-routes.test.js src/db/__tests__/database-knowledge-snapshots.test.js
 ```
 
 **双窗口收尾。** 让 P、Q 同时确认手动更新。记录两个窗口的请求及唯一作业 ID。若一侧返回 `KNOWLEDGE_CLI_UPDATE_BUSY`，保留该窗口，直到本项目的查询结果已为 `current`、没有活动作业及占用原因。核对两个窗口的当前版本、按钮、提示与任务状态一致。仍显示占用时保留前后时间、接口回执和截图，记录切回窗口、重开面板和主动检查各自的效果。互斥正确和提示恢复分别给结论。

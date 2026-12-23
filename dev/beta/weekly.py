@@ -163,6 +163,11 @@ def linked_libraries(repo, ref):
     return "linkedIds" in source
 
 
+def citation_snapshots(repo, ref):
+    # Freeze this independently of the MCP version and the UI under test.
+    return bool(git(repo, "ls-tree", ref, "--", "src/master/routes/knowledge-snapshot-routes.js"))
+
+
 def query_mode(host, host_ref, repo, ref):
     gateway = "src/services/knowledge-workflow-gateway.js"
     route = "src/services/knowledge-native-query.js"
@@ -236,6 +241,7 @@ def prepare(args):
     root.mkdir(parents=True)
     data = {"prepared": datetime.now(timezone.utc).isoformat(), "sources": pinned, "hubBinding": hub,
             "projectBinding": projects, "linkedLibraries": linked, "nativeRequests": mode == "native",
+            "citationSnapshots": citation_snapshots(repos["openflow"], pinned["openflow"]["candidate"]),
             "sharedQuery": mode == "shared",
             "previous": before, "candidate": after, "skills": skills, "cases": matrix, "legacy": legacy,
             "controls": controls()}
@@ -837,6 +843,8 @@ def audit_revisit(data, matrix, row):
     turn = row["turns"][0]
     citations = {c["uri"] for c in turn["citations"] if c["invocation"] == turn["invocation"]}
     for item, label, origin in zip(hover[:2], ("A", "B"), row["origins"]):
+        if data.get("citationSnapshots") and not all(s in item["text"] for s in ("引用时快照", "查看最新知识卡")):
+            raise ValueError("Missing B12 snapshot or latest-card action for " + label)
         uri = item["uri"]
         base = f"knowledge://{origin['rootId']}/card/{origin['card']}?revision={origin['revision']}"
         if (item["label"] != label or uri not in citations or uri not in origin["uris"] or uri not in answer

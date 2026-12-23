@@ -98,6 +98,10 @@ class SourceTest(unittest.TestCase):
         linked = self.commit("public/js/knowledge-projects.js", "linkedIds")
         self.assertFalse(w.linked_libraries(self.repo, old))
         self.assertTrue(w.linked_libraries(self.repo, linked))
+        (self.repo / "src/master/routes").mkdir(parents=True)
+        snapshots = self.commit("src/master/routes/knowledge-snapshot-routes.js", "snapshot endpoint")
+        self.assertFalse(w.citation_snapshots(self.repo, linked))
+        self.assertTrue(w.citation_snapshots(self.repo, snapshots))
         self.assertEqual(w.query_mode(self.repo, linked, self.repo, linked), "aggregate")
         old_cli = self.commit("himate/himate-tools/knowledge-mcp/src/cli.js", "fixed")
         self.commit("src/services/knowledge-native-query.js", "adapter")
@@ -352,6 +356,13 @@ class MultiQueryTest(unittest.TestCase):
         a, b = row["hover"]
         row["hover"].append(dict(a))
         w.audit_revisit(data, matrix, row)
+        with patch.dict(data, {"citationSnapshots": True}):
+            for item in row["hover"]:
+                item["text"] += "\n引用时快照\n查看最新知识卡 ↗"
+            w.audit_revisit(data, matrix, row)
+            for text in ("80ms 打开完整知识卡", "80ms 查看最新知识卡", "80ms 引用时快照"):
+                with patch.dict(b, {"text": text}), self.assertRaisesRegex(ValueError, "snapshot"):
+                    w.audit_revisit(data, matrix, row)
         for obj, fields in (
             (row, {"deployment": "linux"}), (row, {"id": "p1"}), (row, {"startedAt": matrix["startedAt"]}),
             (row, {"question": "other"}), (row, {"hover": [a, b]}), (row, {"hover": [a, b, b]}),

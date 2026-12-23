@@ -833,24 +833,40 @@ def audit_revisit(data, matrix, row):
         visits.append({**readback, "projectId": matrix["projects"]["M"]["id"],
                        "libraryId": matrix["libraries"][label]["id"], "libraryRevision": readback["revision"]})
     audit_linked_turns(data, row, visits, "tx-profile1-peer-busy", 1)
+    snapshots = data.get("citationSnapshots")
+    if type(snapshots) is not bool:
+        raise ValueError("Missing B12 snapshot capability")
     hover = row["hover"]
     if len(hover) != 3 or hover[0] != hover[2]:
         raise ValueError("Missing B12 return to A or unstable preview")
     answer = row["answer"]
     has = lambda text, n: re.search(rf"(?<!\d){n}\s*(?:ms|毫秒)", text, re.I)
+    def correct_card(label, text):
+        return isinstance(text, str) and (has(text, 84) if label == "A" else has(text, 80) and not has(text, 84))
+
     if not has(answer, 80) or not has(answer, 84):
         raise ValueError("B12 answer missing the two different thresholds")
     turn = row["turns"][0]
     citations = {c["uri"] for c in turn["citations"] if c["invocation"] == turn["invocation"]}
     for item, label, origin in zip(hover[:2], ("A", "B"), row["origins"]):
-        if data.get("citationSnapshots") and not all(s in item["text"] for s in ("引用时快照", "查看最新知识卡")):
+        if snapshots and not all(s in item["text"] for s in ("引用时快照", "查看最新知识卡")):
             raise ValueError("Missing B12 snapshot or latest-card action for " + label)
         uri = item["uri"]
         base = f"knowledge://{origin['rootId']}/card/{origin['card']}?revision={origin['revision']}"
         if (item["label"] != label or uri not in citations or uri not in origin["uris"] or uri not in answer
                 or not re.fullmatch(re.escape(base) + r"(&paragraph=[1-9]\d*)?", uri)
-                or not has(item["text"], 80) or bool(has(item["text"], 84)) != (label == "A")):
+                or not correct_card(label, item["text"])):
             raise ValueError("Wrong B12 preview source or threshold for " + label)
+    if snapshots:
+        latest = row.get("latest")
+        if not isinstance(latest, list) or len(latest) != 2:
+            raise ValueError("Missing B12 latest-card visits")
+        for item, link, origin in zip(latest, hover, row["origins"]):
+            if (not isinstance(item, dict) or any(item.get(k) != link[k] for k in ("label", "uri"))
+                    or any(item.get(k) != origin[k] for k in
+                           ("projectId", "libraryId", "libraryRevision", "rootId", "revision", "card"))
+                    or not correct_card(link["label"], item.get("text"))):
+                raise ValueError("Wrong B12 latest-card navigation for " + link["label"])
 
 
 def audit_recovery(data, deployment, upgrade, passed, unique, earliest, timings):
@@ -991,6 +1007,9 @@ def audit_cell(folder, data, used, digests, totals):
         unique(("session", revisit["id"]))
         for i in range(3):
             document(folder, f"project-revisit/preview-{i}.png")
+        if data["citationSnapshots"]:
+            for label in ("A", "B"):
+                document(folder, f"project-revisit/latest-{label}.png")
         matrix["postPatrol"] = "A-B-A"
     audit_recovery(data, deployment, upgrade, passed, unique, previous_time, timings)
     commands = passed("commands.json")

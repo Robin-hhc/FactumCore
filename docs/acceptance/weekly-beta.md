@@ -197,13 +197,17 @@ node control/dev/beta/project-matrix.cjs "$C/matrix-config.json" "$C/project-mat
 
 #### B12 治理后双库回答与同名卡悬停
 
-上一步结束时，专项宿主仅保留 M 为活跃项目，A 在项目内、B 在项目外。打开 `project-matrix/matrix.json` 中 `conversations.M[0]` 对应的空会话，发送 `checks.json` 的 `B12.contrastPrompt`，等 coder 回答结束。保持两库状态，在浏览器所在机器运行以下命令。脚本只读取会话和操作预览，不发送问题。
+上一步结束时，专项宿主仅保留 M 为活跃项目，A 在项目内、B 在项目外。打开 `project-matrix/matrix.json` 中 `conversations.M[0]` 对应的空会话，发送 `checks.json` 的 `B12.contrastPrompt`，等 coder 回答结束。保持两库状态，在浏览器所在机器运行以下命令。脚本读取会话、预览引用并打开知识页，不发送问题。
 
 ```sh
 node control/dev/beta/project-revisit.cjs "$C"
 ```
 
-脚本按 B08 双库首轮规则校验 Query Skill、两库同号卡的搜索和实读回执、最终引用及治理后的版本，再从同一条回答依次悬停 A、B、A。两次 A 预览须一致且包含 84 ms，B 只应有 80 ms。准备阶段按候选 OpenFlow 提交冻结 `sources.json` 的 `citationSnapshots`。支持快照时，三次预览都要显示「引用时快照」和「查看最新知识卡」，只有按钮或提示不可用均不通过。旧版沿用「打开完整知识卡」。将 `project-revisit/revisit.json`、三张预览截图及回源记录列入 B12 证据，重试前另存失败记录。
+脚本按 B08 双库首轮规则校验 Query Skill、两库同号卡的搜索和实读回执、最终引用及治理后的版本，再从同一条回答依次悬停 A、B、A。回答须同时说明 80 ms 和 84 ms。两次 A 预览须一致且包含 84 ms，B 只应有 80 ms。
+
+准备阶段按候选 OpenFlow 提交冻结 `sources.json` 的 `citationSnapshots`。支持快照时，三次预览都要显示正文、「引用时快照」和「查看最新知识卡」。脚本随后从原回答分别点击 A、B 的最新卡入口。用知识页的概览请求核对项目、库和授权版本，用响应核对根 ID 和发布版本，再核对实际选中卡号、正文阈值及未套用旧段号。正文命中缓存时无需额外发起读卡请求。本步两库未再次发布，版本应与矩阵一致。回答后再发布新版的场景另在 B14 验证。旧版沿用「打开完整知识卡」预览检查。
+
+将 `project-revisit/revisit.json`、三张预览截图及回源记录列入 B12 证据。快照版还要提交同目录的 `latest-A.png` 和 `latest-B.png`，核对报告的 `latest` 两条访问记录。重试前另存失败记录。
 
 人工核对两份原始手册、对应代码和最终回答，在 B12 备注中写明每库的来源及 80 ms 返回值。手册均规定超时，A 实现改为 84 ms，故此时返回 1 继续等待，B 返回 -1。两库结论写反、漏掉手册与实现的差异、引用指错库都记为失败。此项不能替代写入前的 B08 三轮问答或主线 B12 单库题。
 

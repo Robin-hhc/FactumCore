@@ -331,7 +331,8 @@ class MultiQueryTest(unittest.TestCase):
     def test_contrast_reuses_only_post_patrol_grants_and_cited_previews(self):
         matrix = ProjectMatrixTest.matrix(ssh=True)
         both, = [c for c in matrix["cases"] if c["project"] == "M" and len(c["active"]) == 3 and len(c["links"]) == 2]
-        data = {**ProjectMatrixTest.data, "nativeRequests": True, "cases": w.read(w.HERE / "cases.json")}
+        data = {**ProjectMatrixTest.data, "nativeRequests": True, "citationSnapshots": False,
+                "cases": w.read(w.HERE / "cases.json")}
         turn = {"invocation": "answer", "queries": [], "citations": [],
                 "reads": [{"role": "coder", "skill": "hs-knowledge-query", "invocation": "answer"}]}
         row = {"id": "m1", "deployment": "windows-ssh", "mode": "native", "turns": [turn],
@@ -352,21 +353,36 @@ class MultiQueryTest(unittest.TestCase):
                                     {**match, "name": "knowledge_read", "requestCard": card, "requestRevision": revision}])
             turn["citations"].append({"invocation": "answer", "uri": uri})
             row["answer"] += f" [{label}]({uri})"
-            row["hover"].append({"label": label, "uri": uri, "text": "80 ms / 84 毫秒" if label == "A" else "80ms"})
+            row["hover"].append({"label": label, "uri": uri, "text": "84 毫秒" if label == "A" else "80ms"})
         a, b = row["hover"]
         row["hover"].append(dict(a))
         w.audit_revisit(data, matrix, row)
         with patch.dict(data, {"citationSnapshots": True}):
+            visits = [{**link, **origin} for link, origin in zip(row["hover"], row["origins"])]
             for item in row["hover"]:
                 item["text"] += "\n引用时快照\n查看最新知识卡 ↗"
+            with self.assertRaisesRegex(ValueError, "latest-card"):
+                w.audit_revisit(data, matrix, row)
+            row["latest"] = visits
             w.audit_revisit(data, matrix, row)
+            for obj, fields in (
+                (row, {"latest": visits[:1]}), (row, {"latest": visits[::-1]}),
+                (visits[0], {"text": "80 ms"}), (visits[1], {"text": "80 ms / 84 ms"}),
+                (visits[0], {"uri": b["uri"]}), (visits[1], {"rootId": visits[0]["rootId"]}),
+                (visits[0], {"libraryId": visits[1]["libraryId"]}), (visits[0], {"projectId": "P"}),
+                (visits[0], {"libraryRevision": "stale"}), (visits[1], {"revision": "stale"}),
+                (visits[1], {"card": "different"}),
+            ):
+                with self.subTest(fields=fields), patch.dict(obj, fields), self.assertRaisesRegex(ValueError, "latest-card"):
+                    w.audit_revisit(data, matrix, row)
             for text in ("80ms 打开完整知识卡", "80ms 查看最新知识卡", "80ms 引用时快照"):
                 with patch.dict(b, {"text": text}), self.assertRaisesRegex(ValueError, "snapshot"):
                     w.audit_revisit(data, matrix, row)
         for obj, fields in (
             (row, {"deployment": "linux"}), (row, {"id": "p1"}), (row, {"startedAt": matrix["startedAt"]}),
             (row, {"question": "other"}), (row, {"hover": [a, b]}), (row, {"hover": [a, b, b]}),
-            (row, {"answer": row["answer"].replace("84", "80")}), (b, {"text": a["text"]}),
+            (row, {"answer": row["answer"].replace("84", "80")}), (row, {"answer": row["answer"].replace("80", "84")}),
+            (b, {"text": a["text"]}), (data, {"citationSnapshots": None}),
             (b, {"uri": a["uri"]}), (row["origins"][0], {"libraryRevision": "stale"}),
             (turn, {"queries": turn["queries"][1:]}), (turn, {"citations": turn["citations"][:1]}),
             (both["reads"][0], {"viewRevision": "0" * 32}),

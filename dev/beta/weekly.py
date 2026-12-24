@@ -51,8 +51,24 @@ SAMPLE_PATHS = ["main"] + [f"{LIBRARY}/{name}" for name in (
 )]
 
 
+def control_files():
+    files = {name: HERE.parent / name for name in CONTROLS}
+    # A browser-only controller can run without either host's node_modules.
+    # Freeze the single-file build and license from the driver's MCP lock.
+    mcp = PROJECT / "himate/himate-tools/knowledge-mcp"
+    marked = mcp / "node_modules/marked"
+    if (mcp / "package-lock.json").is_file():
+        version = read(mcp / "package-lock.json")["packages"]["node_modules/marked"]["version"]
+        if not (marked / "package.json").is_file() or read(marked / "package.json")["version"] != version:
+            raise ValueError(f"Expected marked {version} from the controller's Knowledge MCP dependencies")
+        files.update({"beta/marked.mjs": marked / "lib/marked.esm.js", "beta/marked.LICENSE": marked / "LICENSE"})
+    else:
+        files.update({"beta/marked.mjs": HERE / "marked.mjs", "beta/marked.LICENSE": HERE / "marked.LICENSE"})
+    return files
+
+
 def controls():
-    return {name: hashlib.sha256((HERE.parent / name).read_bytes()).hexdigest() for name in CONTROLS}
+    return {name: hashlib.sha256(file.read_bytes()).hexdigest() for name, file in control_files().items()}
 
 
 def read(path):
@@ -339,8 +355,8 @@ def export(args):
         data["sources"]["factumcore"]["candidate"], "--", "dev/acceptance",
         "dev/package_knowledge_tools.py", "himate/himate-tools/knowledge-mcp/src", ":(exclude)dev/acceptance/openflow.cjs")
     with zipfile.ZipFile(control, "a", compression=zipfile.ZIP_DEFLATED) as archive:
-        for name in CONTROLS:
-            content = (HERE.parent / name).read_bytes()
+        for name, file in control_files().items():
+            content = file.read_bytes()
             if hashlib.sha256(content).hexdigest() != data["controls"][name] or "dev/" + name in archive.namelist():
                 raise ValueError("Unexpected or changed test driver: " + name)
             archive.writestr("dev/" + name, content)

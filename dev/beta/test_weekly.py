@@ -3,6 +3,7 @@ from contextlib import redirect_stdout
 from io import StringIO
 import json
 from pathlib import Path
+import subprocess
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 import unittest
@@ -194,6 +195,15 @@ class SourceTest(unittest.TestCase):
                     self.assertEqual(w.read(folder / "candidate.json")["previousMcpVersion"], old["mcp"])
                     self.assertEqual(w.read(folder / "previous.json")["cliVersion"], old["cli"])
 
+    def test_controller_requires_the_locked_parser_version(self):
+        mcp = self.repo / "himate/himate-tools/knowledge-mcp"
+        parser = mcp / "node_modules/marked"
+        parser.mkdir(parents=True)
+        w.save(mcp / "package-lock.json", {"packages": {"node_modules/marked": {"version": "18.4.0"}}})
+        w.save(parser / "package.json", {"version": "15.0.12"})
+        with patch.object(w, "PROJECT", self.repo), self.assertRaisesRegex(ValueError, "Expected marked 18.4.0"):
+            w.controls()
+
     def test_export_uses_only_the_frozen_driver_when_candidate_has_an_older_one(self):
         paths = [*w.SAMPLE_PATHS, "src", "public", "config", "extensions", "resources", "scripts",
                  "package.json", "package-lock.json", "start.js", "vendor", "message-ui", "workflow-modeler",
@@ -205,7 +215,7 @@ class SourceTest(unittest.TestCase):
             if not path.suffix:
                 path /= "file"
             path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_text("candidate")
+            path.write_text("{}" if name == "package.json" else "candidate")
         self.git("add", *paths)
         sha = self.git("commit-tree", self.git("write-tree"), "-p", self.start, "-m", "Candidate")
         args = SimpleNamespace(run=self.repo, out=self.repo / "out", factumcore=self.repo, openflow=self.repo)
@@ -220,6 +230,20 @@ class SourceTest(unittest.TestCase):
                          "beta/project-matrix.cjs", "beta/project-revisit.cjs", "beta/query-delay.cjs", "openflow_host.cjs"):
                 self.assertEqual(archive.namelist().count("dev/" + name), 1)
                 self.assertEqual(archive.read("dev/" + name), (w.HERE.parent / name).read_bytes())
+            controller = args.out / "control"
+            archive.extractall(controller)
+        # The browser machine may have neither OpenFlow nor the MCP package installed.
+        with patch.object(w, "HERE", controller / "dev/beta"), patch.object(w, "PROJECT", controller):
+            self.assertEqual(w.controls(), w.read(args.run / "sources.json")["controls"])
+        subprocess.run(["node", "-e", """
+            const { inspect } = require('./dev/beta/skills.cjs');
+            const uri = 'knowledge://alpha/card/sample?revision=abc';
+            const link = '[card](' + uri + ')';
+            const msg = { senderType: 'ai', senderId: 'coder', invocationId: 'i',
+                content: ['~~~md', link, '~~~', link].join('\\n') };
+            inspect([msg], null, null, [{ id: 'i', aiId: 'coder', status: 'succeeded' }])
+                .then(row => require('node:assert/strict').deepEqual(row.citations.map(c => c.uri), [uri]));
+        """], cwd=controller, check=True, timeout=30)
 
     def test_test_branch_is_data_only(self):
         for name in w.SAMPLE_PATHS:

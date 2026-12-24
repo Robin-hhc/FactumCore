@@ -21,6 +21,8 @@
 
 在 FactumCore 开发目录运行。以下用 Bash 变量表示路径，PowerShell 可直接替换成带引号的绝对路径。`OF` 为本机 OpenFlow 检出，`LAST` 为上述清单，`R` 为全新报告目录，`W` 为工作目录。
 
+准备和导出前，按[开发指南](../README.md#node-和产品资源)为本机 `himate/himate-tools/knowledge-mcp` 接入与锁匹配的 Node 依赖。控制脚本从这里取 Marked，核对版本并将单文件构建和许可证的摘要记入 `sources.json`。两份文件随 `control.zip` 分发，分机执行时无需另装解析器。
+
 ```sh
 python dev/beta/weekly.py prepare --previous "$LAST" --openflow "$OF" --out "$R"
 # 先完成下方的空间登记，再导出到 Windows 控制端返回的工作目录 W

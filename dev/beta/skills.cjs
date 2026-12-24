@@ -5,6 +5,10 @@ const path = require('node:path');
 const { createHash } = require('node:crypto');
 const { execFileSync } = require('node:child_process');
 const assert = require('node:assert/strict');
+// The exported controller carries the same locked parser for browser-only machines.
+const mcp = '../../himate/himate-tools/knowledge-mcp';
+const markedModule = fs.existsSync(path.join(__dirname, mcp, 'package-lock.json'))
+    ? mcp + '/node_modules/marked/lib/marked.esm.js' : './marked.mjs';
 const { allMessages, allInvocations } = require('../acceptance/openflow.cjs');
 const { configuration } = require('./browser.cjs');
 const { hoverCitation, withReader } = require('./citation-hover.cjs');
@@ -85,11 +89,19 @@ function deliveredText(msg) {
     return deliveryBlocks(msg).join('\n\n');
 }
 
-function finalLinks(msg) {
-    return deliveryBlocks(msg).flatMap(text => {
-        const visible = text.replace(/```[\s\S]*?```|`[^`\n]*`/gu, '');
-        return [...visible.matchAll(/\[[^\n]+?\]\((knowledge:\/\/[^\s)]+)\)/gu)].map(m => m[1]);
-    });
+async function finalLinks(msg) {
+    const { marked } = await import(markedModule);
+    const links = [];
+    for (const text of deliveryBlocks(msg)) {
+        marked.walkTokens(marked.lexer(text), token => {
+            // An image's alt text can itself contain link tokens, never clickable anchors.
+            if (token.type === 'image') token.tokens = [];
+            // Marked unescapes hrefs. Require an inline link with the original destination.
+            if (token.type === 'link' && token.text.trim() && token.href.startsWith('knowledge://')
+                && token.raw.endsWith('](' + token.href + ')')) links.push(token.href);
+        });
+    }
+    return links;
 }
 
 const normalize = text => text.normalize('NFKC').replace(/[\s\p{P}]/gu, '').toLowerCase();
@@ -162,7 +174,7 @@ function matchingReceipt(q, target) {
 // The source comparison may reuse the first turn's card. It cannot supply the
 // first turn's missing Skill, search, read or delivery. Verify the two files
 // separately in the manual evidence, regardless of native or SSH tool names.
-function sourceFollowUp(messages, calls) {
+async function sourceFollowUp(messages, calls) {
     const answer = messages.findLast(m => m.senderType === 'ai' && m.senderId === 'coder');
     const call = calls.get(answer?.invocationId);
     if (call?.status !== 'succeeded' || call.aiId !== 'coder' || call.triggerMessageId !== messages[0].id) return;
@@ -172,7 +184,7 @@ function sourceFollowUp(messages, calls) {
             return b.status === 'success' && tool && !tool.startsWith('knowledge_');
         }));
     if (!read) return;
-    return { invocation: call.id, message: answer.id, uris: finalLinks(answer) };
+    return { invocation: call.id, message: answer.id, uris: await finalLinks(answer) };
 }
 
 async function inspect(messages, resultFor, candidate, invocations, maintain = false) {
@@ -184,7 +196,7 @@ async function inspect(messages, resultFor, candidate, invocations, maintain = f
         && normalize(spec.queryPrompt) === normalize(users[0].content || '')
         && normalize(spec.followUpPrompt) === normalize(users[1].content || ''))) {
         const split = messages.indexOf(users.pop());
-        followUp = sourceFollowUp(messages.slice(split), calls);
+        followUp = await sourceFollowUp(messages.slice(split), calls);
         messages = messages.slice(0, split);
     }
     const question = users.at(-1);
@@ -195,7 +207,7 @@ async function inspect(messages, resultFor, candidate, invocations, maintain = f
         const call = calls.get(msg.invocationId);
         if (!call || call.aiId !== msg.senderId || call.status !== 'succeeded') continue;
         if (msg === answer && (!question || call.triggerMessageId === question.id)) {
-            for (const uri of finalLinks(msg)) citations.push({ invocation: call.id, message: msg.id, uri });
+            for (const uri of await finalLinks(msg)) citations.push({ invocation: call.id, message: msg.id, uri });
         }
         for (const block of blocks(msg.contentBlocks || msg.blocks)) {
             const tool = block.toolName || block.name || '';
@@ -347,7 +359,7 @@ async function inspectLinked(messages, resultFor, candidate, invocations, target
         const id = turn.citations[0]?.invocation;
         assert.ok(id && !turns.some(t => t.invocation === id), 'Expected citations in a distinct successful answer');
         if (index === 1) {
-            const followUp = sourceFollowUp(slice, new Map(invocations.map(v => [v.id, v])));
+            const followUp = await sourceFollowUp(slice, new Map(invocations.map(v => [v.id, v])));
             assert.equal(followUp?.invocation, id, 'Missing separate source check on follow-up');
         }
         turns.push({ invocation: id, ...turn });

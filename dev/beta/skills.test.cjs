@@ -67,6 +67,21 @@ test('same-call query must retrieve and cite a real hit from Knowledge MCP', asy
     }
 });
 
+test('delivery accepts literal Markdown link destinations, including GFM cells, without decoding rewritten URIs', async () => {
+    const link = reply([]).content;
+    const citations = async content => (await inspect([reply([], { content })], null, candidate, [invocation]))
+        .citations.map(c => c.uri);
+    const passage = card.result.data.passages[0].citation_uri;
+    assert.deepEqual(await citations('| 证据 | 结论 |\n| --- | --- |\n| ' +
+        link.replace('card]', '\\[TX\\]\\(spec.md\\) \\| AC]') + ' | 80 |'), [passage]);
+    assert.deepEqual(await citations('> - ' + link), [passage]);
+    for (const text of [link.replace('&', '\\&'), '<' + passage + '>', '[x][ref]\n\n[ref]: ' + passage,
+        link.replace('[card]', '[]'), '\\' + link, '`' + link + '`', '!' + link, '![' + link + '](img.png)',
+        '    ' + link, '~~~md\n' + link + '\n~~~', '<!-- ' + link + ' -->', '示例 <!-- ' + link + ' -->']) {
+        assert.deepEqual(await citations(text), [], text);
+    }
+});
+
 test('B12 requires the sole mixed workspace, fresh grants and distinct preview bodies', () => {
     const libraries = { A: { id: 'a', knowledgeRoot: '/in/A', rootId: 'a'.repeat(32) },
         B: { id: 'b', knowledgeRoot: '/out/B', rootId: 'b'.repeat(32) } };
@@ -160,6 +175,8 @@ test('B08 and B12 prove native or single project-wide search and retain both exa
             r => { r[1].blocks.at(-1).result.data.context.knowledge_root = '/linux/A'; },
             r => { r[3].blocks = []; },
             r => { r[3].content = r[3].content.split(' ')[0]; },
+            r => { r[5].content = r[5].content.replace('[busy]', '![busy]'); },
+            r => { r[5].content = '~~~md\n' + r[5].content + '\n~~~'; },
             r => { r[5].content = r[5].content.replace('same', 'old'); }
         ]) {
             const input = rows(native);
@@ -517,10 +534,21 @@ test('B08 requires an independent source follow-up and keeps the natural first a
     assert.equal(await run(m => { m[3].blocks[0].status = 'error'; }), false);
     assert.equal(await run(m => { m[3].blocks = [hit, card]; }), false);
     assert.equal(await run(m => { m[3].content = 'Confirmed'; }), false);
+    assert.equal(await run(m => { m[3].content = '<!-- ' + m[3].content + ' -->'; }), false);
     assert.equal(await run(m => { m[3].content = m[3].content.replace(mainRoot, 'b'.repeat(32)); }), false);
     assert.equal(await run(m => { m[3].content = m[3].content.replace('revision=B08', 'revision=old'); }), false);
     assert.equal(await run(m => { m[1].content = 'No citation'; }), false);
     assert.equal(await run(m => { m[3].blocks.push(...m[1].blocks.splice(0)); }), false);
+});
+
+test('B09 cannot use sample Markdown as a delivered citation', async () => {
+    const messages = exchange('B09', { rootId: mainRoot });
+    const link = messages[1].content;
+    for (const content of ['~~~md\n' + link + '\n~~~', '<!-- ' + link + ' -->', '    ' + link, '!' + link]) {
+        messages[1].content = content;
+        const row = await inspect(messages, () => source, candidate, [invocation]);
+        assert.equal(verifiedQuery(row, mainRoot), false, content);
+    }
 });
 
 test('each weekly question needs its own relevant search, read and final citation', async () => {

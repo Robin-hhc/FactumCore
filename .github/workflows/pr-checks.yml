@@ -41,12 +41,14 @@ jobs:
           node dev/sync_knowledge_installation_policy.cjs --check
       - name: Test setup, host, MCP and Skill evidence
         run: |
+          npm ci --prefix himate/himate-tools/knowledge-mcp --omit=dev --ignore-scripts --no-audit --no-fund
           node --test --test-concurrency=1 \
             dev/openflow_host.test.cjs \
             dev/beta/browser.test.cjs \
             dev/beta/skills.test.cjs \
             himate/himate-skills/evals/setup/setup.test.cjs \
             himate/himate-tools/knowledge-mcp/test/installation-policy.test.js \
+            himate/himate-tools/knowledge-mcp/test/references.test.js \
             himate/himate-tools/knowledge-mcp/test/request-budgets.test.js
       - name: Test the weekly runner with local fixtures
         run: |

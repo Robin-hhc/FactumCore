@@ -55,20 +55,41 @@ const stamp = value => typeof value === 'number' ? value : Date.parse(value);
 // OpenFlow stores conversation creation in milliseconds and may return ISO times for individual calls.
 const isoTime = value => new Date(stamp(value)).toISOString();
 
-// OpenFlow joins progress and delivery in msg.content. Only the text after
-// the last tool is the answer when ordered content blocks are available.
-function deliveredText(msg) {
+// Match OpenFlow's visible Markdown boundaries, then apply the weekly rule
+// that progress before the last main tool is not part of the final answer.
+function deliveryBlocks(msg) {
     const parts = msg.contentBlocks || msg.blocks || [];
-    const lastTool = parts.findLastIndex(b => b.type === 'tool' || b.toolName);
-    return parts.some(b => b.type === 'content')
-        ? parts.slice(lastTool + 1).filter(b => b.type === 'content').map(b => b.content).join('')
-        : msg.content || '';
+    if (!parts.some(b => b.type === 'content')) return [msg.content || ''];
+    const main = b => !b.parentToolUseId && !b.subagentRootToolId;
+    const agents = new Set(parts.filter(b => main(b) && b.type === 'tool' && b.toolName === 'Agent')
+        .map(b => b.toolId || b.id).filter(Boolean));
+    const lastTool = parts.findLastIndex(b => main(b) && (b.type === 'tool' || b.toolName));
+    const texts = [];
+    let previous = -1;
+    for (let i = lastTool + 1; i < parts.length; i++) {
+        const b = parts[i];
+        if (agents.has(b.subagentRootToolId)) continue;
+        if (!main(b) || b.type !== 'content') {
+            previous = -1;
+            continue;
+        }
+        // Only the children grouped under an actual Agent can split one link.
+        if (previous >= 0 && i > previous + 1) texts[texts.length - 1] += b.content || '';
+        else texts.push(b.content || '');
+        previous = i;
+    }
+    return texts;
+}
+
+function deliveredText(msg) {
+    return deliveryBlocks(msg).join('\n\n');
 }
 
 function finalLinks(msg) {
-    const text = deliveredText(msg);
-    const visible = text.replace(/```[\s\S]*?```|`[^`\n]*`/gu, '');
-    return [...visible.matchAll(/\[[^\n]+?\]\((knowledge:\/\/[^\s)]+)\)/gu)].map(m => m[1]);
+    return deliveryBlocks(msg).flatMap(text => {
+        const visible = text.replace(/```[\s\S]*?```|`[^`\n]*`/gu, '');
+        return [...visible.matchAll(/\[[^\n]+?\]\((knowledge:\/\/[^\s)]+)\)/gu)].map(m => m[1]);
+    });
 }
 
 const normalize = text => text.normalize('NFKC').replace(/[\s\p{P}]/gu, '').toLowerCase();

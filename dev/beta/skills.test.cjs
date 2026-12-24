@@ -396,6 +396,43 @@ test('project query ties the actual citation, card and revision to the verified 
         base + '&paragraph=9007199254740992']) assert.equal(await check(wrong), false, wrong);
 });
 
+const agent = { type: 'tool', toolName: 'Agent', toolId: 'agent-1' };
+const childTool = { type: 'tool', toolName: 'Read', subagentRootToolId: agent.toolId };
+const content = value => ({ type: 'content', content: value });
+const cited = reply([]).content;
+async function hasDelivery(parts, key = 'blocks') {
+    const msg = reply([], { [key]: [read, hit, card, agent, ...parts] });
+    return verifiedQuery(await inspect([msg], () => source, candidate, [invocation]));
+}
+
+test('a tool owned by the Agent can interrupt a visible link without ending the main answer', async () => {
+    for (const key of ['blocks', 'contentBlocks']) {
+        const pieces = [content(cited.slice(0, 7)), childTool, content(cited.slice(7))];
+        assert.equal(await hasDelivery(pieces, key), true);
+        assert.equal(await hasDelivery([content(cited), childTool], key), true);
+        assert.equal(await hasDelivery([...pieces, read, content('Done.')], key), false);
+    }
+});
+
+test('child and orphan content cannot supply a citation, even when msg.content contains it', async () => {
+    for (const origin of [{ subagentRootToolId: agent.toolId }, { subagentRootToolId: 'orphan' },
+        { parentToolUseId: 'nested' }]) {
+        const nested = { ...content(cited), ...origin };
+        assert.equal(await hasDelivery([childTool, nested, content('Done.')]), false);
+        assert.equal(await hasDelivery([nested]), false);
+    }
+});
+
+test('only owned child blocks may bridge separate pieces of a Markdown citation', async () => {
+    const left = content(cited.slice(0, 7)), right = content(cited.slice(7));
+    const owned = { ...content('internal'), subagentRootToolId: agent.toolId };
+    assert.equal(await hasDelivery([left, childTool, owned, right]), true);
+    for (const middle of [[], [read], [{ ...owned, subagentRootToolId: 'orphan' }],
+        [childTool, { type: 'thinking' }, childTool]]) {
+        assert.equal(await hasDelivery([left, ...middle, right]), false);
+    }
+});
+
 test('progress, previous replies and previous questions cannot supply a missing delivery link', async () => {
     const check = async rows => verifiedQuery(await inspect(rows, () => source, candidate, [invocation]));
     const progress = { type: 'content', content: reply([]).content };

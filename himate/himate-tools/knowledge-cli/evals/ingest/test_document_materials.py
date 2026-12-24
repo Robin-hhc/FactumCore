@@ -285,6 +285,83 @@ def test_word_skips_blank_and_header_images_but_keeps_header_text(knowledge, mon
     assert ocr_inputs == [((60, 40), (0, 0, 255))]
 
 
+def alternate_cover_shape(*, hidden="1", image='o:title=""', content="", fill=""):
+    from docx.oxml import parse_xml
+    from docx.oxml.ns import nsdecls
+
+    wps = "http://schemas.microsoft.com/office/word/2010/wordprocessingShape"
+    return parse_xml(f'''<mc:AlternateContent {nsdecls("w", "wp", "a", "r")}
+        xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" xmlns:wps="{wps}"
+        xmlns:v="urn:schemas-microsoft-com:vml" xmlns:o="urn:schemas-microsoft-com:office:office"
+        xmlns:w10="urn:schemas-microsoft-com:office:word">
+      <mc:Choice Requires="wps"><w:drawing><wp:anchor hidden="{hidden}">
+        <wp:extent cx="635" cy="635"/><wp:wrapNone/><wp:docPr id="3" name="Shape" descr="metadata"/>
+        <a:graphic><a:graphicData uri="{wps}"><wps:wsp>{content}<wps:bodyPr/></wps:wsp></a:graphicData></a:graphic>
+      </wp:anchor></w:drawing></mc:Choice>
+      <mc:Fallback><w:pict><v:shape id="Shape" o:spt="100" alt="metadata">
+        <v:path/><v:fill on="t" {fill}/><v:stroke color="#000000"/><v:imagedata {image}/>
+        <o:lock v:ext="edit"/><w10:anchorlock/>
+      </v:shape></w:pict></mc:Fallback>
+    </mc:AlternateContent>''')
+
+
+def test_word_hidden_alternate_shape_preserves_cover_table_and_body_image(knowledge, monkeypatch):
+    from docx import Document
+
+    monkeypatch.setattr(module("document_material"), "image_reader", lambda *args: lambda path: "FIGURE OCR")
+    document = Document()
+    table = document.add_table(rows=2, cols=2)
+    paragraph = table.cell(0, 0).paragraphs[0]
+    paragraph.add_run()._r.append(alternate_cover_shape())
+    paragraph.add_run("COVER TITLE")
+    table.cell(1, 1).text = "VERSION CHECK"
+    document.add_picture(docx_png("RGB", (60, 40), "blue"))
+    relation, _ = document.part.get_or_add_image(docx_png("RGB", (70, 50), "green"))
+    document.add_paragraph().add_run()._r.append(alternate_cover_shape(image=f'r:id="{relation}"'))
+    original = knowledge / "docs-raw/cover.docx"
+    document.save(original)
+    before = original.read_bytes()
+
+    task, phase = run_scan(knowledge, "cover.docx")
+
+    assert phase == "prepared", task
+    assert original.read_bytes() == before
+    source = task["source"]
+    loaded = module("document_parser").load(knowledge, source["parsed"], expected_source_id=source["source_id"],
+                                            expected_sha256=source["hash"])
+    assert loaded["manifest"]["gaps"] == []
+    assert [item["element_ref"] for item in loaded["manifest"]["images"]] == ["#/pictures/1", "#/pictures/2"]
+    markdown = loaded["markdown"]
+    assert "COVER TITLE" in markdown and "VERSION CHECK" in markdown
+    assert markdown.count("![Image](images/") == markdown.count("FIGURE OCR") == 2
+
+
+@pytest.mark.parametrize("changes", [
+    pytest.param({"hidden": "0"}, id="visible"),
+    pytest.param({"image": 'r:id="rId999999"'}, id="broken-relation"),
+    pytest.param({"fill": 'r:id="rId999999"'}, id="fill-relation"),
+    pytest.param({"fill": 'src="missing.png"'}, id="fill-source"),
+    pytest.param({"image": 'o:title="Diagram"'}, id="titled-image"),
+    pytest.param({"content": "<wps:txbx><w:txbxContent><w:p><w:r><w:t>Diagram</w:t></w:r></w:p>"
+                              "</w:txbxContent></wps:txbx>"}, id="text-box"),
+])
+def test_word_alternate_shape_does_not_hide_unresolved_content(knowledge, changes):
+    from docx import Document
+
+    document = Document()
+    document.add_paragraph("BODY CHECK")
+    document.add_paragraph().add_run()._r.append(alternate_cover_shape(**changes))
+    document.save(knowledge / "docs-raw/unresolved.docx")
+
+    task, phase = run_scan(knowledge, "unresolved.docx")
+
+    assert phase == "blocked", task
+    [gap] = task["source"]["parsed"]["gaps"]
+    assert gap["code"] == "IMAGE_UNAVAILABLE" and gap["count"] == 1
+    assert gap["example_locators"][0]["ref"] == "#/pictures/0"
+    assert not (knowledge / ".build/task.json").exists()
+
+
 def add_vml_picture(paragraph, attributes, *, container="pict", shape_attributes=""):
     from docx.oxml import parse_xml
 

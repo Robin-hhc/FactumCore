@@ -16,9 +16,15 @@ _VML_LAYOUT = {"id", "type", "style", "coordsize", "coordorigin", _OFFICE + "spi
                _OFFICE + "allowincell", _OFFICE + "allowoverlap"}
 _WORD_DRAWING = "{http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing}"
 _PICTURE = "{http://schemas.openxmlformats.org/drawingml/2006/picture}"
-_BLIP = "{http://schemas.openxmlformats.org/drawingml/2006/main}blip"
-_EMBED = "{http://schemas.openxmlformats.org/officeDocument/2006/relationships}embed"
-_ALTERNATE = "{http://schemas.openxmlformats.org/markup-compatibility/2006}AlternateContent"
+_DRAWING = "{http://schemas.openxmlformats.org/drawingml/2006/main}"
+_BLIP = _DRAWING + "blip"
+_REL = "{http://schemas.openxmlformats.org/officeDocument/2006/relationships}"
+_EMBED = _REL + "embed"
+_MC = "{http://schemas.openxmlformats.org/markup-compatibility/2006}"
+_ALTERNATE = _MC + "AlternateContent"
+_WPS_URI = "http://schemas.microsoft.com/office/word/2010/wordprocessingShape"
+_WPS = "{" + _WPS_URI + "}"
+_W10 = "{urn:schemas-microsoft-com:office:word}"
 _PNG_DATA = "data:image/png;base64,"
 
 
@@ -117,11 +123,47 @@ def _empty_vml_placeholder(element):
     pict = shape.getparent()
     if pict is None or pict.tag != _WORD + "pict":
         return False
-    if any(child is not element and child.tag not in {_OFFICE + "lock", "{urn:schemas-microsoft-com:office:word}wrap"}
-           for child in shape):
+    if (all(child is element or child.tag in {_OFFICE + "lock", _W10 + "wrap"} for child in shape)
+            and all(key in _VML_LAYOUT or (key in {"alt", "title"} and not value.strip())
+                    for key, value in shape.items())):
+        return True
+    return _hidden_shape_fallback(pict, shape, element)
+
+
+def _hidden_shape_fallback(pict, shape, image):
+    # Word can store one hidden shape twice. Docling reports its empty VML
+    # fallback as a picture, but the visibility flag lives on the sibling anchor.
+    fallback = pict.getparent()
+    if fallback is None or fallback.tag != _MC + "Fallback" or len(fallback) != 1 or len(pict) != 1:
         return False
-    return all(key in _VML_LAYOUT or (key in {"alt", "title"} and not value.strip())
-               for key, value in shape.items())
+    block = fallback.getparent()
+    if (block is None or block.tag != _ALTERNATE or len(block) != 2
+            or block[0].tag != _MC + "Choice" or block[1] is not fallback):
+        return False
+    choice = block[0]
+    anchor = choice.find(f"{_WORD}drawing/{_WORD_DRAWING}anchor")
+    if anchor is None or len(choice) != 1 or len(choice[0]) != 1 or anchor.get("hidden") not in {"1", "true"}:
+        return False
+    graphics = anchor.findall(_DRAWING + "graphic")
+    if len(graphics) != 1 or len(graphics[0]) != 1:
+        return False
+    data = graphics[0][0]
+    if data.tag != _DRAWING + "graphicData" or data.get("uri") != _WPS_URI or len(data) != 1:
+        return False
+    wsp = data[0]
+    if wsp.tag != _WPS + "wsp" or any(child.tag != _WPS + "bodyPr" or len(child) for child in wsp):
+        return False
+
+    layout = {_VML + "path", _VML + "fill", _VML + "stroke", _OFFICE + "lock", _W10 + "anchorlock", _W10 + "wrap"}
+    if any(child is not image and (child.tag not in layout or len(child)) for child in shape):
+        return False
+    for node in block.iter():
+        if node.tag in {_BLIP, _WORD + "t", _DRAWING + "t", _WORD + "object", _VML + "textbox"}:
+            return False
+        if any(key.startswith(_REL) or key.rsplit("}", 1)[-1].lower() in {"src", "href", "relid", "embed", "link"}
+               for key in node.attrib):
+            return False
+    return True
 
 
 def _drawing_hidden(element):

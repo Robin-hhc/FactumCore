@@ -5,10 +5,21 @@ const { test } = require('node:test');
 const path = require('node:path');
 const fs = require('node:fs');
 const os = require('node:os');
-const { settings, inspectProjects, allowedAdd, allowedAssociation, indexGuard, checkCard, main } = require('./project-smoke.cjs');
+const { settings, inspectProjects, allowedAdd, allowedAssociation, indexGuard, checkCard, cardIds, main } = require('./project-smoke.cjs');
 const { checkLinks, scopeHeaders } = require('./projects.cjs');
 const { guard, permits } = require('./project-races.cjs');
 const matrix = require('./project-matrix.cjs');
+
+test('B07 accepts historical hashes and verifies the current grant and view for published links', () => {
+  const ids = ['tx-profile1-queue-admission', 'tx-profile2-queue-watermark'];
+  const root = 'a'.repeat(32), view = 'b'.repeat(32);
+  const links = ids.map(id => 'knowledge://' + root + '/card/' + id + '?revision=' + view + '&anchor=%E9%98%9F');
+  assert.deepEqual(cardIds(ids.map(id => '#knowledge-card=' + id + '&binding=old'), root, view), ids);
+  assert.deepEqual(cardIds(links, root, view), ids);
+  assert.throws(() => cardIds(links, view, view));
+  assert.throws(() => cardIds(links, root, root));
+  assert.throws(() => cardIds([links[0] + '&revision=' + view], root, view));
+});
 
 function fixture(windows = false) {
   const root = windows ? 'W:\\week\\a\\library' : '/week/a/library';

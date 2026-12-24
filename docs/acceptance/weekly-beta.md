@@ -207,7 +207,7 @@ node control/dev/beta/project-revisit.cjs "$C"
 
 准备阶段按候选 OpenFlow 提交冻结 `sources.json` 的 `citationSnapshots`。支持快照时，三次预览都要显示正文、「引用时快照」和「查看最新知识卡」。脚本随后从原回答分别点击 A、B 的最新卡入口。用知识页的概览请求核对项目、库和授权版本，用响应核对根 ID 和发布版本，再核对实际选中卡号、正文阈值及未套用旧段号。正文命中缓存时无需额外发起读卡请求。本步两库未再次发布，版本应与矩阵一致。回答后再发布新版的场景另在 B14 验证。旧版沿用「打开完整知识卡」预览检查。
 
-将 `project-revisit/revisit.json`、三张预览截图及回源记录列入 B12 证据。快照版还要提交同目录的 `latest-A.png` 和 `latest-B.png`，核对报告的 `latest` 两条访问记录。重试前另存失败记录。
+将 `project-revisit/revisit.json`、三张预览截图及回源记录列入 B12 证据。快照版还要提交同目录的 `latest-A.png` 和 `latest-B.png`，核对报告的 `latest` 两条访问记录。B08、B12 使用同一套悬停检查。每次悬停都要看到该会话、该消息和原始链接的快照请求，响应的根、卡号、版本须与原链接一致，弹窗关闭前不得请求实时读卡或读取上下文。重试前另存失败记录。
 
 人工核对两份原始手册、对应代码和最终回答，在 B12 备注中写明每库的来源及 80 ms 返回值。手册均规定超时，A 实现改为 84 ms，故此时返回 1 继续等待，B 返回 -1。两库结论写反、漏掉手册与实现的差异、引用指错库都记为失败。此项不能替代写入前的 B08 三轮问答或主线 B12 单库题。
 
@@ -332,6 +332,10 @@ node node_modules/jest/bin/jest.js --config jest.config.js --runInBand --testTim
 ```sh
 node control/dev/beta/skills.cjs "$URL" "$R" "$CELL" "$C/sessions.json"
 ```
+
+支持项目和快照的候选版，在浏览器所在机器执行上面的命令，沿用本格 `candidate.json` 的地址和浏览器配置。保留 B08 原会话可见，等 B12 把 A 的实现改为 84 ms 后再采集。脚本在原会话悬停 B08 首问和追问的引用，分别保存 `query-hover-0.png`、`query-hover-1.png` 及 `skills.json` 中的 `hover`。两条都应仍显示 80 ms，核对 `snapshot.reads` 均为 0。此处只重看原消息，不再提问。切项目后打开全文仍按 `revisitCitation` 验收。旧版按原有能力留证。
+
+工具的显示摘要被截断时，采集器用 `resultRef` 取完整回执，只有完整的结构化结果或完整 JSON 可证明实读。若仅剩链接或残缺正文，记录对应调用和缺失回执，按未通过处理。预览成功不能补齐模型实读证据。
 
 `CELL` 为表中目录名。只读采集器核对实际模型调用、角色、完整 Skill 原文、检索和引用、真实工作流历史。技能加载和节点覆盖结果在 `skills.json`，缺项保留 `.partial`。只看到 Skill 名称或旧版正文不合格。逐项复核实际产物、内容及屏幕交互。真实会话覆盖直接入库、巡检转入库、机械与语义维护、重建、无变化。其余退回、重试、阻塞、暂缓和失败等出口用 [routes.json](../../dev/beta/routes.json) 对照候选 YAML，通过 OpenFlow 实际引擎逐个驱动，结果在 `branches.json`。引擎测试只证明路由。新增节点、角色、Skill 或出口时先补齐相应判据和用例。
 

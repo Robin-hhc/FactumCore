@@ -41,7 +41,7 @@ RECOVERY_PATHS = {
 }
 CONTROLS = tuple("beta/" + item for item in (
     "weekly.py", "branches.cjs", "routes.json", "cases.json", "browser.cjs", "projects.cjs", "project-smoke.cjs",
-    "project-races.cjs", "project-matrix.cjs", "project-revisit.cjs", "fixture.py",
+    "project-races.cjs", "project-matrix.cjs", "project-revisit.cjs", "citation-hover.cjs", "fixture.py",
     "skills.cjs", "query-delay.cjs", "registry.py", "operations.py", "samples.py", "mcp_benchmark.py", "storage.py"
 )) + ("lab.py", "openflow_host.cjs", "acceptance/openflow.cjs",
       "performance/check.py", "performance/generate.py", "performance/fixtures.json")
@@ -820,6 +820,34 @@ def audit_linked_turns(data, row, visits, card_id, count, *, partial=False):
     return row["mode"]
 
 
+def audit_snapshot(item, message, root_id):
+    snapshot = item.get("snapshot", {})
+    target = re.fullmatch(r"knowledge://([a-f0-9]{32})/card/(tx-profile1-peer-busy)\?revision=([a-f0-9]{32})"
+                          r"(?:&paragraph=[1-9]\d*)?", item["uri"])
+    if (not message or item.get("message") != message or not target or target[1] != root_id
+            or snapshot != {"rootId": root_id, "card": target[2], "revision": target[3], "reads": 0}
+            or not all(s in item["text"] for s in ("引用时快照", "查看最新知识卡"))):
+        raise ValueError("Missing message-specific snapshot or unexpected live read")
+
+
+def audit_single_revisit(row, root_id):
+    hover = row.get("hover", [])
+    if len(hover) != 2:
+        raise ValueError("B08 needs both single-library hovers")
+    first, second = hover
+    follow = row["followUp"]
+    link = next((c for c in row["citations"] if c["uri"] == first["uri"] and c.get("message") == first.get("message")), None)
+    if (not link or not link.get("message") or link["message"] == follow.get("message")
+            or link["invocation"] == follow["invocation"] or second["uri"] not in follow["uris"]
+            or not any(r["name"] == "knowledge_read" and r["invocation"] == link["invocation"]
+                       and all(item["uri"] in r["uris"] for item in hover) for r in row["queries"])):
+        raise ValueError("B08 hover must use both delivered links from the same original read")
+    for item, message in zip(hover, [link["message"], follow.get("message")]):
+        audit_snapshot(item, message, root_id)
+        if not re.search(r"(?<!\d)80\s*(ms|毫秒)", item["text"], re.I) or re.search(r"(?<!\d)84\s*(ms|毫秒)", item["text"], re.I):
+            raise ValueError("B08 lost the original 80 ms threshold after patrol")
+
+
 def audit_revisit(data, matrix, row):
     """A post-patrol answer must use M's own grants and the two post-patrol views."""
     if (row["deployment"] != matrix["deployment"] or [row["id"]] != matrix["conversations"]["M"]
@@ -849,9 +877,9 @@ def audit_revisit(data, matrix, row):
     turn = row["turns"][0]
     citations = {c["uri"] for c in turn["citations"] if c["invocation"] == turn["invocation"]}
     for item, label, origin in zip(hover[:2], ("A", "B"), row["origins"]):
-        if snapshots and not all(s in item["text"] for s in ("引用时快照", "查看最新知识卡")):
-            raise ValueError("Missing B12 snapshot or latest-card action for " + label)
         uri = item["uri"]
+        if snapshots:
+            audit_snapshot(item, turn["citations"][0].get("message"), origin["rootId"])
         base = f"knowledge://{origin['rootId']}/card/{origin['card']}?revision={origin['revision']}"
         if (item["label"] != label or uri not in citations or uri not in origin["uris"] or uri not in answer
                 or not re.fullmatch(re.escape(base) + r"(&paragraph=[1-9]\d*)?", uri)
@@ -1081,6 +1109,11 @@ def audit_cell(folder, data, used, digests, totals):
                 or any(not any(c["uri"].startswith(f"knowledge://{root_id}/card/") for c in row["citations"])
                        for row in proof["sessions"] if row["group"] == "query")):
             raise ValueError("Query citations do not match the verified project main")
+        if data.get("citationSnapshots"):
+            single, = [s for s in proof["sessions"] if s["group"] == "query" and s.get("queryCase") == "B08"]
+            audit_single_revisit(single, root_id)
+            for i in range(2):
+                document(folder, f"query-hover-{i}.png")
     if dual:
         trace = []
         if query_recovery(data, folder.name):

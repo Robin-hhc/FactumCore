@@ -151,7 +151,26 @@ function checkCard(label, sources, links) {
   return { docs, links };
 }
 
-async function readBusyCard(page, baseUrl, headers, label) {
+// B07 uses the same two outgoing links in both the historical hash reader
+// and the publication-scoped reader. Check their identity before comparing IDs.
+function cardIds(hrefs, rootId, viewRevision) {
+  return hrefs.map(href => {
+    if (href.startsWith('#knowledge-card=')) return new URLSearchParams(href.slice(1)).get('knowledge-card');
+    const url = new URL(href);
+    assert.equal(url.host, rootId, 'Card link points to another library');
+    assert.deepEqual(url.searchParams.getAll('revision'), [viewRevision], 'Stale card link');
+    assert.match(url.pathname, /^\/card\/[^/]+$/u);
+    return decodeURIComponent(url.pathname.slice('/card/'.length));
+  });
+}
+
+async function readLinks(detail, rootId, viewRevision) {
+  const hrefs = await detail.locator('.knowledge-card-markdown a:is([href^="#knowledge-card="],[href^="knowledge://"])')
+    .evaluateAll(nodes => nodes.map(node => node.getAttribute('href')));
+  return cardIds(hrefs, rootId, viewRevision);
+}
+
+async function readBusyCard(page, baseUrl, headers, label, rootId) {
   await page.locator('[data-knowledge-view=cards]').click();
   const search = page.locator('#knowledgeSearch');
   await search.fill('busy');
@@ -165,8 +184,7 @@ async function readBusyCard(page, baseUrl, headers, label) {
   const detail = page.locator('#knowledgeCardDetail');
   await detail.locator('.knowledge-card-reader-title').filter({ hasText: 'Profile 1 对端 busy 确认握手' }).waitFor();
   const sources = await detail.locator('.knowledge-reference-title').allTextContents();
-  const links = await detail.locator('.knowledge-card-markdown a[href^="#knowledge-card="]')
-    .evaluateAll(nodes => nodes.map(node => new URLSearchParams(node.hash.slice(1)).get('knowledge-card')));
+  const links = await readLinks(detail, rootId, viewRevision);
   return { viewRevision, ...checkCard(label, sources, links) };
 }
 
@@ -288,7 +306,7 @@ async function run(page, config, report, shot) {
       report.initializedIndex = phase;
       report.indexRefresh = published;
     }
-    const { viewRevision, ...actual } = await readBusyCard(page, baseUrl, headers, target === A ? 'A' : 'B');
+    const { viewRevision, ...actual } = await readBusyCard(page, baseUrl, headers, target === A ? 'A' : 'B', binding.rootId);
     if (published) assert.equal(viewRevision, published.viewRevision, 'Search did not use the published index');
     report.visits.push({ phase, projectId: live.id, libraryId: target.libraryId, rootId: binding.rootId, viewRevision,
       ...(live.linkedIds && { linkedIds: live.linkedIds, libraryRevision: live.candidates.find(c => c.id === target.libraryId).revision,
@@ -362,5 +380,5 @@ async function main([file, dir, ...extra] = process.argv.slice(2)) {
   }
 }
 
-module.exports = { settings, inspectProjects, allowedAdd, allowedAssociation, indexGuard, checkCard, readBusyCard, main };
+module.exports = { settings, inspectProjects, allowedAdd, allowedAssociation, indexGuard, checkCard, cardIds, readLinks, readBusyCard, main };
 if (require.main === module) main().catch(error => { console.error(error.message); process.exitCode = 1; });

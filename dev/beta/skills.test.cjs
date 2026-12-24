@@ -4,8 +4,9 @@ const assert = require('node:assert/strict');
 const http = require('node:http');
 const { execFileSync } = require('node:child_process');
 const path = require('node:path');
-const { candidateFiles, candidateStart, collect, inspect, inspectMulti, inspectLinked, validate, verifiedQuery } = require('./skills.cjs');
+const { candidateFiles, candidateStart, collect, inspect, inspectMulti, inspectLinked, validate, verifiedQuery, queryLinks } = require('./skills.cjs');
 const { checkPreview, checkLatest, targetsFor } = require('./project-revisit.cjs');
+const { liveRead, snapshotFor, checkSnapshot } = require('./citation-hover.cjs');
 const routes = require('./routes.json');
 const cases = require('./cases.json');
 const query = 'hs-knowledge-query';
@@ -308,6 +309,7 @@ test('MCP envelopes, JSON text and deferred results keep their failure semantics
     for (const wrap of [
         value => JSON.stringify(value),
         value => ({ structuredContent: value }),
+        value => ({ structuredContent: value, content: [{ type: 'text', text: '{truncated' }] }),
         value => JSON.stringify({ structured_content: value }),
         value => ({ content: [{ type: 'text', text: JSON.stringify(value) }] }),
     ]) assert.equal(await run(wrap), true);
@@ -316,8 +318,17 @@ test('MCP envelopes, JSON text and deferred results keep their failure semantics
         value => ({ is_error: true, structured_content: value }),
         value => ({ structuredContent: { ...value, status: 'failed' }, content: [{ type: 'text', text: JSON.stringify(value) }] }),
         value => ({ structuredContent: { ...value, cli_exit_code: 1 } }),
+        value => ({ truncated: true, structuredContent: value }),
+        value => ({ structuredContent: { ...value, truncated: true } }),
+        value => ({ ...value, data: { ...value.data, truncated: true } }),
         () => ({ content: [{ type: 'text', text: '{truncated' }] }),
+        value => JSON.stringify(value).slice(0, -3),
     ]) assert.equal(await run(invalid), false);
+    const linked = { ...card, truncated: true, resultRef: 'original', resultPreview: 'cut off' };
+    const stored = ref => ref === 'original' ? card.result : source;
+    const verify = async entry => verifiedQuery(await inspect([reply([read, hit, entry])], stored, candidate, [invocation]));
+    assert.equal(await verify(linked), true);
+    assert.equal(await verify({ ...linked, resultRef: undefined }), false);
 });
 
 const mainRoot = '0123456789abcdef0123456789abcdef';
@@ -422,6 +433,36 @@ async function queryRow(id, options) {
     const evidence = await inspect(messages, () => source, candidate, [invocation, followCall]);
     return { group: 'query', id: 'conv_' + id, ...evidence };
 }
+
+test('B08 replays the exact first answer and follow-up even when each contains unrelated citations', async () => {
+    const row = await queryRow('B08', { rootId: mainRoot });
+    const first = row.citations[0];
+    row.citations.unshift({ ...first, uri: 'knowledge://other/card/other' });
+    row.followUp.uris.unshift('knowledge://other/card/other');
+    assert.deepEqual(queryLinks(row, mainRoot, true), [first, { message: 'second-answer', uri: first.uri }]);
+    row.followUp.uris.pop();
+    assert.equal(queryLinks(row, mainRoot, true), undefined);
+});
+
+test('B08 and B12 require the cited message and URI, the original snapshot and zero live reads', () => {
+    const data = { root_id: mainRoot, card_id: 'tx-profile1-peer-busy', view_revision: 'b'.repeat(32), body: '80 ms' };
+    const href = 'knowledge://' + mainRoot + '/card/' + data.card_id + '?revision=' + data.view_revision + '&paragraph=3';
+    const url = new URL('http://localhost/api/conversations/conv_1/knowledge-snapshot');
+    url.search = new URLSearchParams({ href, messageId: 'm1' });
+    assert.equal(snapshotFor(url, 'conv_1', 'm1', href), true);
+    assert.equal(snapshotFor(url, 'conv_2', 'm1', href), false);
+    assert.equal(snapshotFor(url, 'conv_1', 'm2', href), false);
+    assert.equal(snapshotFor(url, 'conv_1', 'm1', href.slice(0, -1) + '4'), false);
+    assert.equal(checkSnapshot(href, data, 0).reads, 0);
+    for (const field of Object.keys(data)) assert.throws(() => checkSnapshot(href, { ...data, [field]: '' }, 0));
+    assert.throws(() => checkSnapshot(href, data, 1));
+    const req = operation => ({ url: () => 'http://localhost/api/knowledge/operation', method: () => 'POST',
+        postDataJSON: () => ({ operation }) });
+    for (const op of ['read', 'published-read', 'published-read-path']) assert.equal(liveRead(req(op)), true);
+    assert.equal(liveRead(req('overview')), false);
+    assert.equal(liveRead({ url: () => 'http://localhost/api/knowledge/read-context' }), true);
+    assert.equal(liveRead({ url: () => url.href }), false);
+});
 
 test('B08 requires an independent source follow-up and keeps the natural first answer isolated', async () => {
     const run = async (edit, call = followCall) => {

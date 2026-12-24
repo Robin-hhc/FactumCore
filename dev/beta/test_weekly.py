@@ -328,6 +328,26 @@ class ProjectMatrixTest(unittest.TestCase):
 
 
 class MultiQueryTest(unittest.TestCase):
+    def test_b08_single_root_revisit_needs_original_snapshot_on_each_turn(self):
+        root, revision, card = "a" * 32, "b" * 32, "tx-profile1-peer-busy"
+        link = f"knowledge://{root}/card/{card}?revision={revision}"
+        second = link + "&paragraph=2"
+        hover = [{"message": message, "uri": uri, "text": "80 ms 引用时快照 查看最新知识卡",
+                  "snapshot": {"rootId": root, "card": card, "revision": revision, "reads": 0}}
+                 for message, uri in [("first", link), ("second", second)]]
+        row = {"hover": hover, "citations": [{"message": "first", "uri": link, "invocation": "a"}],
+               "followUp": {"message": "second", "uris": [second], "invocation": "b"},
+               "queries": [{"name": "knowledge_read", "invocation": "a", "uris": [link, second]}]}
+        w.audit_single_revisit(row, root)
+        for target, changes in (
+            (row, {"hover": hover[:1]}), (hover[0], {"message": "other"}), (hover[1], {"message": "first"}),
+            (hover[0], {"text": "80ms 查看最新知识卡"}), (hover[1], {"text": "84 毫秒 引用时快照 查看最新知识卡"}),
+            (hover[0]["snapshot"], {"rootId": "c" * 32}), (hover[1]["snapshot"], {"revision": "c" * 32}),
+            (hover[1]["snapshot"], {"reads": 1}), (row["queries"][0], {"uris": [link]}),
+        ):
+            with self.subTest(changes=changes), patch.dict(target, changes), self.assertRaises(ValueError):
+                w.audit_single_revisit(row, root)
+
     def test_contrast_reuses_only_post_patrol_grants_and_cited_previews(self):
         matrix = ProjectMatrixTest.matrix(ssh=True)
         both, = [c for c in matrix["cases"] if c["project"] == "M" and len(c["active"]) == 3 and len(c["links"]) == 2]
@@ -351,7 +371,7 @@ class MultiQueryTest(unittest.TestCase):
                      "contextPath": origin["execution"], "contextRoot": root}
             turn["queries"].extend([{**match, "name": "knowledge_search"},
                                     {**match, "name": "knowledge_read", "requestCard": card, "requestRevision": revision}])
-            turn["citations"].append({"invocation": "answer", "uri": uri})
+            turn["citations"].append({"invocation": "answer", "message": "msg", "uri": uri})
             row["answer"] += f" [{label}]({uri})"
             row["hover"].append({"label": label, "uri": uri, "text": "84 毫秒" if label == "A" else "80ms"})
         a, b = row["hover"]
@@ -359,12 +379,17 @@ class MultiQueryTest(unittest.TestCase):
         w.audit_revisit(data, matrix, row)
         with patch.dict(data, {"citationSnapshots": True}):
             visits = [{**link, **origin} for link, origin in zip(row["hover"], row["origins"])]
-            for item in row["hover"]:
+            for item, origin in zip(row["hover"], [*row["origins"], row["origins"][0]]):
                 item["text"] += "\n引用时快照\n查看最新知识卡 ↗"
+                item["message"] = "msg"
+                item["snapshot"] = {k: origin[k] for k in ("card", "rootId", "revision")}
+                item["snapshot"]["reads"] = 0
             with self.assertRaisesRegex(ValueError, "latest-card"):
                 w.audit_revisit(data, matrix, row)
             row["latest"] = visits
             w.audit_revisit(data, matrix, row)
+            with patch.dict(b["snapshot"], {"reads": 1}), self.assertRaisesRegex(ValueError, "live read"):
+                w.audit_revisit(data, matrix, row)
             for obj, fields in (
                 (row, {"latest": visits[:1]}), (row, {"latest": visits[::-1]}),
                 (visits[0], {"text": "80 ms"}), (visits[1], {"text": "80 ms / 84 ms"}),

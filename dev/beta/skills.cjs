@@ -6,6 +6,8 @@ const { createHash } = require('node:crypto');
 const { execFileSync } = require('node:child_process');
 const assert = require('node:assert/strict');
 const { allMessages, allInvocations } = require('../acceptance/openflow.cjs');
+const { configuration } = require('./browser.cjs');
+const { hoverCitation, withReader } = require('./citation-hover.cjs');
 const routes = require('./routes.json');
 const queryCases = Object.entries(require('./cases.json')).filter(([, spec]) => spec.queryPrompt);
 const multiPrompts = require('./cases.json').B08.multiPrompts;
@@ -92,6 +94,7 @@ function toolResult(body, audit = false) {
         // response isError. Never widen the success rules for other operations.
         if (audit && result?.phase === 'failed') return result.status === 'failed' && result.cli_exit_code === 1 ? result : null;
         if (response?.isError || response?.is_error) return null;
+        if (result?.phase === 'read' && (response.truncated || result.truncated || result.data?.truncated)) return null;
         return result?.status === 'ok' && !result.cli_exit_code && !result.isError && !result.is_error ? result : null;
     } catch {
         return null;
@@ -231,7 +234,8 @@ async function inspect(messages, resultFor, candidate, invocations, maintain = f
                         }) });
                     for (const match of data.matches) queries.push({ invocation: call.id, name, card: match.card_id,
                         searchIndex, ...queryIdentity(block, data, match) });
-                } else if (name === 'knowledge_read' && result.phase === 'read' && typeof data.body === 'string' && data.body) {
+                } else if (name === 'knowledge_read' && result.phase === 'read' && typeof data.body === 'string'
+                    && data.body.trim() && (block.resultRef || !block.truncated)) {
                     queries.push({ invocation: call.id, name, card: data.card_id, relevant: relevantCard(queryCase, data),
                         ...queryIdentity(block, data),
                         uris: [data.citation_uri, ...(data.passages || []).map(p => p.citation_uri)].filter(Boolean) });
@@ -265,17 +269,39 @@ function matchesRoot(card, uri, rootId) {
     return Boolean(paragraph && Number.isSafeInteger(Number(paragraph[1])));
 }
 
+function queryLinks(row, rootId, requireFollowUp) {
+    for (const [index, card] of row.queries.entries()) {
+        if (card.name !== 'knowledge_read' || !card.relevant || (rootId && card.rootId && card.rootId !== rootId)) continue;
+        if (!row.reads.some(read => read.skill === 'hs-knowledge-query' && read.role === 'coder'
+            && read.invocation === card.invocation)) continue;
+        if (!row.queries.slice(0, index).some(hit => hit.name === 'knowledge_search' && hit.invocation === card.invocation
+            && hit.card === card.card && (!rootId || !hit.rootId || hit.rootId === rootId)
+            && (!hit.revision || hit.revision === card.revision))) continue;
+        const exact = uri => card.uris.includes(uri) && matchesRoot(card, uri, rootId);
+        const first = row.citations.find(ref => ref.invocation === card.invocation && exact(ref.uri));
+        if (!first) continue;
+        if (!requireFollowUp) return [first];
+        const follow = row.followUp;
+        if (!follow?.invocation || follow.invocation === card.invocation) continue;
+        const uri = follow.uris.find(exact);
+        if (uri) return [first, { message: follow.message, uri }];
+    }
+}
+
 function verifiedQuery(row, rootId, requireFollowUp = false) {
-    return row.reads.some(read => read.skill === 'hs-knowledge-query' && read.role === 'coder'
-        && row.queries.some((card, index) => card.name === 'knowledge_read' && card.invocation === read.invocation && card.relevant
-            && (!rootId || !card.rootId || card.rootId === rootId)
-            && row.queries.slice(0, index).some(hit => hit.name === 'knowledge_search' && hit.invocation === read.invocation
-                && hit.card === card.card && (!rootId || !hit.rootId || hit.rootId === rootId)
-                && (!hit.revision || hit.revision === card.revision))
-            && row.citations.some(ref => ref.invocation === read.invocation && card.uris.includes(ref.uri)
-                && matchesRoot(card, ref.uri, rootId))
-            && (!requireFollowUp || (row.followUp?.invocation && row.followUp.invocation !== read.invocation
-                && row.followUp.uris.some(uri => card.uris.includes(uri) && matchesRoot(card, uri, rootId))))));
+    return Boolean(queryLinks(row, rootId, requireFollowUp));
+}
+
+// Replay B08 after patrol. A live read would now return 84 ms instead of 80.
+async function replaySingle(page, row, rootId, shot) {
+    const results = [];
+    for (const { message, uri } of queryLinks(row, rootId, true)) {
+        const item = await hoverCitation(page, row.id, message, uri, true, () => shot(results.length));
+        assert.match(item.text, /(?<!\d)80\s*(?:ms|毫秒)/iu);
+        assert.doesNotMatch(item.text, /(?<!\d)84\s*(?:ms|毫秒)/iu);
+        results.push(item);
+    }
+    return results;
 }
 
 // The first answer establishes provenance. Follow-ups may reuse the same
@@ -503,11 +529,20 @@ async function main(base, run, cell, list) {
     const smoke = manifest.linkedLibraries?.candidate ? read(path.join(run, cell, 'project-smoke/project-smoke.json')) : null;
     const proof = await collect(base, manifest, read(list), upgrade, verification, smoke);
     proof.cell = cell;
+    if (proof.status === 'PASS' && manifest.citationSnapshots && proof.queryRootId) {
+        const dir = path.join(run, cell);
+        const config = configuration('verify', read(path.join(dir, 'candidate.json')));
+        assert.equal(config.baseUrl, base);
+        const row = proof.sessions.find(s => s.group === 'query' && s.queryCase === 'B08');
+        row.hover = await withReader(config, page => replaySingle(page, row, proof.queryRootId,
+            i => page.screenshot({ path: path.join(dir, 'query-hover-' + i + '.png') })));
+    }
     const file = path.join(run, cell, 'skills.json');
     const target = proof.status === 'PASS' ? file : file + '.' + Date.now() + '.partial';
     fs.writeFileSync(target, JSON.stringify(proof, null, 2) + '\n', { flag: 'wx' });
     console.log(target, proof.status, proof.skills.length, proof.missing);
     if (proof.status !== 'PASS') process.exitCode = 1;
 }
-module.exports = { candidateFiles, candidateStart, deliveredText, inspect, inspectMulti, inspectLinked, validate, collect, verifiedQuery };
+module.exports = { candidateFiles, candidateStart, deliveredText, inspect, inspectMulti, inspectLinked, validate, collect,
+    verifiedQuery, queryLinks, replaySingle };
 if (require.main === module) main(...process.argv.slice(2)).catch(e => { console.error(e); process.exitCode = 1; });

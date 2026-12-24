@@ -5,7 +5,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const { allMessages, allInvocations } = require('../acceptance/openflow.cjs');
-const { waitForShell } = require('./browser.cjs');
+const { withReader, locateAnswer, hoverCitation } = require('./citation-hover.cjs');
 const { settings, checkConversation } = require('./project-matrix.cjs');
 const { candidateFiles, deliveredText, inspectLinked } = require('./skills.cjs');
 const question = require('./cases.json').B12.contrastPrompt;
@@ -44,47 +44,15 @@ function checkPreview(label, text) {
   assert.equal(has(84), label !== 'B', 'Wrong post-patrol content for ' + label);
 }
 
-async function locateAnswer(page, id, answerId) {
-  const pane = '[data-conversation-pane][data-conversation-id="' + id + '"]:visible iframe[data-conversation-view]:visible';
-  if (!await page.locator(pane).isVisible()) {
-    await page.locator('.conversation-item[data-conv-id="' + id + '"]:visible').first().click();
-  }
-  const frame = page.frameLocator(pane);
-  const answer = frame.locator('#chatMessages .message[data-message-id="' + answerId + '"]');
-  await answer.waitFor();
-  return { link: uri => answer.locator('a[data-knowledge-citation][href="' + uri + '"]').last(),
-    popup: frame.locator('#knowledgeCitationPreview[open]') };
-}
-
 async function preview(page, id, answerId, proof, shot, snapshots = false) {
-  await page.addLocatorHandler(page.locator('[data-bootcamp-action=decline]'), b => b.click());
-  await waitForShell(page);
-  const { link, popup } = await locateAnswer(page, id, answerId);
   const results = [];
   for (const label of ['A', 'B', 'A']) {
     const origin = proof.origins[label === 'A' ? 0 : 1];
     const uri = proof.turns[0].citations.find(c => origin.uris.includes(c.uri)
       && c.uri.startsWith('knowledge://' + origin.rootId + '/card/' + cardId + '?revision=' + origin.revision)).uri;
-    assert.match(uri, /^knowledge:\/\/[a-f0-9]{32}\/card\/tx-profile1-peer-busy\?revision=[a-f0-9]{32}(?:&paragraph=[1-9]\d*)?$/u);
-    await link(uri).hover();
-    const content = popup.locator('[data-knowledge-citation-content]');
-    if (snapshots) {
-      // The no-snapshot fallback also has a latest-card button. Require the
-      // displayed card's own footer, never infer support from a passing hover.
-      const footer = content.locator('.of-ui-knowledge-card-actions');
-      await footer.getByText('引用时快照', { exact: true }).waitFor();
-      await footer.getByRole('button', { name: /查看最新知识卡/u }).waitFor();
-    } else {
-      await popup.getByText('打开完整知识卡').waitFor();
-    }
-    if (uri.includes('&paragraph=')) await content.locator('[data-knowledge-cited-passage]').first().waitFor();
-    const text = await content.innerText();
-    checkPreview(label, text);
-    await shot(results.length);
-    results.push({ label, uri, text });
-    await popup.locator('[data-knowledge-citation-close]').click();
-    await page.mouse.move(12, 340);
-    await popup.waitFor({ state: 'hidden' });
+    const item = await hoverCitation(page, id, answerId, uri, snapshots, () => shot(results.length));
+    checkPreview(label, item.text);
+    results.push({ label, ...item });
   }
   assert.equal(results[0].text, results[2].text);
   return results;
@@ -160,12 +128,7 @@ async function main(cell) {
   checkPreview('answer', answer);
   const output = path.join(cell, 'project-revisit');
   fs.mkdirSync(output);
-  const { chromium } = require(config.playwright);
-  const browser = await chromium.launch({ headless: true, executablePath: config.executablePath });
-  try {
-    const page = await browser.newPage({ viewport: { width: 1520, height: 940 }, locale: 'zh-CN', reducedMotion: 'reduce' });
-    page.setDefaultTimeout(Math.min(config.timeoutMs, 45000));
-    await page.goto(config.baseUrl, { waitUntil: 'domcontentloaded' });
+  await withReader(config, async page => {
     const hover = await preview(page, id, message.id, proof,
       i => page.screenshot({ path: path.join(output, 'preview-' + i + '.png') }), manifest.citationSnapshots);
     const latest = [];
@@ -181,7 +144,7 @@ async function main(cell) {
     const report = { status: 'PASS', deployment: config.deployment, id, startedAt,
       finishedAt: new Date().toISOString(), question, answer, hover, latest, ...proof };
     fs.writeFileSync(path.join(output, 'revisit.json'), JSON.stringify(report, null, 2) + '\n', { flag: 'wx', mode: 0o600 });
-  } finally { await browser.close(); }
+  });
 }
 
 module.exports = { targetsFor, checkPreview, checkLatest, preview, openLatest };

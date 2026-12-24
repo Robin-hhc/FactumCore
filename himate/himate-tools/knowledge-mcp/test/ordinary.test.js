@@ -22,6 +22,10 @@ test('query guidance is scoped to model connections that can both search and rea
         assert.match(instructions, /hs-knowledge-query/);
         assert.match(instructions, /knowledge_search.*knowledge_read/);
         assert.match(instructions, /citation_markdown/);
+        assert.ok(instructions.includes('knowledge://'));
+        assert.match(instructions, /重读一次.*库名、卡 ID 和来源.*文件路径/);
+        const read = (await session.client.listTools()).tools.find(tool => tool.name === 'knowledge_read');
+        assert.match(read.description, /citation_markdown.*knowledge:.*file path/);
         assert.match(instructions, /确认.*原卡链接/);
       } else {
         assert.equal(instructions, undefined);

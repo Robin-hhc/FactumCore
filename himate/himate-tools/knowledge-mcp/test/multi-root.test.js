@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import path from 'node:path';
 import { mkdir, readFile, rename, unlink, writeFile } from 'node:fs/promises';
 import { setTimeout as delay } from 'node:timers/promises';
-import { fixture, connect, testRoot, invoke } from '../test-support/stdio.js';
+import { fixture, connect, testRoot, invoke, assertPublishedCitation } from '../test-support/stdio.js';
 import { loadConfiguration } from '../src/cli.js';
 import { createKnowledgeServer } from '../src/server.js';
 
@@ -40,7 +40,9 @@ test('one stdio session isolates published reads, sources and grants for overlap
   assert.notEqual(first.root_id, second.root_id);
   for (const [target, body] of [[first, /seven/], [second, /three/], [first, /seven/]]) {
     const { knowledge_root, root_id, view_revision } = target;
-    const result = (await call('read', { knowledge_root, card_id: 'shared', view_revision })).structuredContent;
+    const response = await call('read', { knowledge_root, card_id: 'shared', view_revision });
+    assertPublishedCitation(response);
+    const result = response.structuredContent;
     assert.equal(result.status, 'ok', JSON.stringify(result));
     assert.match(result.data.body, body);
     assert.equal(result.data.root_id, root_id);

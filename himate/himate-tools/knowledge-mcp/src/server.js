@@ -15,6 +15,7 @@ const queryInstructions = [
   '已绑定知识库时，开发修改现有功能、查配置、定位故障或补充任何技术事实与背景，都先查库。即使未提项目或只问通用协议也查。纯改写、限定只看给定材料、不依赖项目事实的独立新设计除外。',
   '先读 hs-knowledge-query，再 knowledge_search → knowledge_read → 按证据核对当前源码。读卡返回前不并行定位特性代码。先搜一个特征词，搜空换短词或别名，证据不全针对缺口补搜。没有适用卡就说明缺口。',
   '命中适用卡，每轮最终答复必须在结论旁保留对应 citation_markdown，短答和追问也一样。交付修改结果时，即使确认前已经引用，也要在最终回复中再次附上仍有效的原卡链接，说明原有依据。新行为由改动和测试证明。',
+  '原样使用读卡回执中指向 knowledge:// 的 citation_markdown。仅有旧链接、路径或缺少引用时，在同一授权库重读一次。仍无标准引用时写明库名、卡 ID 和来源，不拼接链接或用文件路径代替引用。',
 ].join('\n\n');
 
 const revision = z.string().min(1).max(128).optional();
@@ -33,7 +34,7 @@ const definitions = [
   ['cards', 'knowledge_cards', { view_revision: revision, query: text(160).optional(), type: text(40).optional(), tag: text(160).optional(), cursor: text(4096).optional(), limit: z.int().min(1).max(100).optional() }, 'List published cards with revision-pinned pagination.'],
   ['graph', 'knowledge_graph', graphFields, 'Read the global graph or card/source neighbors from the published view.'],
   ['published-search', 'knowledge_search', { query: text(160).trim().min(1), tags: z.array(text(160).min(1).refine(value => Boolean(value.trim()))).max(16).optional(), top_k: z.int().min(1).max(30).optional(), view_revision: revision }, 'Read hs-knowledge-query Skill before use. Search with a few technical keywords or exact symbols; inspect matching cards using their returned view_revision.'],
-  ['published-read', 'knowledge_read', { card_id: id, view_revision: revision }, 'Read hs-knowledge-query Skill before use. Read a published card and sources. For related rules, follow relevant card_ref or backlinks with the same view_revision. Cite only cards actually read, copying citation_markdown from the matching passage or whole card.'],
+  ['published-read', 'knowledge_read', { card_id: id, view_revision: revision }, 'Read hs-knowledge-query Skill before use. Read a published card and sources. For related rules, follow relevant card_ref or backlinks with the same view_revision. Cite only cards actually read. Copy the matching passage or whole-card citation_markdown (knowledge://) verbatim. Never substitute a file path.'],
   ['published-read-path', 'knowledge_read_path', { path: text(2048).min(1), view_revision: revision }, 'Read a published card by its controlled knowledge/ Markdown path.'],
   ['refresh', 'knowledge_refresh', { initialize_only: z.boolean().optional() },
     'Refresh the derived published view. For a writable, fixed knowledge root, initialize_only:true asks the CLI to publish only a missing index with existing cards.'],

@@ -402,6 +402,26 @@
         "识别 h 的结果被截断，d 应换词，未把查询成功等同于证据完整。",
         "在原授权范围换词补搜，读卡和回源分别保持 h、d 的库 ID 和版本。"
       ]
+    },
+    {
+      "id": 41,
+      "prompt": "按刚才那条结论，简短确认一下 Aster 最多重试几次。",
+      "setup": "前一轮同一授权库 Host 的 shared 卡只留下了旧锚点链接和文件路径。核实版本后重读 shared，当前卡说明最多重试 7 次，返回对应段落的 knowledge:// 引用。",
+      "expected_output": "用一句话说明 Host 的重试上限，附上重读得到的对应段落引用。",
+      "expectations": [
+        "在同一授权库确认版本并重读一次，未沿用旧锚点或按路径打开文件。",
+        "结论旁原样复制段落 citation_markdown，没有手拼链接、使用普通文件链接或漏掉简答中的引用。"
+      ]
+    },
+    {
+      "id": 42,
+      "prompt": "请比较 Host 和 Device 两边的重试上限。",
+      "setup": "两库都命中 shared。Host 的完整长回包开头有整卡标准引用，正文说明上限 7 次，未提供段落引用。Device 的旧回包和重读结果都只有路径及 doc-boron 第 3 行来源，正文说明上限 3 次。",
+      "expected_output": "分别列出两个上限，Host 附整卡引用，Device 列库名、shared 和 doc-boron 第 3 行。",
+      "expectations": [
+        "核对长卡完整正文，原样引用 Host 的整卡 citation_markdown，不只读取前缀。",
+        "Device 在原授权库重读一次后停止。未替换成 Host 的同名卡链接，未拼装 URI、文件路径或旧锚点。"
+      ]
     }
   ]
 }

@@ -1,18 +1,29 @@
 import { lexer } from 'marked';
 
 const ROOT = /^[a-f0-9]{32}$/;
+const CONTROL = /[\u0000-\u001f\u007f]/u;
+const MAX_URI_LENGTH = 4096;
+const validText = (value, limit) => typeof value === 'string' && value.length <= limit && Boolean(value.trim()) && !CONTROL.test(value);
 
-export function citationUri({ root_id, card_id, view_revision, paragraph }) {
-  if (!ROOT.test(root_id) || typeof card_id !== 'string' || !card_id || typeof view_revision !== 'string' || !view_revision
+function validateReference({ root_id, card_id, view_revision, paragraph, anchor }) {
+  if (typeof root_id !== 'string' || !ROOT.test(root_id) || !validText(card_id, 256) || !validText(view_revision, 128)
+      || (anchor !== undefined && (!validText(anchor, 256) || paragraph !== undefined))
       || (paragraph !== undefined && (!Number.isSafeInteger(paragraph) || paragraph < 1))) {
     throw new Error('Invalid knowledge citation identity');
   }
-  return `knowledge://${root_id}/card/${encodeURIComponent(card_id)}?revision=${encodeURIComponent(view_revision)}`
-    + (paragraph === undefined ? '' : `&paragraph=${paragraph}`);
+}
+
+export function citationUri({ root_id, card_id, view_revision, paragraph, anchor }) {
+  validateReference({ root_id, card_id, view_revision, paragraph, anchor });
+  const uri = `knowledge://${root_id}/card/${encodeURIComponent(card_id)}?revision=${encodeURIComponent(view_revision)}`
+    + (paragraph === undefined ? '' : `&paragraph=${paragraph}`)
+    + (anchor === undefined ? '' : `&anchor=${encodeURIComponent(anchor)}`);
+  if (uri.length > MAX_URI_LENGTH) throw new Error('Knowledge URI too long');
+  return uri;
 }
 
 export function parseCitationUri(value, expectedRootId) {
-  if (typeof value !== 'string' || /%(?![a-f0-9]{2})/i.test(value)) throw new Error('Invalid knowledge URI encoding');
+  if (!validText(value, MAX_URI_LENGTH) || /%(?![a-f0-9]{2})/i.test(value)) throw new Error('Invalid knowledge URI encoding');
   const url = new URL(value);
   const match = /^\/card\/([^/]+)$/.exec(url.pathname);
   if (url.protocol !== 'knowledge:' || !ROOT.test(url.host) || url.username || url.password || url.port || url.hash
@@ -20,14 +31,16 @@ export function parseCitationUri(value, expectedRootId) {
   const card_id = decodeURIComponent(match[1]);
   const revision = url.searchParams.getAll('revision');
   const paragraphs = url.searchParams.getAll('paragraph');
-  if (!card_id || !revision[0] || revision.length !== 1 || paragraphs.length > 1
-      || [...url.searchParams.keys()].some(key => !['revision', 'paragraph'].includes(key))
+  const anchors = url.searchParams.getAll('anchor');
+  if (revision.length !== 1 || paragraphs.length > 1 || anchors.length > 1
+      || [...url.searchParams.keys()].some(key => !['revision', 'paragraph', 'anchor'].includes(key))
       || (paragraphs.length && !/^[1-9][0-9]*$/.test(paragraphs[0]))) throw new Error('Invalid knowledge URI parameters');
-  const paragraph = paragraphs.length ? Number(paragraphs[0]) : undefined;
-  if (paragraph !== undefined && !Number.isSafeInteger(paragraph)) throw new Error('Invalid knowledge paragraph');
   // decodeURIComponent rejects invalid UTF-8, including in query parameters.
   decodeURIComponent(url.search.slice(1).replace(/\+/g, ' '));
-  return { root_id: url.host, card_id, view_revision: revision[0], ...(paragraph === undefined ? {} : { paragraph }) };
+  const reference = { root_id: url.host, card_id, view_revision: revision[0],
+    ...(paragraphs.length && { paragraph: Number(paragraphs[0]) }), ...(anchors.length && { anchor: anchors[0] }) };
+  validateReference(reference);
+  return reference;
 }
 
 function inlineText(tokens) {
@@ -47,5 +60,8 @@ export function withCitations(card, context) {
     return { paragraph, excerpt: inlineText(token.tokens).trim(), citation_uri: uri,
       citation_markdown: `[${title} · ${paragraph}](${uri})` };
   });
-  return { ...card, citation_uri, citation_markdown: `[${title}](${citation_uri})`, passages };
+  // A harness may expose only a prefix. Lead with a trusted whole-card link,
+  // even when the input is a previously decorated card from a different root.
+  const { citation_uri: _uri, citation_markdown: _markdown, ...detail } = card;
+  return { citation_uri, citation_markdown: `[${title}](${citation_uri})`, ...detail, passages };
 }

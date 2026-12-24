@@ -12,7 +12,26 @@ import { StdioClientTransport as LegacyTransport } from '@modelcontextprotocol/s
 import { createHash } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
 
-import { packageRoot, cli, python, testRoot, environment, invoke, fixture, connect, panelOperations, actualCliVersion } from '../test-support/stdio.js';
+import { packageRoot, cli, python, testRoot, environment, invoke, fixture, connect, panelOperations, actualCliVersion, assertPublishedCitation } from '../test-support/stdio.js';
+
+test('large card citations precede the body in both MCP channels on live, cached and host path reads', async t => {
+  const root = await fixture('citation-prefix', 'Aster retries. '.repeat(2400) + 'FULL-END');
+  const session = await connect(root, { allowed_operations: panelOperations });
+  t.after(() => session.close());
+  for (const [name, args] of [
+    ['knowledge_read', { card_id: 'shared' }],
+    ['knowledge_read', { card_id: 'shared' }],
+    ['knowledge_read_path', { path: 'knowledge/rules/shared.md' }],
+  ]) {
+    const response = await session.client.callTool({ name, arguments: args });
+    assert.equal(response.structuredContent.status, 'ok');
+    assertPublishedCitation(response);
+    assert.match(response.structuredContent.data.body, /FULL-END/);
+    assert.match(response.structuredContent.data.passages[0].citation_uri, /&paragraph=1$/);
+  }
+  const info = await session.client.callTool({ name: 'knowledge_system_info', arguments: {} });
+  assert.equal(info.structuredContent.data.cache.hits, 2);
+});
 
 test('independent stdio discovery searches and reads actual CLI published facts', async () => {
   const root = await fixture('first');

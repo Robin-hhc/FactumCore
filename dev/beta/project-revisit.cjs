@@ -39,12 +39,12 @@ function targetsFor(matrix, projects, scope) {
 
 function checkPreview(label, text) {
   const has = n => new RegExp('(?:^|[^0-9])' + n + '\\s*(?:ms|毫秒)', 'iu').test(text);
-  assert.ok(has(80) && has(84) === (label === 'A'), 'Wrong post-patrol content for ' + label);
+  // A can describe the updated code alone. The contrast answer must explain both thresholds.
+  if (label !== 'A') assert.ok(has(80), 'Missing 80 ms for ' + label);
+  assert.equal(has(84), label !== 'B', 'Wrong post-patrol content for ' + label);
 }
 
-async function preview(page, id, answerId, proof, shot) {
-  await page.addLocatorHandler(page.locator('[data-bootcamp-action=decline]'), b => b.click());
-  await waitForShell(page);
+async function locateAnswer(page, id, answerId) {
   const pane = '[data-conversation-pane][data-conversation-id="' + id + '"]:visible iframe[data-conversation-view]:visible';
   if (!await page.locator(pane).isVisible()) {
     await page.locator('.conversation-item[data-conv-id="' + id + '"]:visible').first().click();
@@ -52,17 +52,31 @@ async function preview(page, id, answerId, proof, shot) {
   const frame = page.frameLocator(pane);
   const answer = frame.locator('#chatMessages .message[data-message-id="' + answerId + '"]');
   await answer.waitFor();
+  return { link: uri => answer.locator('a[data-knowledge-citation][href="' + uri + '"]').last(),
+    popup: frame.locator('#knowledgeCitationPreview[open]') };
+}
+
+async function preview(page, id, answerId, proof, shot, snapshots = false) {
+  await page.addLocatorHandler(page.locator('[data-bootcamp-action=decline]'), b => b.click());
+  await waitForShell(page);
+  const { link, popup } = await locateAnswer(page, id, answerId);
   const results = [];
   for (const label of ['A', 'B', 'A']) {
     const origin = proof.origins[label === 'A' ? 0 : 1];
     const uri = proof.turns[0].citations.find(c => origin.uris.includes(c.uri)
       && c.uri.startsWith('knowledge://' + origin.rootId + '/card/' + cardId + '?revision=' + origin.revision)).uri;
     assert.match(uri, /^knowledge:\/\/[a-f0-9]{32}\/card\/tx-profile1-peer-busy\?revision=[a-f0-9]{32}(?:&paragraph=[1-9]\d*)?$/u);
-    const link = answer.locator('a[data-knowledge-citation][href="' + uri + '"]').last();
-    await link.hover();
-    const popup = frame.locator('#knowledgeCitationPreview[open]');
+    await link(uri).hover();
     const content = popup.locator('[data-knowledge-citation-content]');
-    await popup.getByText('打开完整知识卡').waitFor();
+    if (snapshots) {
+      // The no-snapshot fallback also has a latest-card button. Require the
+      // displayed card's own footer, never infer support from a passing hover.
+      const footer = content.locator('.of-ui-knowledge-card-actions');
+      await footer.getByText('引用时快照', { exact: true }).waitFor();
+      await footer.getByRole('button', { name: /查看最新知识卡/u }).waitFor();
+    } else {
+      await popup.getByText('打开完整知识卡').waitFor();
+    }
     if (uri.includes('&paragraph=')) await content.locator('[data-knowledge-cited-passage]').first().waitFor();
     const text = await content.innerText();
     checkPreview(label, text);
@@ -76,6 +90,39 @@ async function preview(page, id, answerId, proof, shot) {
   return results;
 }
 
+function checkLatest(origin, item) {
+  for (const key of ['projectId', 'libraryId', 'libraryRevision', 'rootId', 'revision', 'card']) {
+    assert.equal(item[key], origin[key], 'Wrong latest-card ' + key + ' for ' + item.label);
+  }
+  assert.ok(origin.uris.includes(item.uri), 'Latest card must be opened from the cited URI');
+  checkPreview(item.label, item.text);
+}
+
+async function openLatest(page, id, answerId, origin, { label, uri }) {
+  const { link, popup } = await locateAnswer(page, id, answerId);
+  await link(uri).click();
+  const button = popup.locator('[data-knowledge-citation-content] .of-ui-knowledge-card-actions')
+    .getByRole('button', { name: /查看最新知识卡/u });
+  // Navigation reloads the published overview even when the card reader can
+  // reuse a cached body. Observe the page's actual request, never read it for the page.
+  const [overview] = await Promise.all([page.waitForResponse(r => r.frame() === page.mainFrame()
+    && new URL(r.url()).pathname === '/api/knowledge/operation' && r.request().method() === 'POST'
+    && r.request().postDataJSON()?.operation === 'overview'), button.click()]);
+  assert.equal(overview.status(), 200);
+  const headers = overview.request().headers();
+  const { data } = await overview.json();
+  const selected = page.locator('#knowledgeCardList [data-card-id][aria-current="true"]');
+  await selected.waitFor();
+  const detail = page.locator('#knowledgeCardDetail .knowledge-card-markdown');
+  await detail.waitFor();
+  assert.equal(await detail.locator('[data-knowledge-cited-passage]').count(), 0, 'Old paragraph applied to latest');
+  const item = { label, uri, projectId: headers['x-openflow-project'], libraryId: headers['x-openflow-library'],
+    libraryRevision: headers['x-openflow-main-revision'], rootId: data.root_id, revision: data.view_revision,
+    card: await selected.getAttribute('data-card-id'), text: await detail.innerText() };
+  checkLatest(origin, item);
+  return item;
+}
+
 async function main(cell) {
   const config = settings(read(path.join(cell, 'matrix-config.json')));
   assert.equal(path.basename(cell), config.deployment + '-cold');
@@ -84,6 +131,7 @@ async function main(cell) {
   assert.equal(matrix.deployment, config.deployment);
   assert.equal(manifest.cases.B12.contrastPrompt, question);
   assert.equal(typeof manifest.nativeRequests, 'boolean');
+  assert.equal(typeof manifest.citationSnapshots, 'boolean');
   assert.deepEqual(config.pair, [manifest.candidate.cli, manifest.candidate.mcp]);
   const id = matrix.conversations.M[0];
   assert.match(id, /^conv_[\w-]+$/u);
@@ -109,7 +157,7 @@ async function main(cell) {
   const message = messages.find(m => m.id === turn.citations[0].message);
   assert.match(message.id, /^[\w-]+$/u);
   const answer = deliveredText(message);
-  checkPreview('A', answer);
+  checkPreview('answer', answer);
   const output = path.join(cell, 'project-revisit');
   fs.mkdirSync(output);
   const { chromium } = require(config.playwright);
@@ -119,13 +167,22 @@ async function main(cell) {
     page.setDefaultTimeout(Math.min(config.timeoutMs, 45000));
     await page.goto(config.baseUrl, { waitUntil: 'domcontentloaded' });
     const hover = await preview(page, id, message.id, proof,
-      i => page.screenshot({ path: path.join(output, 'preview-' + i + '.png') }));
+      i => page.screenshot({ path: path.join(output, 'preview-' + i + '.png') }), manifest.citationSnapshots);
+    const latest = [];
+    if (manifest.citationSnapshots) {
+      for (const [index, origin] of proof.origins.entries()) {
+        if (index) await page.locator('.app-nav-button[data-app-view="conversation"]').click();
+        const item = await openLatest(page, id, message.id, origin, hover[index]);
+        await page.screenshot({ path: path.join(output, 'latest-' + item.label + '.png') });
+        latest.push(item);
+      }
+    }
     assert.deepEqual(await scope(), targets);
     const report = { status: 'PASS', deployment: config.deployment, id, startedAt,
-      finishedAt: new Date().toISOString(), question, answer, hover, ...proof };
+      finishedAt: new Date().toISOString(), question, answer, hover, latest, ...proof };
     fs.writeFileSync(path.join(output, 'revisit.json'), JSON.stringify(report, null, 2) + '\n', { flag: 'wx', mode: 0o600 });
   } finally { await browser.close(); }
 }
 
-module.exports = { targetsFor, checkPreview, preview };
+module.exports = { targetsFor, checkPreview, checkLatest, preview, openLatest };
 if (require.main === module) main(process.argv[2]).catch(error => { console.error(error.message); process.exitCode = 1; });

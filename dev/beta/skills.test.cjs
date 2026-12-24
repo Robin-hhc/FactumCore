@@ -5,7 +5,7 @@ const http = require('node:http');
 const { execFileSync } = require('node:child_process');
 const path = require('node:path');
 const { candidateFiles, candidateStart, collect, inspect, inspectMulti, inspectLinked, validate, verifiedQuery } = require('./skills.cjs');
-const { checkPreview, targetsFor } = require('./project-revisit.cjs');
+const { checkPreview, checkLatest, targetsFor } = require('./project-revisit.cjs');
 const routes = require('./routes.json');
 const cases = require('./cases.json');
 const query = 'hs-knowledge-query';
@@ -81,10 +81,26 @@ test('B12 requires the sole mixed workspace, fresh grants and distinct preview b
     assert.throws(() => targetsFor(matrix, [project], { ...scope, projectId: 'Q' }));
     reads[0].revision = 'stale';
     assert.throws(() => targetsFor(matrix, [project], scope));
+    checkPreview('A', '84 ms');
     checkPreview('A', '80 ms / 84毫秒');
     checkPreview('B', '80ms');
+    checkPreview('answer', '80 ms / 84 ms');
+    assert.throws(() => checkPreview('answer', '84 ms'));
+    assert.throws(() => checkPreview('answer', '80 ms'));
     assert.throws(() => checkPreview('B', '80 ms / 84 ms'));
     assert.throws(() => checkPreview('A', '80 ms / 184 ms'));
+});
+
+test('B12 latest card needs the original grant, published view, selected card and rendered threshold', () => {
+    const rootId = 'a'.repeat(32), revision = '1'.repeat(32), card = 'tx-profile1-peer-busy';
+    const uri = 'knowledge://' + rootId + '/card/' + card + '?revision=' + revision;
+    const expected = { projectId: 'M', libraryId: 'a', libraryRevision: 'grant', rootId, revision, card };
+    const origin = { ...expected, uris: [uri] };
+    const item = { ...expected, label: 'A', uri, text: '84 ms' };
+    checkLatest(origin, item);
+    for (const field of [...Object.keys(expected), 'uri', 'text']) {
+        assert.throws(() => checkLatest(origin, { ...item, [field]: 'other' }));
+    }
 });
 
 test('B08 and B12 prove native or single project-wide search and retain both exact links', async t => {

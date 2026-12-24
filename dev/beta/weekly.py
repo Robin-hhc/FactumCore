@@ -767,6 +767,34 @@ def audit_multi_query(data, proof, smoke, delay_events=()):
     return mode
 
 
+def read_uris(q, root_id):
+    """Match JS encodeURIComponent and only the exact paragraph provided by the tool."""
+    if not root_id:
+        return q["uris"]
+    if not q.get("card") or not q.get("revision"):
+        return []
+    safe = "!~*'()"
+    base = f"knowledge://{root_id}/card/" + quote(q["card"], safe=safe) + "?revision=" + quote(q["revision"], safe=safe)
+    return [uri for uri in q["uris"] if (match := re.fullmatch(re.escape(base) + r"(?:&paragraph=([1-9][0-9]*))?", uri))
+            and (not match[1] or int(match[1]) <= 2**53 - 1)]
+
+
+def audit_read_links(turns, root_id=None, allowed=None):
+    """Recheck the saved report turn by turn without trusting the collector's PASS flag."""
+    seen = set()
+    for turn in turns:
+        invocation = turn["invocation"]
+        for q in turn.get("queries", ()):
+            if (q["name"] != "knowledge_read" or q["invocation"] != invocation or (allowed and not allowed(q))
+                    or (root_id and any(q.get(key, root_id) != root_id for key in ("rootId", "contextRoot")))
+                    or q.get("requestCard", q.get("card")) != q.get("card")
+                    or q.get("requestRevision", q.get("revision")) != q.get("revision")):
+                continue
+            seen.update(read_uris(q, root_id or q.get("rootId")))
+        if not invocation or any(c["invocation"] != invocation or c["uri"] not in seen for c in turn["citations"]):
+            raise ValueError("Unverified citation in a delivered answer")
+
+
 def audit_linked_turns(data, row, visits, card_id, count, *, partial=False):
     native = data["nativeRequests"]
     if type(native) is not bool or row["mode"] != ("native" if native else "aggregate"):
@@ -795,6 +823,15 @@ def audit_linked_turns(data, row, visits, card_id, count, *, partial=False):
         complete = {i for i, s in batches if s.get("defaultScope") is True and s.get("total") == len(visits)
                     and type(s.get("searched")) is int and s["searched"] == expected
                     and type(s.get("failures")) is int and s["failures"] == len(visits) - expected}
+
+    def scoped(q, target):
+        if q.get("rootId") != target["rootId"] or not matching_receipt(q, target):
+            return False
+        if native:
+            return (q.get("requestRoot") == q.get("execution") == target["execution"]
+                    and q.get("executionId") and not q.get("requestLibrary"))
+        return "requestRoot" not in q and q.get("libraryId") == target["libraryId"]
+
     for origin, target in zip(row["origins"], visits):
         if (any(origin[k] != target[k] for k in ("projectId", "libraryId", "libraryRevision", "rootId", "execution"))
                 or not origin["revision"] or origin["card"] != card_id
@@ -802,14 +839,9 @@ def audit_linked_turns(data, row, visits, card_id, count, *, partial=False):
             raise ValueError("Wrong dual-library project, grant or card")
 
         def matches(q):
-            if (any(q.get(k) != origin[k] for k in ("card", "rootId", "revision"))
-                    or q["invocation"] != first["invocation"] or not matching_receipt(q, origin)):
-                return False
-            if native:
-                return (q.get("requestRoot") == q.get("execution") == q.get("contextPath") == origin["execution"]
-                        and q.get("contextRoot") == origin["rootId"] and not q.get("requestLibrary")
-                        and origin.get("executionId") and q.get("executionId") == origin["executionId"])
-            return "requestRoot" not in q and q.get("libraryId") == origin["libraryId"]
+            return (q["invocation"] == first["invocation"] and q.get("card") == card_id
+                    and q.get("revision") == origin["revision"] and scoped(q, target)
+                    and (not native or q["executionId"] == origin.get("executionId")))
 
         hits = first["queries"]
         def read_matches(q):
@@ -826,13 +858,16 @@ def audit_linked_turns(data, row, visits, card_id, count, *, partial=False):
             complete.intersection_update(searched)
         if not searched or (not native and not complete):
             raise ValueError("Missing scoped search and matching read")
-        base = f"knowledge://{origin['rootId']}/card/{origin['card']}?revision=" + quote(origin["revision"], safe="")
+        valid = read_uris(origin, target["rootId"])
         for turn in turns:
-            valid = [c["invocation"] == turn["invocation"] and c["uri"] in origin["uris"]
-                     and re.fullmatch(re.escape(base) + r"(&paragraph=[1-9]\d*)?", c["uri"])
-                     for c in turn["citations"]]
-            if not any(valid) or (partial and not all(valid)):
+            if not any(c["uri"] in valid for c in turn["citations"]):
                 raise ValueError("Missing exact citation to a read library in a delivered answer")
+
+    def allowed(q):
+        return any(scoped(q, t) and (native or q.get("requestLibrary") == t["libraryId"])
+                   and t.get("viewRevision", q.get("revision")) == q.get("revision") for t in visits[:expected])
+
+    audit_read_links(turns, allowed=allowed)
     return row["mode"]
 
 
@@ -1137,14 +1172,19 @@ def audit_cell(folder, data, used, digests, totals):
             trace = [json.loads(line) for line in log.read_text(encoding="utf-8-sig").splitlines() if line.strip()]
         audit_multi_query(data, proof, passed("project-smoke/project-smoke.json"), trace)
     for row in proof["sessions"]:
-        if row.get("group") == "query" and cases[row["queryCase"]].get("followUpPrompt"):
+        unique(("session", row["id"]))
+        if row.get("group") != "query":
+            continue
+        turns = [{**row, "invocation": row["citations"][0]["invocation"]}]
+        if cases[row["queryCase"]].get("followUpPrompt"):
             follow = row["followUp"]
             if not follow["invocation"] or not any(
                     c["invocation"] and c["invocation"] != follow["invocation"] and c["uri"]
                     and c["uri"].partition("&paragraph=")[0] == uri.partition("&paragraph=")[0]
                     for c in row["citations"] for uri in follow["uris"]):
                 raise ValueError("Missing independent source comparison with the original card citation")
-        unique(("session", row["id"]))
+            turns.append({**follow, "citations": [{"invocation": follow["invocation"], "uri": uri} for uri in follow["uris"]]})
+        audit_read_links(turns, project_proof["rootId"] if project_proof else None)
     datasets = audit_datasets(folder, data, deployment, passed, unique)
     totals[folder.name] = {**datasets, "recovery": list(recovery_stages(upgrade)), "cases": len(checks),
                            "projectBinding": data["projectBinding"]["candidate"], "updateTiming": timings,

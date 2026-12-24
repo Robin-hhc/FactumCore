@@ -465,6 +465,20 @@ class MultiQueryTest(unittest.TestCase):
             return w.audit_multi_query({"nativeRequests": native}, {"sessions": [row]}, smoke)
 
         self.assertEqual(audit(), "native")
+        extra = turns[0]["queries"][1].copy()
+        link = extra["uris"][0].replace(card, "other")
+        extra.update(invocation="follow", card="other", requestCard="other", uris=[link])
+        with patch.dict(turns[1], queries=[extra]):
+            for i, turn in enumerate(turns):
+                mixed = [*turn["citations"], {"invocation": turn["invocation"], "uri": link}]
+                with patch.dict(turn, citations=mixed):
+                    if i:
+                        self.assertEqual(audit(), "native")
+                    else:
+                        with self.assertRaisesRegex(ValueError, "Unverified citation"):
+                            audit()
+                    with patch.dict(extra, contextRoot="b"*32), self.assertRaisesRegex(ValueError, "Unverified citation"):
+                        audit()
         for turn in turns:
             with patch.dict(turn, citations=[turn["citations"][0]]), self.assertRaises(ValueError):
                 audit()
@@ -488,6 +502,10 @@ class MultiQueryTest(unittest.TestCase):
             else:
                 q["requestLibrary"] = q["libraryId"]
         self.assertEqual(audit(False), "aggregate")
+        for turn in turns:
+            mixed = [*turn["citations"], {"invocation": turn["invocation"], "uri": link}]
+            with patch.dict(turn, citations=mixed), self.assertRaisesRegex(ValueError, "Unverified citation"):
+                audit(False)
         with self.assertRaises(ValueError):
             audit()
         for obj, fields in (
@@ -629,9 +647,11 @@ class ReportTest(unittest.TestCase):
                       for k, name, error in [("mcp", "knowledge_usage_upload", "USAGE_REPORTING_NOT_CONFIGURED"),
                                              ("cli", "usage upload", "USAGE_UPLOAD_UNREACHABLE"),
                                              ("cli", "usage collector", "USAGE_COLLECTOR_MOVED")]]})
-            sessions = [{"id": cell + key, "group": "query", "queryCase": key, "citations": [{"uri": key}]}
+            sessions = [{"id": cell + key, "group": "query", "queryCase": key,
+                         "citations": [{"invocation": "first", "uri": key}],
+                         "queries": [{"invocation": "first", "name": "knowledge_read", "card": key,
+                                      "revision": "r1", "uris": [key]}]}
                         for key in ("B08", "B09", "B12")]
-            sessions[0]["citations"][0]["invocation"] = "first"
             sessions[0]["followUp"] = {"invocation": "second", "uris": ["B08"]}
             for i, phase in enumerate(("passed", "failed", "passed")):
                 call = f"audit{i}"
@@ -697,7 +717,9 @@ class ReportTest(unittest.TestCase):
             skills_path = self.root / cell / "skills.json"
             skills = w.read(skills_path)
             for session in skills["sessions"][:3]:
-                session["citations"][0]["uri"] = f"knowledge://{main_root}/card/{session['queryCase']}?revision=r1"
+                uri = f"knowledge://{main_root}/card/{session['queryCase']}?revision=r1"
+                session["citations"][0]["uri"] = uri
+                session["queries"][0].update(rootId=main_root, uris=[uri, uri + "&paragraph=2"])
             skills["sessions"][0]["followUp"]["uris"] = [skills["sessions"][0]["citations"][0]["uri"] + "&paragraph=2"]
             self.put(skills_path, {**skills, "queryRootId": main_root})
             for path in (self.root / cell).glob("**/browser.json"):
@@ -991,6 +1013,8 @@ class ReportTest(unittest.TestCase):
             ("skills.json", lambda d: d["sessions"].pop()),
             ("skills.json", lambda d: d["sessions"][1].update(queryCase="B08")),
             ("skills.json", lambda d: d["sessions"][2].update(citations=[])),
+            ("skills.json", lambda d: d["sessions"][1]["citations"].append({"invocation": "first", "uri": "unread"})),
+            ("skills.json", lambda d: d["sessions"][0]["followUp"]["uris"].append("unread")),
             ("skills.json", lambda d: d["sessions"][3].pop("audit")),
             ("skills.json", lambda d: d["sessions"][4]["audit"].update(cards=[])),
             ("skills.json", lambda d: d["sessions"][4]["reads"][0].update(invocation="other")),

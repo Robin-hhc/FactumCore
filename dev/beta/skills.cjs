@@ -174,7 +174,7 @@ function matchingReceipt(q, target) {
 // The source comparison may reuse the first turn's card. It cannot supply the
 // first turn's missing Skill, search, read or delivery. Verify the two files
 // separately in the manual evidence, regardless of native or SSH tool names.
-async function sourceFollowUp(messages, calls) {
+function sourceFollowUp(messages, calls) {
     const answer = messages.findLast(m => m.senderType === 'ai' && m.senderId === 'coder');
     const call = calls.get(answer?.invocationId);
     if (call?.status !== 'succeeded' || call.aiId !== 'coder' || call.triggerMessageId !== messages[0].id) return;
@@ -184,21 +184,33 @@ async function sourceFollowUp(messages, calls) {
             return b.status === 'success' && tool && !tool.startsWith('knowledge_');
         }));
     if (!read) return;
-    return { invocation: call.id, message: answer.id, uris: await finalLinks(answer) };
+    return { invocation: call.id, message: answer.id };
 }
 
 async function inspect(messages, resultFor, candidate, invocations, maintain = false) {
-    const reads = [], tools = new Set(), citations = [], queries = [], searches = [];
     const calls = new Map(invocations.map(row => [row.id, row]));
     const users = messages.filter(m => m.senderType === 'user');
-    let followUp, audit, searchAttempts = 0;
     if (users.length === 2 && queryCases.some(([, spec]) => spec.followUpPrompt
         && normalize(spec.queryPrompt) === normalize(users[0].content || '')
         && normalize(spec.followUpPrompt) === normalize(users[1].content || ''))) {
-        const split = messages.indexOf(users.pop());
-        followUp = await sourceFollowUp(messages.slice(split), calls);
-        messages = messages.slice(0, split);
+        const split = messages.indexOf(users[1]);
+        const first = await inspectTurn(messages.slice(0, split), resultFor, candidate, calls, maintain);
+        const tail = messages.slice(split);
+        const followUp = sourceFollowUp(tail, calls);
+        if (followUp) {
+            const { queries, citations } = await inspectTurn(tail, resultFor, candidate, calls, false);
+            first.followUp = { ...followUp, uris: citations.map(c => c.uri),
+                queries: queries.filter(q => q.name === 'knowledge_read' && q.invocation === followUp.invocation) };
+        }
+        return first;
     }
+    return inspectTurn(messages, resultFor, candidate, calls, maintain);
+}
+
+async function inspectTurn(messages, resultFor, candidate, calls, maintain) {
+    const reads = [], tools = new Set(), citations = [], queries = [], searches = [];
+    let audit, searchAttempts = 0;
+    const users = messages.filter(m => m.senderType === 'user');
     const question = users.at(-1);
     const queryCase = queryCases.find(([, spec]) => normalize(spec.queryPrompt) === normalize(question?.content || ''))?.[0];
     const answer = messages.findLast(m => m.senderType === 'ai' && m.senderId === 'coder');
@@ -271,7 +283,8 @@ async function inspect(messages, resultFor, candidate, invocations, maintain = f
                     && data.body.trim() && (block.resultRef || !block.truncated)) {
                     queries.push({ invocation: call.id, name, card: data.card_id, relevant: relevantCard(queryCase, data),
                         ...queryIdentity(block, data),
-                        uris: [data.citation_uri, ...(data.passages || []).map(p => p.citation_uri)].filter(Boolean) });
+                        uris: [data.citation_uri, ...(data.passages || []).map(p => p.citation_uri)]
+                            .filter(uri => typeof uri === 'string' && uri) });
                 }
                 continue;
             }
@@ -286,8 +299,7 @@ async function inspect(messages, resultFor, candidate, invocations, maintain = f
             }
         }
     }
-    return { reads, tools: [...tools], citations, queries, searches, searchAttempts, queryCase,
-        ...(followUp && { followUp }), ...(audit && { audit }) };
+    return { reads, tools: [...tools], citations, queries, searches, searchAttempts, queryCase, ...(audit && { audit }) };
 }
 
 // Match the exact citation returned by the MCP, including its optional passage.
@@ -302,7 +314,31 @@ function matchesRoot(card, uri, rootId) {
     return Boolean(paragraph && Number.isSafeInteger(Number(paragraph[1])));
 }
 
+// A correct mandatory citation cannot vouch for another link. Allow additional
+// reads and reuse across turns, but never borrow a later or unrelated receipt.
+function allCitationsRead(turns, rootId, allowed = () => true) {
+    const seen = new Set();
+    for (const turn of turns) {
+        for (const q of turn.queries || []) {
+            if (q.name !== 'knowledge_read' || q.invocation !== turn.invocation || !allowed(q)
+                || (rootId && [q.rootId, q.contextRoot].some(id => id !== undefined && id !== rootId))
+                || (q.requestCard !== undefined && q.requestCard !== q.card)
+                || (q.requestRevision !== undefined && q.requestRevision !== q.revision)) continue;
+            for (const uri of q.uris) if (matchesRoot(q, uri, rootId ?? q.rootId)) seen.add(uri);
+        }
+        if (!turn.citations.every(c => c.invocation === turn.invocation && seen.has(c.uri))) return false;
+    }
+    return true;
+}
+
 function queryLinks(row, rootId, requireFollowUp) {
+    const invocation = row.citations[0]?.invocation;
+    const turns = [{ ...row, invocation }];
+    if (requireFollowUp && row.followUp) {
+        const follow = row.followUp;
+        turns.push({ ...follow, citations: follow.uris.map(uri => ({ invocation: follow.invocation, uri })) });
+    }
+    if (!invocation || !allCitationsRead(turns, rootId)) return;
     for (const [index, card] of row.queries.entries()) {
         if (card.name !== 'knowledge_read' || !card.relevant || (rootId && card.rootId && card.rootId !== rootId)) continue;
         if (!row.reads.some(read => read.skill === 'hs-knowledge-query' && read.role === 'coder'
@@ -359,7 +395,7 @@ async function inspectLinked(messages, resultFor, candidate, invocations, target
         const id = turn.citations[0]?.invocation;
         assert.ok(id && !turns.some(t => t.invocation === id), 'Expected citations in a distinct successful answer');
         if (index === 1) {
-            const followUp = await sourceFollowUp(slice, new Map(invocations.map(v => [v.id, v])));
+            const followUp = sourceFollowUp(slice, new Map(invocations.map(v => [v.id, v])));
             assert.equal(followUp?.invocation, id, 'Missing separate source check on follow-up');
         }
         turns.push({ invocation: id, ...turn });
@@ -383,11 +419,11 @@ async function inspectLinked(messages, resultFor, candidate, invocations, target
             hit.searchIndex === s.index && hit.card === cardId && hit.libraryId === t.libraryId
             && hit.rootId === t.rootId && hit.revision && (!t.viewRevision || t.viewRevision === hit.revision))));
     if (!native) assert.ok(batches[0]?.defaultScope && batch, 'Missing unscoped search covering the expected libraries');
+    const scoped = (q, target) => matchingReceipt(q, target) && q.revision && (native
+        ? q.requestRoot === target.execution && q.execution === target.execution && q.executionId && !q.requestLibrary
+        : q.requestRoot === undefined && q.libraryId === target.libraryId);
     const origins = expected.map(target => {
-        const matches = q => q.invocation === first.invocation && q.card === cardId && matchingReceipt(q, target)
-            && q.revision && (native
-                ? q.requestRoot === target.execution && q.execution === target.execution && q.executionId && !q.requestLibrary
-                : q.requestRoot === undefined && q.libraryId === target.libraryId);
+        const matches = q => q.invocation === first.invocation && q.card === cardId && scoped(q, target);
         const card = first.queries.find((q, i) => q.name === 'knowledge_read' && matches(q)
             && q.requestRevision === q.revision && q.requestCard === cardId
             && (!target.viewRevision || target.viewRevision === q.revision)
@@ -402,8 +438,9 @@ async function inspectLinked(messages, resultFor, candidate, invocations, target
             execution: target.execution, executionId: card.executionId, rootId: card.rootId,
             card: card.card, revision: card.revision, uris: card.uris };
     });
-    if (partial) assert.ok(first.citations.every(c => origins[0].uris.includes(c.uri)
-        && matchesRoot(origins[0], c.uri, targets[0].rootId)), 'Only cite the healthy library');
+    const allowed = q => expected.some(t => scoped(q, t) && (native || q.requestLibrary === t.libraryId)
+        && (!t.viewRevision || t.viewRevision === q.revision));
+    assert.ok(allCitationsRead(turns, undefined, allowed), 'Unverified citation in a delivered answer');
     return { mode: native ? 'native' : 'aggregate', origins, turns };
 }
 
@@ -446,10 +483,10 @@ function validate(proof, expected, rootId) {
                 const matches = rows.filter(row => row.queryCase === id);
                 if (matches.length !== 1) missing.push(id + ': expected one query conversation, found ' + matches.length);
                 else if (!verifiedQuery(matches[0], rootId)) missing.push(id + ' ' + matches[0].id
-                    + ': need candidate Query Skill, MCP search, matching read and final answer link in one invocation'
+                    + ': need candidate Query Skill, MCP search, matching read and only verified final answer links in one invocation'
                     + (rootId ? ' for the verified project main' : ''));
                 else if (spec.followUpPrompt && !verifiedQuery(matches[0], rootId, true)) missing.push(id + ' ' + matches[0].id
-                    + ': need a separate source comparison with tool use and a final link to the same card revision');
+                    + ': need a separate source comparison with tool use, the original card revision and only verified links');
             }
         }
         if (map) {

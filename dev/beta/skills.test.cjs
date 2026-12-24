@@ -67,6 +67,23 @@ test('same-call query must retrieve and cite a real hit from Knowledge MCP', asy
     }
 });
 
+test('one verified card cannot cover an unread card or a fabricated passage', async () => {
+    const uri = 'knowledge://alpha/card/other?revision=abc';
+    const extra = mcp('knowledge_read', 'read', { card_id: 'other', body: 'More facts', citation_uri: uri });
+    const check = async (blocks, content, prior = []) => verifiedQuery(await inspect([
+        reply(prior, { invocationId: 'other' }), reply([read, hit, card, ...blocks], { content: cited + ' ' + content })
+    ], () => source, candidate, [invocation, { ...invocation, id: 'other' }]));
+    const link = '[other](' + uri + ')';
+    assert.equal(await check([extra], link + ' ' + link), true);
+    assert.equal(await check([], '`' + link + '` [site](https://example.org)'), true);
+    assert.equal(await check([], link), false);
+    assert.equal(await check([], link, [extra]), false);
+    assert.equal(await check([{ ...extra, status: 'error' }], link), false);
+    assert.equal(await check([{ ...extra, truncated: true }], link), false);
+    assert.equal(await check([extra], link.replace('abc', 'old')), false);
+    assert.equal(await check([extra], link.replace('abc', 'abc&paragraph=1')), false);
+});
+
 test('delivery accepts literal Markdown link destinations, including GFM cells, without decoding rewritten URIs', async () => {
     const link = reply([]).content;
     const citations = async content => (await inspect([reply([], { content })], null, candidate, [invocation]))
@@ -148,12 +165,22 @@ test('B08 and B12 prove native or single project-wide search and retain both exa
                 { invocationId: calls[i].id, id: 'm' + i, content: links.join(' ') })]);
     }
     const check = (input, native) => inspectMulti(input, () => source, candidate, calls, smoke, native);
+    function extraRead(input) {
+        const extra = structuredClone(input[1].blocks[2]);
+        extra.toolParams.card_id = extra.result.data.card_id = 'other';
+        extra.result.data.citation_uri = extra.result.data.citation_uri.replace(smoke.cardId, 'other');
+        return extra;
+    }
     for (const native of [true, false]) {
         assert.equal((await check(rows(native), native)).mode, native ? 'native' : 'aggregate');
         const contrast = rows(native).slice(0, 2);
         contrast[0].content = cases.B12.contrastPrompt;
         const after = visits => inspectLinked(contrast, () => source, candidate, calls, visits, native,
             [cases.B12.contrastPrompt], smoke.cardId);
+        assert.equal((await after(targets)).turns.length, 1);
+        contrast[1].content += ' [other](' + extraRead(contrast).result.data.citation_uri + ')';
+        await assert.rejects(after(targets), /Unverified citation/);
+        contrast[1].blocks.push(extraRead(contrast));
         assert.equal((await after(targets)).turns.length, 1);
         await assert.rejects(after([{ ...targets[0], viewRevision: 'outdated' }, targets[1]]));
         await assert.rejects(check(contrast, native));
@@ -168,6 +195,16 @@ test('B08 and B12 prove native or single project-wide search and retain both exa
         firstRead.arguments = wrapped[1].blocks.at(-1).toolParams.arguments;
         await assert.rejects(check(wrapped, native));
         await assert.rejects(check(rows(native), !native));
+        for (const index of [1, 3, 5]) {
+            const input = rows(native);
+            const extra = extraRead(input);
+            for (let i = index; i <= 5; i += 2) input[i].content += ' [other](' + extra.result.data.citation_uri + ')';
+            await assert.rejects(check(input, native), /Unverified citation/);
+            input[index].blocks.push(extra);
+            assert.equal((await check(input, native)).origins.length, 2);
+            extra.result.data.context.root_id = targets[1].rootId;
+            await assert.rejects(check(input, native), /Unverified citation/);
+        }
         for (const mutate of [
             r => { r[1].blocks[3] = r[1].blocks[1]; },
             r => { r[1].blocks.at(-1).toolParams = r[1].blocks[2].toolParams; },
@@ -237,6 +274,12 @@ test('B08 and B12 prove native or single project-wide search and retain both exa
     const observed = await inspectPartial(timeout());
     assert.deepEqual(observed.origins.map(o => o.libraryId), [targets[0].libraryId]);
     assert.equal(observed.turns[0].searchAttempts, 1);
+    const healthy = timeout();
+    const extra = extraRead(healthy);
+    healthy[1].content += ' [other](' + extra.result.data.citation_uri + ')';
+    await assert.rejects(inspectPartial(healthy), /Unverified citation/);
+    healthy[1].blocks.push(extra);
+    assert.equal((await inspectPartial(healthy)).origins.length, 1);
     for (const change of [
         (s, m) => { m.blocks.push({ ...m.blocks[1], status: 'error' }); },
         (s, m) => { m.blocks.push(rows(false)[1].blocks.at(-1)); },
@@ -488,14 +531,25 @@ async function queryRow(id, options) {
     return { group: 'query', id: 'conv_' + id, ...evidence };
 }
 
-test('B08 replays the exact first answer and follow-up even when each contains unrelated citations', async () => {
-    const row = await queryRow('B08', { rootId: mainRoot });
-    const first = row.citations[0];
-    row.citations.unshift({ ...first, uri: 'knowledge://other/card/other' });
-    row.followUp.uris.unshift('knowledge://other/card/other');
-    assert.deepEqual(queryLinks(row, mainRoot, true), [first, { message: 'second-answer', uri: first.uri }]);
-    row.followUp.uris.pop();
-    assert.equal(queryLinks(row, mainRoot, true), undefined);
+test('B08 replays the target and checks every extra citation against reads made by that turn', async () => {
+    const messages = twoTurns({ rootId: mainRoot });
+    const check = async () => queryLinks(await inspect(messages, () => source, candidate, [invocation, followCall]),
+        mainRoot, true);
+    const original = await check();
+    const extra = exchange('B08', { rootId: mainRoot, cardId: 'other' })[1];
+    messages[3].content = extra.content + ' ' + messages[3].content;
+    assert.equal(await check(), undefined);
+    messages[3].blocks.push(extra.blocks[2]);
+    assert.deepEqual(await check(), original);
+    messages[1].content = extra.content + ' ' + messages[1].content;
+    assert.equal(await check(), undefined); // No borrowing from the follow-up.
+    messages[1].blocks.push(messages[3].blocks.pop());
+    assert.deepEqual(await check(), original); // Both turns may reuse a first-turn read.
+    extra.blocks[2].result.data.root_id = 'b'.repeat(32);
+    assert.equal(await check(), undefined);
+    delete extra.blocks[2].result.data.root_id;
+    messages[3].content = extra.content;
+    assert.equal(await check(), undefined); // A valid extra cannot replace the required citation.
 });
 
 test('B08 and B12 require the cited message and URI, the original snapshot and zero live reads', () => {

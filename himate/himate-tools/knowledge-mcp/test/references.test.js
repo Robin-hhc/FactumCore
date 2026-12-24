@@ -58,11 +58,13 @@ test('earlier or untrusted citation fields cannot replace the verified root on r
 });
 
 test('card and passage links keep the original title and URI in paragraphs and GFM comparison tables', () => {
-  for (const title of ['TX AMSDU | 配置策略', 'A|B', '[TX]\\|[RX] || 模式', '普通标题']) {
+  for (const title of ['TX AMSDU | 配置策略', 'A|B', '[TX]\\|[RX] || 模式', '普通标题',
+    '[TX](spec.md)', 'TX <TID> | AC', '![TX](pic.png) *x* _y_ ~~z~~ `AC` &amp;', 'TX\r\n| RX']) {
     const read = withCitations({ card_id: 'retry', title, view_revision: 'v1', body: 'Evidence' }, { root_id });
     assert.equal(read.title, title);
     for (const { citation_uri, citation_markdown, paragraph } of [read, read.passages[0]]) {
-      const expected = `<a href="${citation_uri.replaceAll('&', '&amp;')}">${title}${paragraph ? ' · 1' : ''}</a>`;
+      const label = title.replace('\r\n', ' ').replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
+      const expected = `<a href="${citation_uri.replaceAll('&', '&amp;')}">${label}${paragraph ? ' · 1' : ''}</a>`;
       assert.equal(marked.parseInline(citation_markdown), expected);
       const table = marked.parse(`| 卡片 | 重试 |\n| --- | --- |\n| ${citation_markdown} | 3 |`);
       assert.ok(table.includes(`<td>${expected}</td>\n<td>3</td>`), table);

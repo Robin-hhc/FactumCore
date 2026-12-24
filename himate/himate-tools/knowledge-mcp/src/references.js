@@ -52,7 +52,8 @@ export function withCitations(card, context) {
   if (!card.view_revision) return card;
   const identity = { root_id: context.root_id, card_id: card.card_id, view_revision: card.view_revision };
   const citation_uri = citationUri(identity);
-  const title = String(card.title || card.card_id).replace(/[\[\]\\]/g, '\\$&');
+  // A citation is also copied verbatim into GFM table cells.
+  const title = String(card.title || card.card_id).replace(/[\[\]\\|]/g, '\\$&');
   let paragraph = 0;
   const passages = lexer(card.body || '').filter(token => token.type === 'paragraph').map(token => {
     paragraph += 1;

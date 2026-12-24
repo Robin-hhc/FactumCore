@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { marked } from 'marked';
 import { citationUri, parseCitationUri, withCitations } from '@himate/knowledge-mcp/references';
 
 const root_id = '0123456789abcdef0123456789abcdef';
@@ -54,6 +55,19 @@ test('earlier or untrusted citation fields cannot replace the verified root on r
   assert.deepEqual(fresh, withCitations(card, { root_id }));
   assert.ok(fresh.citation_markdown.includes(fresh.citation_uri));
   assert.equal(fresh.passages[0].citation_uri, fresh.citation_uri + '&paragraph=1');
+});
+
+test('card and passage links keep the original title and URI in paragraphs and GFM comparison tables', () => {
+  for (const title of ['TX AMSDU | 配置策略', 'A|B', '[TX]\\|[RX] || 模式', '普通标题']) {
+    const read = withCitations({ card_id: 'retry', title, view_revision: 'v1', body: 'Evidence' }, { root_id });
+    assert.equal(read.title, title);
+    for (const { citation_uri, citation_markdown, paragraph } of [read, read.passages[0]]) {
+      const expected = `<a href="${citation_uri.replaceAll('&', '&amp;')}">${title}${paragraph ? ' · 1' : ''}</a>`;
+      assert.equal(marked.parseInline(citation_markdown), expected);
+      const table = marked.parse(`| 卡片 | 重试 |\n| --- | --- |\n| ${citation_markdown} | 3 |`);
+      assert.ok(table.includes(`<td>${expected}</td>\n<td>3</td>`), table);
+    }
+  }
 });
 
 test('Marked top-level paragraph golden example excludes headings lists quotes code and HTML', () => {

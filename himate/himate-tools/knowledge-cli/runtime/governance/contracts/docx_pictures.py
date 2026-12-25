@@ -24,6 +24,7 @@ _MC = "{http://schemas.openxmlformats.org/markup-compatibility/2006}"
 _ALTERNATE = _MC + "AlternateContent"
 _WPS_URI = "http://schemas.microsoft.com/office/word/2010/wordprocessingShape"
 _WPS = "{" + _WPS_URI + "}"
+_SHAPE_PROPERTIES = {_WPS + name for name in ("cNvSpPr", "spPr", "style", "bodyPr")}
 _W10 = "{urn:schemas-microsoft-com:office:word}"
 _PNG_DATA = "data:image/png;base64,"
 
@@ -123,11 +124,26 @@ def _empty_vml_placeholder(element):
     pict = shape.getparent()
     if pict is None or pict.tag != _WORD + "pict":
         return False
-    if (all(child is element or child.tag in {_OFFICE + "lock", _W10 + "wrap"} for child in shape)
+    # Even a minimal fallback must be checked against its sibling Choice.
+    fallback = pict.getparent()
+    if fallback is not None and fallback.tag == _MC + "Fallback":
+        return _hidden_shape_fallback(pict, shape, element)
+    return (all(child is element or child.tag in {_OFFICE + "lock", _W10 + "wrap"} for child in shape)
             and all(key in _VML_LAYOUT or (key in {"alt", "title"} and not value.strip())
-                    for key, value in shape.items())):
-        return True
-    return _hidden_shape_fallback(pict, shape, element)
+                    for key, value in shape.items()))
+
+
+def _shape_properties_only(wsp):
+    # Word stores geometry, fills and text layout under the shape properties.
+    # A nested bitmap fill is image evidence even if its blip is missing.
+    if wsp.tag != _WPS + "wsp" or any(child.tag not in _SHAPE_PROPERTIES for child in wsp):
+        return False
+    for prop in wsp:
+        for node in prop.iterdescendants():
+            if (not isinstance(node.tag, str) or not node.tag.startswith(_DRAWING)
+                    or node.tag in {_DRAWING + "blipFill", _DRAWING + "graphic", _DRAWING + "txBody"}):
+                return False
+    return not any(text.strip() for text in wsp.itertext())
 
 
 def _hidden_shape_fallback(pict, shape, image):
@@ -142,7 +158,10 @@ def _hidden_shape_fallback(pict, shape, image):
         return False
     choice = block[0]
     anchor = choice.find(f"{_WORD}drawing/{_WORD_DRAWING}anchor")
-    if anchor is None or len(choice) != 1 or len(choice[0]) != 1 or anchor.get("hidden") not in {"1", "true"}:
+    if anchor is None or len(choice) != 1 or len(choice[0]) != 1:
+        return False
+    if not any(node is not None and node.get("hidden") in {"1", "true"}
+               for node in (anchor, anchor.find(_WORD_DRAWING + "docPr"))):
         return False
     graphics = anchor.findall(_DRAWING + "graphic")
     if len(graphics) != 1 or len(graphics[0]) != 1:
@@ -150,8 +169,7 @@ def _hidden_shape_fallback(pict, shape, image):
     data = graphics[0][0]
     if data.tag != _DRAWING + "graphicData" or data.get("uri") != _WPS_URI or len(data) != 1:
         return False
-    wsp = data[0]
-    if wsp.tag != _WPS + "wsp" or any(child.tag != _WPS + "bodyPr" or len(child) for child in wsp):
+    if not _shape_properties_only(data[0]):
         return False
 
     layout = {_VML + "path", _VML + "fill", _VML + "stroke", _OFFICE + "lock", _W10 + "anchorlock", _W10 + "wrap"}

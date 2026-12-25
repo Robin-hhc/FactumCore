@@ -285,7 +285,20 @@ def test_word_skips_blank_and_header_images_but_keeps_header_text(knowledge, mon
     assert ocr_inputs == [((60, 40), (0, 0, 255))]
 
 
-def alternate_cover_shape(*, hidden="1", image='o:title=""', content="", fill=""):
+# The redacted Word sample has three spPr children. Also cover the reported four-child variant.
+WORD_SHAPE_PROPERTIES = """
+    <wps:cNvSpPr txBox="0"><a:spLocks noChangeArrowheads="1"/></wps:cNvSpPr>
+    <wps:spPr bwMode="auto">
+      <a:xfrm><a:off x="0" y="0"/><a:ext cx="635" cy="635"/></a:xfrm>
+      <a:prstGeom prst="rect"><a:avLst/></a:prstGeom>
+      <a:noFill/>
+    </wps:spPr>
+    <wps:bodyPr rot="0" vert="horz" wrap="square" anchor="t"><a:noAutofit/></wps:bodyPr>"""
+WORD_SHAPE_WITH_LINE = WORD_SHAPE_PROPERTIES.replace(
+    "<a:noFill/>", '<a:noFill/><a:ln><a:solidFill><a:srgbClr val="000000"/></a:solidFill></a:ln>')
+
+
+def alternate_cover_shape(*, hidden="1", image='o:title=""', content="<wps:bodyPr/>", fill=""):
     from docx.oxml import parse_xml
     from docx.oxml.ns import nsdecls
 
@@ -295,29 +308,36 @@ def alternate_cover_shape(*, hidden="1", image='o:title=""', content="", fill=""
         xmlns:v="urn:schemas-microsoft-com:vml" xmlns:o="urn:schemas-microsoft-com:office:office"
         xmlns:w10="urn:schemas-microsoft-com:office:word">
       <mc:Choice Requires="wps"><w:drawing><wp:anchor hidden="{hidden}">
+        <wp:simplePos x="0" y="0"/>
+        <wp:positionH relativeFrom="column"><wp:posOffset>0</wp:posOffset></wp:positionH>
+        <wp:positionV relativeFrom="paragraph"><wp:posOffset>0</wp:posOffset></wp:positionV>
         <wp:extent cx="635" cy="635"/><wp:wrapNone/><wp:docPr id="3" name="Shape" descr="metadata"/>
-        <a:graphic><a:graphicData uri="{wps}"><wps:wsp>{content}<wps:bodyPr/></wps:wsp></a:graphicData></a:graphic>
+        <a:graphic><a:graphicData uri="{wps}"><wps:wsp>{content}</wps:wsp></a:graphicData></a:graphic>
       </wp:anchor></w:drawing></mc:Choice>
-      <mc:Fallback><w:pict><v:shape id="Shape" o:spt="100" alt="metadata">
-        <v:path/><v:fill on="t" {fill}/><v:stroke color="#000000"/><v:imagedata {image}/>
-        <o:lock v:ext="edit"/><w10:anchorlock/>
+      <mc:Fallback><w:pict><v:shape id="Shape" o:spid="_x0000_s1026" o:spt="100" alt="metadata"
+          style="position:absolute;visibility:hidden" fillcolor="#FFFFFF" filled="t" stroked="t" coordsize="21600,21600">
+        <v:path o:connectlocs="0,0" o:connectangles="0,0"/><v:fill on="t" focussize="0,0" {fill}/>
+        <v:stroke color="#000000" miterlimit="8" joinstyle="miter"/><v:imagedata {image}/>
+        <o:lock v:ext="edit" aspectratio="f"/><w10:anchorlock/>
       </v:shape></w:pict></mc:Fallback>
     </mc:AlternateContent>''')
 
 
-def test_word_hidden_alternate_shape_preserves_cover_table_and_body_image(knowledge, monkeypatch):
+@pytest.mark.parametrize("properties", ["<wps:bodyPr/>", WORD_SHAPE_PROPERTIES, WORD_SHAPE_WITH_LINE],
+                         ids=["minimal", "redacted-word", "word-with-line"])
+def test_word_hidden_alternate_shape_preserves_cover_table_and_body_image(knowledge, monkeypatch, properties):
     from docx import Document
 
     monkeypatch.setattr(module("document_material"), "image_reader", lambda *args: lambda path: "FIGURE OCR")
     document = Document()
     table = document.add_table(rows=2, cols=2)
     paragraph = table.cell(0, 0).paragraphs[0]
-    paragraph.add_run()._r.append(alternate_cover_shape())
+    paragraph.add_run()._r.append(alternate_cover_shape(content=properties))
     paragraph.add_run("COVER TITLE")
     table.cell(1, 1).text = "VERSION CHECK"
     document.add_picture(docx_png("RGB", (60, 40), "blue"))
     relation, _ = document.part.get_or_add_image(docx_png("RGB", (70, 50), "green"))
-    document.add_paragraph().add_run()._r.append(alternate_cover_shape(image=f'r:id="{relation}"'))
+    document.add_paragraph().add_run()._r.append(alternate_cover_shape(image=f'r:id="{relation}"', content=properties))
     original = knowledge / "docs-raw/cover.docx"
     document.save(original)
     before = original.read_bytes()
@@ -334,6 +354,69 @@ def test_word_hidden_alternate_shape_preserves_cover_table_and_body_image(knowle
     markdown = loaded["markdown"]
     assert "COVER TITLE" in markdown and "VERSION CHECK" in markdown
     assert markdown.count("![Image](images/") == markdown.count("FIGURE OCR") == 2
+
+
+def test_word_shape_hidden_by_drawing_properties():
+    pictures = module("docx_pictures")
+    style = '<wps:style><a:fillRef idx="1"><a:schemeClr val="accent1"/></a:fillRef></wps:style>'
+    block = alternate_cover_shape(content=WORD_SHAPE_PROPERTIES.replace("<wps:bodyPr", style + "<wps:bodyPr"))
+    anchor = block.find(".//{*}anchor")
+    del anchor.attrib["hidden"]
+    doc_pr = anchor.find("{*}docPr")
+    image = block.find(".//{*}imagedata")
+    assert not pictures._empty_vml_placeholder(image)
+    doc_pr.set("hidden", "1")
+    assert pictures._empty_vml_placeholder(image)
+
+
+@pytest.mark.parametrize("nested", [
+    '<a:blipFill/>', '<a:blip r:embed="rId1"/>', '<a:blip/>', '<a:t>diagram</a:t>',
+    '<a:ln r:link="rId1"/>', '<a:ln o:relid="rId1"/>', '<w:object/>', '<v:imagedata/>',
+    '<wps:txbx/>', '<wps:linkedTxbx id="1"/>', '<a:ln>unexpected content</a:ln>',
+])
+def test_word_shape_properties_cannot_hide_image_or_content(nested):
+    block = alternate_cover_shape(content=WORD_SHAPE_PROPERTIES.replace("<a:noFill/>", nested))
+    image = block[1].find(".//{*}imagedata")
+    assert not module("docx_pictures")._empty_vml_placeholder(image)
+
+
+@pytest.mark.parametrize("hidden,content", [
+    ("0", "<wps:bodyPr/>"),
+    ("1", "<wps:txbx><w:txbxContent><w:p><w:r><w:t>Title</w:t></w:r></w:p></w:txbxContent></wps:txbx>"),
+])
+def test_word_simple_vml_fallback_still_checks_choice(hidden, content):
+    block = alternate_cover_shape(hidden=hidden, content=content)
+    image = block[1].find(".//{*}imagedata")
+    shape = image.getparent()
+    shape.clear()
+    shape.append(image)
+    assert not module("docx_pictures")._empty_vml_placeholder(image)
+
+
+def test_word_paragraph_in_alternate_content_preserves_standalone_placeholder(knowledge):
+    from docx import Document
+    from docx.oxml import parse_xml
+    from docx.oxml.ns import nsdecls
+
+    document = Document()
+    paragraph = document.add_paragraph("COVER TITLE")
+    block = parse_xml(f'''<mc:AlternateContent {nsdecls("w")}
+        xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+        xmlns:wps="http://schemas.microsoft.com/office/word/2010/wordprocessingShape">
+      <mc:Choice Requires="wps"/><mc:Fallback><w:p/></mc:Fallback>
+    </mc:AlternateContent>''')
+    paragraph._p.addnext(block)
+    inner = document.add_paragraph()
+    add_vml_picture(inner, 'o:title=""')
+    inner.add_run("PARAGRAPH TEXT")
+    block[0].append(inner._p)
+    document.save(knowledge / "docs-raw/paragraph.docx")
+
+    task, phase = run_scan(knowledge, "paragraph.docx")
+
+    assert phase == "prepared", task
+    markdown = (knowledge / task["source"]["parsed"]["markdown_ref"]).read_text(encoding="utf-8")
+    assert "PARAGRAPH TEXT" in markdown and "<!-- image -->" not in markdown
 
 
 @pytest.mark.parametrize("changes", [

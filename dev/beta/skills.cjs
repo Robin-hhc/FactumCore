@@ -185,6 +185,7 @@ function queryIdentity(block, data, match = data) {
 
 function projectRead(block, data, digest = false) {
     const passages = (data.passages || []).map(p => ({ paragraph: p.paragraph, uri: p.citation_uri,
+        ...(p.truncated && { truncated: true }),
         ...(digest ? { excerptSha256: excerptDigest({ excerpt: p.excerpt }) } : { excerpt: p.excerpt }) }));
     return { ...queryIdentity(block, data), card: data.card_id, passages,
         uris: [data.citation_uri, ...passages.map(p => p.uri)].filter(uri => typeof uri === 'string' && uri) };
@@ -422,6 +423,13 @@ async function inspectTurn(messages, resultFor, candidate, calls, maintain) {
     return { reads, tools: [...tools], ...(evidence?.links.length && { answer: evidence }), citations, queries, searches, searchAttempts, queryCase, ...(audit && { audit }) };
 }
 
+// As in OpenFlow, an incomplete passage index cannot establish a unique location.
+// The original whole-card URI remains usable.
+function validPassageIndex(card, base) {
+    return card.passages.length > 0 && card.passages.every((p, i) => !p.truncated && p.paragraph === i + 1
+        && p.uri === base + '&paragraph=' + (i + 1));
+}
+
 // Match the exact citation returned by the MCP, including its optional passage.
 // The root is from the A binding after restart, independent of the agent's read.
 function matchesRoot(card, uri, rootId) {
@@ -433,8 +441,8 @@ function matchesRoot(card, uri, rootId) {
         || !agree(card.card, card.requestCard) || !agree(card.revision, card.requestRevision, card.contextRevision)) return false;
     const base = 'knowledge://' + rootId + '/card/' + encodeURIComponent(card.card)
         + '?revision=' + encodeURIComponent(card.revision);
-    return card.uris[0] === base && (uri === base || card.passages.some((p, i) =>
-        p.uri === uri && p.paragraph === i + 1 && uri === base + '&paragraph=' + (i + 1) && excerptDigest(p)));
+    return card.uris[0] === base && (uri === base || (validPassageIndex(card, base)
+        && card.passages.some(p => p.uri === uri && excerptDigest(p))));
 }
 
 function sameReadTarget(attempt, prior, rootId) {
@@ -460,15 +468,18 @@ function allCitationsRead(turns, rootId, allowed = () => true) {
             if (!q.failed && allowed(q) && matchesRoot(q, q.uris[0], rootId)) reads.push(q);
             else failed.push(q);
         }
+        // A partial index invalidates only that root/card/revision's passage links,
+        // even if another read in the same turn had a complete index.
+        const wholeOnly = new Set(reads.filter(q => !validPassageIndex(q, q.uris[0])).map(q => q.uris[0]));
         // Remove matching history before considering this turn's successful
         // retries, independent of the order in which their results arrived.
         for (const [uri, prior] of seen) {
-            if (failed.some(q => sameReadTarget(q, prior, rootId))) seen.delete(uri);
+            if ((uri !== prior.uris[0] && wholeOnly.has(prior.uris[0]))
+                || failed.some(q => sameReadTarget(q, prior, rootId))) seen.delete(uri);
         }
         const available = new Map([...seen.keys()].map(uri => [uri, -1]));
         for (const q of reads) {
-            const mapping = q.passages.every((p, i) => p.paragraph === i + 1
-                && p.uri === q.uris[0] + '&paragraph=' + (i + 1));
+            const mapping = !wholeOnly.has(q.uris[0]);
             for (const [index, uri] of q.uris.entries()) {
                 const excerpt = index ? excerptDigest(q.passages[index - 1]) : undefined;
                 if (index && (!mapping || !excerpt?.trim())) continue;

@@ -794,7 +794,7 @@ def read_uris(q, root_id):
     valid, supplied = [base], set(q["uris"])
     for n, p in enumerate(q.get("passages", []), 1):
         uri = f"{base}&paragraph={n}"
-        if type(p.get("paragraph")) is not int or p["paragraph"] != n or p.get("uri") != uri:
+        if p.get("truncated") or type(p.get("paragraph")) is not int or p["paragraph"] != n or p.get("uri") != uri:
             return [base]
         if uri in supplied and excerpt_digest(p):
             valid.append(uri)
@@ -863,12 +863,14 @@ def audit_read_links(turns, root_id=None, allowed=None, *, rendered=False):
                 reads.append((q, valid))
             else:
                 failed.append(q)
+        whole_only = {valid[0] for _, valid in reads if len(valid) == 1}
         seen = {uri: prior for uri, prior in seen.items()
-                if not any(same_read_target(q, prior, root_id) for q in failed)}
+                if (uri == prior["uris"][0] or prior["uris"][0] not in whole_only)
+                and not any(same_read_target(q, prior, root_id) for q in failed)}
         available = dict.fromkeys(seen, -1)
         for q, valid in reads:
             passage_text = {p["uri"]: excerpt_digest(p) for p in q.get("passages", [])}
-            for uri in valid:
+            for uri in valid[:1] if valid[0] in whole_only else valid:
                 available.setdefault(uri, q.get("position", -1))
                 excerpt = passage_text.get(uri)
                 if excerpts.setdefault(uri, excerpt) != excerpt:

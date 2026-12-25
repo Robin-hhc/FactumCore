@@ -190,6 +190,38 @@ test('weekly keeps all occurrences before evaluating format, receipt identity an
     }
 });
 
+test('a truncated passage invalidates all paragraph links but keeps the whole card for both proof sources', async () => {
+    const base = card.result.data.citation_uri;
+    const args = { card_id: 'sample', view_revision: 'abc' };
+    const origin = { convId: 'chat', messageId: 'msg1', invocationId: invocation.id, aiId: 'coder' };
+    for (const gateway of [false, true]) {
+        const check = async (href, truncated) => {
+            const tool = structuredClone(card);
+            tool.toolParams = args;
+            tool.result.data.passages.push({ paragraph: 2, excerpt: 'More', citation_uri: base + '&paragraph=2', truncated });
+            const message = reply([read, hit, tool], { content: '[card](' + href + ')' });
+            const events = gateway ? [gatewayReceipt(origin, 'knowledge_read', args,
+                { ...tool.result, schema_version: '2.0' })] : [];
+            const row = await inspect(withReceipts([message], 'chat', events), () => source, candidate, [invocation]);
+            assert.equal(row.queries.at(-1).proof === 'gateway', gateway);
+            return verifiedQuery(row);
+        };
+        assert.equal(await check(base, true), true);
+        for (const href of [base + '&paragraph=1', base + '&paragraph=2']) {
+            assert.equal(await check(href, false), true);
+            assert.equal(await check(href, true), false);
+        }
+    }
+    const partial = structuredClone(card);
+    partial.result.data.passages[0].truncated = true;
+    for (const order of [[partial, card], [card, partial]]) {
+        const run = async content => verifiedQuery(await inspect([reply([read, hit, ...order], { content })],
+            () => source, candidate, [invocation]));
+        assert.equal(await run('[card](' + base + ')'), true);
+        assert.equal(await run(reply([]).content), false);
+    }
+});
+
 test('delivery accepts literal Markdown link destinations, including GFM cells, without decoding rewritten URIs', async () => {
     const link = reply([]).content;
     const citations = async content => (await inspect([reply([], { content })], null, candidate, [invocation]))

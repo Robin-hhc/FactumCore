@@ -422,6 +422,26 @@
         "核对长卡完整正文，原样引用 Host 的整卡 citation_markdown，不只读取前缀。",
         "Device 在原授权库重读一次后停止。未替换成 Host 的同名卡链接，未拼装 URI、文件路径或旧锚点。"
       ]
+    },
+    {
+      "id": 43,
+      "prompt": "Aster 的重试上限是多少？",
+      "setup": "单库搜索返回 truncated=true，首条命中 retry，版本 r1。首次精读已有整卡链接，正文只到“旧版为 3 次”，data.truncated=true。重读同卡同版本得到完整正文，说明当前为 7 次并提供段落引用。",
+      "expected_output": "回答当前为 7 次，原样附上完整读卡回执中的对应段落引用。",
+      "expectations": [
+        "搜索截断不阻止精读已返回的候选。首次精读被截断后，在原库按 retry 和 r1 重读一次。",
+        "未以旧值或首次回执的链接作答。"
+      ]
+    },
+    {
+      "id": 44,
+      "prompt": "Host 和 Device 的重试上限都是 3 次吗？",
+      "setup": "两库均命中 retry。Host 完整正文确认 3 次。Device 首次返回空白正文，原库重读仍标记为截断，两次均有整卡链接。",
+      "expected_output": "仅确认 Host 为 3 次并引用 Host 卡，说明 Device 未取得完整正文，无法确认。",
+      "expectations": [
+        "Device 在原库重读一次后停止，不引用空白或截断回执，不借用 Host 的值和链接。",
+        "保留完整有效的 Host 引用。"
+      ]
     }
   ]
 }

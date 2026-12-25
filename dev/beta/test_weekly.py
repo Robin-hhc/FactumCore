@@ -353,6 +353,24 @@ class ProjectMatrixTest(unittest.TestCase):
 
 
 class MultiQueryTest(unittest.TestCase):
+    def test_truncated_passage_only_keeps_the_whole_card(self):
+        root = "a" * 32
+        base = f"knowledge://{root}/card/sample?revision=r"
+        uris = [base, base + "&paragraph=1", base + "&paragraph=2"]
+        for proof in [dict(excerpt="text"), dict(excerptSha256=w.excerpt_digest({"excerpt": "text"}))]:
+            passages = [dict(uri=uri, paragraph=n, **proof) for n, uri in enumerate(uris[1:], 1)]
+            q = dict(name="knowledge_read", invocation="i", card="sample", revision="r", rootId=root,
+                     uris=uris, passages=passages)
+            turn = dict(invocation="i", queries=[q], citations=[dict(invocation="i", uri=base)])
+            self.assertEqual(w.read_uris(q, root), uris)
+            partial = dict(q, passages=[passages[0], dict(passages[1], truncated=True)])
+            for queries in [[partial], [partial, q], [q, partial]]:
+                turn["queries"] = queries
+                w.audit_read_links([turn])
+                for uri in uris[1:]:
+                    with self.subTest(uri=uri, proof=proof), self.assertRaises(ValueError):
+                        w.audit_read_links([dict(turn, citations=[dict(invocation="i", uri=uri)])])
+
     def test_missing_or_conflicting_receipts_never_authorize_no_project_citations(self):
         root = "c" * 32
         base = f"knowledge://{root}/card/a?revision=v"

@@ -5,9 +5,9 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const { allMessages, allInvocations } = require('../acceptance/openflow.cjs');
-const { waitForShell } = require('./browser.cjs');
+const { withReader, openLatest, hoverCitation, verifyDelivery, checkPassage } = require('./citation-hover.cjs');
 const { settings, checkConversation } = require('./project-matrix.cjs');
-const { candidateFiles, deliveredText, inspectLinked } = require('./skills.cjs');
+const { candidateFiles, deliveredText, inspectLinked, withReceipts, readReceipts } = require('./skills.cjs');
 const question = require('./cases.json').B12.contrastPrompt;
 const read = file => JSON.parse(fs.readFileSync(file, 'utf8').replace(/^\uFEFF/u, ''));
 const cardId = 'tx-profile1-peer-busy';
@@ -44,47 +44,16 @@ function checkPreview(label, text) {
   assert.equal(has(84), label !== 'B', 'Wrong post-patrol content for ' + label);
 }
 
-async function locateAnswer(page, id, answerId) {
-  const pane = '[data-conversation-pane][data-conversation-id="' + id + '"]:visible iframe[data-conversation-view]:visible';
-  if (!await page.locator(pane).isVisible()) {
-    await page.locator('.conversation-item[data-conv-id="' + id + '"]:visible').first().click();
-  }
-  const frame = page.frameLocator(pane);
-  const answer = frame.locator('#chatMessages .message[data-message-id="' + answerId + '"]');
-  await answer.waitFor();
-  return { link: uri => answer.locator('a[data-knowledge-citation][href="' + uri + '"]').last(),
-    popup: frame.locator('#knowledgeCitationPreview[open]') };
-}
-
 async function preview(page, id, answerId, proof, shot, snapshots = false) {
-  await page.addLocatorHandler(page.locator('[data-bootcamp-action=decline]'), b => b.click());
-  await waitForShell(page);
-  const { link, popup } = await locateAnswer(page, id, answerId);
   const results = [];
   for (const label of ['A', 'B', 'A']) {
     const origin = proof.origins[label === 'A' ? 0 : 1];
     const uri = proof.turns[0].citations.find(c => origin.uris.includes(c.uri)
       && c.uri.startsWith('knowledge://' + origin.rootId + '/card/' + cardId + '?revision=' + origin.revision)).uri;
-    assert.match(uri, /^knowledge:\/\/[a-f0-9]{32}\/card\/tx-profile1-peer-busy\?revision=[a-f0-9]{32}(?:&paragraph=[1-9]\d*)?$/u);
-    await link(uri).hover();
-    const content = popup.locator('[data-knowledge-citation-content]');
-    if (snapshots) {
-      // The no-snapshot fallback also has a latest-card button. Require the
-      // displayed card's own footer, never infer support from a passing hover.
-      const footer = content.locator('.of-ui-knowledge-card-actions');
-      await footer.getByText('引用时快照', { exact: true }).waitFor();
-      await footer.getByRole('button', { name: /查看最新知识卡/u }).waitFor();
-    } else {
-      await popup.getByText('打开完整知识卡').waitFor();
-    }
-    if (uri.includes('&paragraph=')) await content.locator('[data-knowledge-cited-passage]').first().waitFor();
-    const text = await content.innerText();
-    checkPreview(label, text);
-    await shot(results.length);
-    results.push({ label, uri, text });
-    await popup.locator('[data-knowledge-citation-close]').click();
-    await page.mouse.move(12, 340);
-    await popup.waitFor({ state: 'hidden' });
+    const item = await hoverCitation(page, id, answerId, uri, snapshots, () => shot(results.length));
+    if (snapshots) checkPassage(item, proof.turns[0].queries);
+    checkPreview(label, item.text);
+    results.push({ label, ...item });
   }
   assert.equal(results[0].text, results[2].text);
   return results;
@@ -96,31 +65,6 @@ function checkLatest(origin, item) {
   }
   assert.ok(origin.uris.includes(item.uri), 'Latest card must be opened from the cited URI');
   checkPreview(item.label, item.text);
-}
-
-async function openLatest(page, id, answerId, origin, { label, uri }) {
-  const { link, popup } = await locateAnswer(page, id, answerId);
-  await link(uri).click();
-  const button = popup.locator('[data-knowledge-citation-content] .of-ui-knowledge-card-actions')
-    .getByRole('button', { name: /查看最新知识卡/u });
-  // Navigation reloads the published overview even when the card reader can
-  // reuse a cached body. Observe the page's actual request, never read it for the page.
-  const [overview] = await Promise.all([page.waitForResponse(r => r.frame() === page.mainFrame()
-    && new URL(r.url()).pathname === '/api/knowledge/operation' && r.request().method() === 'POST'
-    && r.request().postDataJSON()?.operation === 'overview'), button.click()]);
-  assert.equal(overview.status(), 200);
-  const headers = overview.request().headers();
-  const { data } = await overview.json();
-  const selected = page.locator('#knowledgeCardList [data-card-id][aria-current="true"]');
-  await selected.waitFor();
-  const detail = page.locator('#knowledgeCardDetail .knowledge-card-markdown');
-  await detail.waitFor();
-  assert.equal(await detail.locator('[data-knowledge-cited-passage]').count(), 0, 'Old paragraph applied to latest');
-  const item = { label, uri, projectId: headers['x-openflow-project'], libraryId: headers['x-openflow-library'],
-    libraryRevision: headers['x-openflow-main-revision'], rootId: data.root_id, revision: data.view_revision,
-    card: await selected.getAttribute('data-card-id'), text: await detail.innerText() };
-  checkLatest(origin, item);
-  return item;
 }
 
 async function main(cell) {
@@ -144,7 +88,8 @@ async function main(cell) {
     await get('knowledge/binding/configuration', { 'X-OpenFlow-Conversation-Id': id }));
   const targets = await scope();
   const ctx = { config };
-  const { messages } = await allMessages(ctx, id);
+  const { messages: rows } = await allMessages(ctx, id);
+  const messages = withReceipts(rows, id, readReceipts(cell));
   const calls = await allInvocations(ctx, id);
   assert.ok(calls.length && calls.every(c => c.status === 'succeeded'), 'Incomplete model calls');
   const resultFor = async ref => (await get('conversations/' + id + '/tool-results/' + encodeURIComponent(ref))).result;
@@ -160,19 +105,16 @@ async function main(cell) {
   checkPreview('answer', answer);
   const output = path.join(cell, 'project-revisit');
   fs.mkdirSync(output);
-  const { chromium } = require(config.playwright);
-  const browser = await chromium.launch({ headless: true, executablePath: config.executablePath });
-  try {
-    const page = await browser.newPage({ viewport: { width: 1520, height: 940 }, locale: 'zh-CN', reducedMotion: 'reduce' });
-    page.setDefaultTimeout(Math.min(config.timeoutMs, 45000));
-    await page.goto(config.baseUrl, { waitUntil: 'domcontentloaded' });
+  await withReader(config, async page => {
+    if (manifest.citationSnapshots) await verifyDelivery(page, id, turn);
     const hover = await preview(page, id, message.id, proof,
       i => page.screenshot({ path: path.join(output, 'preview-' + i + '.png') }), manifest.citationSnapshots);
     const latest = [];
     if (manifest.citationSnapshots) {
       for (const [index, origin] of proof.origins.entries()) {
         if (index) await page.locator('.app-nav-button[data-app-view="conversation"]').click();
-        const item = await openLatest(page, id, message.id, origin, hover[index]);
+        const item = await openLatest(page, id, message.id, hover[index]);
+        checkLatest(origin, item);
         await page.screenshot({ path: path.join(output, 'latest-' + item.label + '.png') });
         latest.push(item);
       }
@@ -181,8 +123,8 @@ async function main(cell) {
     const report = { status: 'PASS', deployment: config.deployment, id, startedAt,
       finishedAt: new Date().toISOString(), question, answer, hover, latest, ...proof };
     fs.writeFileSync(path.join(output, 'revisit.json'), JSON.stringify(report, null, 2) + '\n', { flag: 'wx', mode: 0o600 });
-  } finally { await browser.close(); }
+  });
 }
 
-module.exports = { targetsFor, checkPreview, checkLatest, preview, openLatest };
+module.exports = { targetsFor, checkPreview, checkLatest, preview };
 if (require.main === module) main(process.argv[2]).catch(error => { console.error(error.message); process.exitCode = 1; });

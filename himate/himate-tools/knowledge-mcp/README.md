@@ -109,7 +109,7 @@ CLI 0.26.38 与 MCP 0.4.15 配套使用时，读卡结果的 `card_ref` 列出�
 
 ### 知识卡引用
 
-单库、多库以及宿主按路径读取的发布卡共用一种引用。MCP 0.4.19 起，文本和结构化读卡回包把整卡 `citation_uri`、`citation_markdown` 放在正文前，便于只显示长结果开头的客户端保留链接。正文及 `passages` 仍须从完整回执核实，截断的预览不能证明整卡内容。
+单库、多库以及宿主按路径读取的发布卡共用一种引用。MCP 0.4.20 起，文本和结构化读卡回包把整卡 `citation_uri`、`citation_markdown` 放在正文前，便于只显示长结果开头的客户端保留链接。正文及 `passages` 仍须从完整回执核实，截断的预览不能证明整卡内容。
 
 - 整卡目标为 `knowledge://{root_id}/card/{card_id}?revision={view_revision}`。段落引用追加 `&paragraph=N`，从 1 开始。宿主做卡内标题导航时可以改用 `&anchor=标题锚点`。两种定位不能同时出现，不改变来源、卡 ID 或版本。标题锚点按 URI 组件编码，解码后不超过 256 个字符，不允许空白值和控制字符。
 - 用 `@himate/knowledge-mcp/references` 的 `citationUri` 和 `parseCitationUri` 编解码，解析时提供本次已核验的根标识。宿主保留历史链接兼容，模型只复制有效的 `knowledge://` 标准引用。仅有旧链接或文件路径时，在当前授权库核实版本并重读一次。仍无有效引用时列出库名、卡 ID 与来源，不自行拼接链接。

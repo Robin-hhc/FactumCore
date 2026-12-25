@@ -1,7 +1,7 @@
 {
   "assets": {
     "runtime/governance/framework.lock.yaml": {
-      "sha256": "5d0b4d425cd60fce3d576db6847cc5ba5a7b5d0907571c6886f305ca1c07b87d"
+      "sha256": "f2bebbaff5b7d9849e02163763c97a2e4b12d6b6aac817e8c5476d2f693e4a8f"
     }
   },
   "entrypoints": {
@@ -60,5 +60,5 @@
     }
   },
   "schema_version": "1.1",
-  "version": "0.26.41"
+  "version": "0.26.42"
 }

@@ -5,34 +5,57 @@ import { spawnSync } from 'node:child_process';
 import path from 'node:path';
 import { fixture, connect, environment, actualCliVersion } from '../test-support/stdio.js';
 
-test('query guidance is scoped to model connections that can both search and read', async () => {
+test('model tools carry query guidance without requiring handshake text or an installed Skill', async () => {
   const root = await fixture('query-instructions');
   const both = ['published-search', 'published-read'];
+  const skillFirst = /^请先加载并阅读 hs-knowledge-query Skill。/u;
   for (const [config, expected] of [
     [{}, true],
     [{ profile: 'model', allowed_operations: both }, true],
+    [{ knowledge_roots: [{ name: 'A', knowledge_root: root },
+      { name: 'B', knowledge_root: path.join(root, '../../other') }] }, true],
     [{ profile: 'host', allowed_operations: both }, false],
     [{ allowed_operations: ['published-search'] }, false],
     [{ allowed_operations: ['published-read'] }, false],
+    [{ allowed_operations: ['published-read-path'] }, false],
   ]) {
     const session = await connect(root, config);
     try {
+      const { tools } = await session.client.listTools();
+      const search = tools.find(tool => tool.name === 'knowledge_search')?.description;
+      const read = tools.find(tool => ['knowledge_read', 'knowledge_read_path'].includes(tool.name))?.description;
+      // Some clients expose tool descriptions without initialize.instructions or a Skill.
+      if (config.profile !== 'host') {
+        if (expected) assert.ok(search && read);
+        for (const text of [search, read].filter(Boolean)) {
+          assert.match(text, skillFirst);
+          assert.match(text, /不可用.*继续/u);
+          if (config.knowledge_roots) assert.match(text, /knowledge_root/);
+          else assert.doesNotMatch(text, /knowledge_root|library_id/);
+        }
+        if (search && read) assert.match(search, /通用协议.*搜空.*knowledge_read.*view_revision/u);
+        if (search && !read) assert.doesNotMatch(search, /knowledge_read/);
+        if (read) {
+          assert.match(read, /data\.truncated.*正文为空.*不能作为依据.*重读/u);
+          assert.match(read, /短答.*追问.*确认/u);
+          assert.match(read, /citation_markdown.*knowledge:\/\//u);
+          assert.match(read, /同一授权库.*重读一次.*库名、卡 ID 和来源.*不拼接.*文件路径/u);
+        }
+      } else assert.doesNotMatch(search + read, /hs-knowledge-query/);
       const instructions = session.client.getInstructions();
       if (expected) {
-        assert.match(instructions, /hs-knowledge-query/);
+        assert.match(instructions, skillFirst);
+        if (config.knowledge_roots) assert.match(instructions, /knowledge_system_info.*knowledge_roots/);
         assert.match(instructions, /knowledge_search.*knowledge_read/);
         assert.match(instructions, /citation_markdown/);
         assert.ok(instructions.includes('knowledge://'));
         assert.match(instructions, /重读一次.*库名、卡 ID 和来源.*文件路径/);
-        const read = (await session.client.listTools()).tools.find(tool => tool.name === 'knowledge_read');
-        assert.match(read.description, /citation_markdown.*knowledge:.*file path/);
         assert.match(instructions, /确认.*原卡链接/);
       } else {
         assert.equal(instructions, undefined);
       }
       if (config.allowed_operations) {
-        const tools = (await session.client.listTools()).tools;
-        const names = ['knowledge_system_info', ...config.allowed_operations.map(op => op.replace('published-', 'knowledge_'))];
+        const names = ['knowledge_system_info', ...config.allowed_operations.map(op => op.replace('published-', 'knowledge_').replaceAll('-', '_'))];
         assert.deepEqual(tools.map(tool => tool.name).sort(), names.sort());
       }
     } finally { await session.close(); }

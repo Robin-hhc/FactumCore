@@ -302,6 +302,23 @@ def test_index_refresh_returns_to_selection_before_summary():
     assert target == "__end__"
 
 
+@pytest.mark.parametrize("workflow,summary,exit_id,conditions", [
+    ("hs-knowledge-ingest", "prepare_sources", "unchanged",
+     ("整个上传清单", "首次扫描", "P5")),
+    ("hs-knowledge-lint", "complete_patrol", "completed",
+     ("data.remaining", "刷新索引", "P5", "L6")),
+])
+def test_commit_followup_is_only_guidance_at_workflow_end(workflow, summary, exit_id, conditions):
+    nodes = workflow_nodes(workflow)
+    assert [key for key, node in nodes.items() if "hs-knowledge-commit" in node["prompt"]] == [summary]
+    assert all(node["skill"] != "hs-knowledge-commit" for node in nodes.values())
+    assert follow(nodes, summary, [exit_id]) == ([summary], "__end__")
+    prompt = nodes[summary]["prompt"]
+    for term in (*conditions, "成功回执", "来源登记", "实际变更", "历史改动", "已拒绝",
+                 "全部未提交改动", "工作流结束后", "同意核对", "授权提交或上传"):
+        assert term in prompt
+
+
 @pytest.mark.parametrize("workflow,node_id,exit_id,wrong_target", [
     ("hs-knowledge-ingest", "apply_view", "completed", "__end__"),
     ("hs-knowledge-ingest", "apply_view", "needs_revision", "prepare_sources"),

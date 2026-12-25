@@ -37,7 +37,15 @@ Team:<DOMAIN>
 Feature or Bugfix:Feature
 ```
 
-保留 DTS 后的空行。`DOMAIN` 取实际仓目录名中 `himate-knowledge-` 后的首段并转大写：`himate-knowledge-wifi-mp`、`himate-knowledge-wifi-xxx` 都是 `WIFI`，`himate-knowledge-bluetooth-lab-xxx` 是 `BLUETOOTH`；后缀不参与。目录名无法确定 domain 时询问 Team，不固定成 WIFI。摘要和模板由 Skill 生成，CLI 只接收完整 `message` 原文。
+保留 DTS 后的空行。`<DOMAIN>` 按实际仓目录名推导，**不是固定值**，不得照抄示例或固定填 `WIFI`：
+
+| 仓目录名 | Team |
+| --- | --- |
+| `himate-knowledge-wifi-mp`、`himate-knowledge-wifi-xxx` | `WIFI` |
+| `himate-knowledge-coex`、`himate-knowledge-coex-xxx` | `COEX` |
+| `himate-knowledge-bluetooth-lab-xxx` | `BLUETOOTH` |
+
+取 `himate-knowledge-` 之后、下一个 `-` 之前的首段并转大写；`-mp`、`-xxx`、`lab` 等后缀段不参与。目录名无法确定领域时向用户询问 Team。摘要和模板由 Skill 生成，CLI 只接收完整 `message` 原文。
 
 `pending_commits > 0` 时，执行器必须使用 `git commit --amend --no-edit`，保留最新提交原正文与 Change-Id。此时不生成或传入新 `message`，也不按本次摘要、DTS 或 Team 重写旧正文；本次确认的 DTS 可作为本地记录单独传入。
 

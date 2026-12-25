@@ -3,6 +3,7 @@ from contextlib import redirect_stdout
 from io import StringIO
 import json
 from pathlib import Path
+import subprocess
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 import unittest
@@ -194,6 +195,15 @@ class SourceTest(unittest.TestCase):
                     self.assertEqual(w.read(folder / "candidate.json")["previousMcpVersion"], old["mcp"])
                     self.assertEqual(w.read(folder / "previous.json")["cliVersion"], old["cli"])
 
+    def test_controller_requires_the_locked_parser_version(self):
+        mcp = self.repo / "himate/himate-tools/knowledge-mcp"
+        parser = mcp / "node_modules/marked"
+        parser.mkdir(parents=True)
+        w.save(mcp / "package-lock.json", {"packages": {"node_modules/marked": {"version": "18.4.0"}}})
+        w.save(parser / "package.json", {"version": "15.0.12"})
+        with patch.object(w, "PROJECT", self.repo), self.assertRaisesRegex(ValueError, "Expected marked 18.4.0"):
+            w.controls()
+
     def test_export_uses_only_the_frozen_driver_when_candidate_has_an_older_one(self):
         paths = [*w.SAMPLE_PATHS, "src", "public", "config", "extensions", "resources", "scripts",
                  "package.json", "package-lock.json", "start.js", "vendor", "message-ui", "workflow-modeler",
@@ -205,7 +215,7 @@ class SourceTest(unittest.TestCase):
             if not path.suffix:
                 path /= "file"
             path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_text("candidate")
+            path.write_text("{}" if name == "package.json" else "candidate")
         self.git("add", *paths)
         sha = self.git("commit-tree", self.git("write-tree"), "-p", self.start, "-m", "Candidate")
         args = SimpleNamespace(run=self.repo, out=self.repo / "out", factumcore=self.repo, openflow=self.repo)
@@ -220,6 +230,20 @@ class SourceTest(unittest.TestCase):
                          "beta/project-matrix.cjs", "beta/project-revisit.cjs", "beta/query-delay.cjs", "openflow_host.cjs"):
                 self.assertEqual(archive.namelist().count("dev/" + name), 1)
                 self.assertEqual(archive.read("dev/" + name), (w.HERE.parent / name).read_bytes())
+            controller = args.out / "control"
+            archive.extractall(controller)
+        # The browser machine may have neither OpenFlow nor the MCP package installed.
+        with patch.object(w, "HERE", controller / "dev/beta"), patch.object(w, "PROJECT", controller):
+            self.assertEqual(w.controls(), w.read(args.run / "sources.json")["controls"])
+        subprocess.run(["node", "-e", """
+            const { inspect } = require('./dev/beta/skills.cjs');
+            const uri = 'knowledge://alpha/card/sample?revision=abc';
+            const link = '[card](' + uri + ')';
+            const msg = { senderType: 'ai', senderId: 'coder', invocationId: 'i',
+                content: ['~~~md', link, '~~~', link].join('\\n') };
+            inspect([msg], null, null, [{ id: 'i', aiId: 'coder', status: 'succeeded' }])
+                .then(row => require('node:assert/strict').deepEqual(row.citations.map(c => c.uri), [uri]));
+        """], cwd=controller, check=True, timeout=30)
 
     def test_test_branch_is_data_only(self):
         for name in w.SAMPLE_PATHS:
@@ -261,7 +285,8 @@ class ProjectMatrixTest(unittest.TestCase):
         cards = {
             "A": {"docs": ["baseline-handbook.md", "profile2-change.md"], "links": []},
             "B": {"docs": ["baseline-handbook.docx", "profile2-change.pdf"],
-                  "links": ["tx-profile1-queue-admission", "tx-profile2-queue-watermark"]},
+                  "links": ["tx-profile1-queue-admission", "tx-profile2-queue-watermark"],
+                  "opened": ["tx-profile1-queue-admission", "tx-profile2-queue-watermark"]},
         }
         rows = []
         for key, scan in (("P", ["A", "B"]), ("M", ["A"]), ("Q", []), ("D", None)):
@@ -328,6 +353,115 @@ class ProjectMatrixTest(unittest.TestCase):
 
 
 class MultiQueryTest(unittest.TestCase):
+    def test_truncated_passage_only_keeps_the_whole_card(self):
+        root = "a" * 32
+        base = f"knowledge://{root}/card/sample?revision=r"
+        uris = [base, base + "&paragraph=1", base + "&paragraph=2"]
+        for proof in [dict(excerpt="text"), dict(excerptSha256=w.excerpt_digest({"excerpt": "text"}))]:
+            passages = [dict(uri=uri, paragraph=n, **proof) for n, uri in enumerate(uris[1:], 1)]
+            q = dict(name="knowledge_read", invocation="i", card="sample", revision="r", rootId=root,
+                     uris=uris, passages=passages)
+            turn = dict(invocation="i", queries=[q], citations=[dict(invocation="i", uri=base)])
+            self.assertEqual(w.read_uris(q, root), uris)
+            partial = dict(q, passages=[passages[0], dict(passages[1], truncated=True)])
+            for queries in [[partial], [partial, q], [q, partial]]:
+                turn["queries"] = queries
+                w.audit_read_links([turn])
+                for uri in uris[1:]:
+                    with self.subTest(uri=uri, proof=proof), self.assertRaises(ValueError):
+                        w.audit_read_links([dict(turn, citations=[dict(invocation="i", uri=uri)])])
+
+    def test_missing_or_conflicting_receipts_never_authorize_no_project_citations(self):
+        root = "c" * 32
+        base = f"knowledge://{root}/card/a?revision=v"
+        uri = base + "&paragraph=1"
+        q = dict(name="knowledge_read", invocation="i", contextRoot=root, revision="v", card="a",
+                 uris=[base, uri], passages=[dict(uri=uri, paragraph=1, excerpt="text")])
+        turn = dict(invocation="i", queries=[q], citations=[dict(invocation="i", uri=uri)])
+        w.audit_read_links([turn])
+        digest = w.excerpt_digest({"excerpt": "text"})
+        with patch.dict(q, passages=[dict(uri=uri, paragraph=1, excerptSha256=digest)]):
+            w.audit_read_links([turn])
+        for change in [dict(contextRoot=None), dict(rootId="d"*32), dict(contextRevision="old"),
+                       dict(unverified=True), dict(passages=[dict(uri=uri, paragraph=1, excerptSha256="truncated")]),
+                       dict(execution="a", contextPath="b"),
+                       dict(requestLibrary="A", libraryId="B"), dict(receiptExecutionId="a", executionId="b"),
+                       dict(passages=[dict(uri=uri, paragraph=99, excerpt="wrong")])]:
+            with self.subTest(change=change), patch.dict(q, change), self.assertRaises(ValueError):
+                w.audit_read_links([turn])
+
+    def test_history_only_covers_reads_without_a_matching_failure_or_with_a_good_retry(self):
+        root = "a" * 32
+        uri = f"knowledge://{root}/card/shared?revision=r"
+        read = dict(name="knowledge_read", card="shared", revision="r", contextRevision="r",
+                    rootId=root, invocation="first", uris=[uri])
+        first = dict(invocation="first", queries=[read], citations=[dict(invocation="first", uri=uri)])
+        second = dict(invocation="second", citations=[dict(invocation="second", uri=uri)])
+        for scope in [{}, dict(requestRoot="/A"), dict(requestLibrary="A")]:
+            with self.subTest(scope=scope), patch.dict(read, scope):
+                def check(*attempts):
+                    w.audit_read_links([first, dict(second, queries=attempts)], None if scope else root)
+
+                retry = dict(read, invocation="second", requestCard="shared", requestRevision="r")
+                failed = dict(name="knowledge_read", invocation="second", requestCard="shared",
+                              requestRevision="r", failed=True, uris=[], **scope)
+                check()
+                for bad in [failed, dict(retry, contextRevision="wrong"), dict(retry, failed=True)]:
+                    with self.assertRaises(ValueError):
+                        check(bad)
+                    check(bad, retry)
+                    check(retry, bad)
+                check(dict(failed, requestCard="different"))
+                check(dict(failed, requestRevision="other"))
+                if scope:
+                    check(dict(failed, **{next(iter(scope)): "B"}))
+                check(dict(name="knowledge_read", invocation="second", failed=True, uris=[]))
+
+    def test_visible_occurrences_and_verbatim_gfm_source(self):
+        href = "knowledge://" + "b"*32 + "/card/a?revision=1"
+        raw = f"[A | TX]({href})"
+        source = raw.replace("|", r"\|")
+        link = dict(block=0, raw=raw, uri=href, index=0)
+        dom = dict(uri=href, decorated=True, title="A | TX")
+        answer = dict(blocks=[source + " " + source], links=[link, dict(link, index=1)], dom=[dom, dom], finalStart=0)
+        turn = dict(answer=answer, citations=answer["links"])
+        w.audit_delivery(turn, {href})
+        for change in [dict(dom=[dom]), dict(blocks=[source]), dict(blocks=["wrong"]),
+                       dict(links=[link, dict(link, raw='<a href="' + href + '">', index=1)])]:
+            with self.subTest(change=change), patch.dict(answer, change), self.assertRaises(ValueError):
+                w.audit_delivery(turn, {href})
+
+    def test_b08_single_root_revisit_needs_original_snapshot_on_each_turn(self):
+        root, revision, card = "a" * 32, "b" * 32, "tx-profile1-peer-busy"
+        link = f"knowledge://{root}/card/{card}?revision={revision}"
+        second = link + "&paragraph=2"
+        hover = [{"message": message, "uri": uri, "text": "80 ms 引用时快照 查看最新知识卡",
+                  "snapshot": {"rootId": root, "card": card, "revision": revision, "reads": 0}}
+                 for message, uri in [("first", link), ("second", second)]]
+        row = {"hover": hover, "citations": [{"message": "first", "uri": link, "invocation": "a"}],
+               "followUp": {"message": "second", "uris": [second], "invocation": "b"},
+               "queries": [{"name": "knowledge_read", "invocation": "a", "uris": [link, second]}]}
+        hover[1]["passage"] = "80 ms"
+        row["queries"][0]["passages"] = [dict(uri=second, paragraph=2, excerpt="80 ms")]
+        latest = dict(message="first", uri=link, rootId=root, revision="c"*32, card=card, highlights=0, text="84 ms")
+        row["transition"] = dict(latest=latest, after=dict(hover[0]))
+        w.audit_single_revisit(row, root)
+        with patch.dict(row["queries"][0], passages=[dict(uri=second, paragraph=2,
+                        excerptSha256=w.excerpt_digest({"excerpt": " 80    ms "}))]):
+            w.audit_single_revisit(row, root)
+            with patch.dict(hover[1], passage="84 ms"), self.assertRaises(ValueError):
+                w.audit_single_revisit(row, root)
+        for target, changes in (
+            (latest, {"revision": revision}), (latest, {"text": "80 ms"}), (latest, {"highlights": 1}),
+            (latest, {"message": "second"}), (hover[1], {"passage": "another sentence"}),
+            (row, {"hover": hover[:1]}), (hover[0], {"message": "other"}), (hover[1], {"message": "first"}),
+            (hover[0], {"text": "80ms 查看最新知识卡"}), (hover[1], {"text": "84 毫秒 引用时快照 查看最新知识卡"}),
+            (hover[0]["snapshot"], {"rootId": "c" * 32}), (hover[1]["snapshot"], {"revision": "c" * 32}),
+            (hover[1]["snapshot"], {"reads": 1}), (row["queries"][0], {"uris": [link]}),
+        ):
+            with self.subTest(changes=changes), patch.dict(target, changes), self.assertRaises(ValueError):
+                w.audit_single_revisit(row, root)
+
     def test_contrast_reuses_only_post_patrol_grants_and_cited_previews(self):
         matrix = ProjectMatrixTest.matrix(ssh=True)
         both, = [c for c in matrix["cases"] if c["project"] == "M" and len(c["active"]) == 3 and len(c["links"]) == 2]
@@ -343,7 +477,9 @@ class MultiQueryTest(unittest.TestCase):
             readback, = [r for r in both["reads"] if r["library"] == label]
             root, card, revision = readback["rootId"], readback["cardId"], readback["viewRevision"]
             uri = f"knowledge://{root}/card/{card}?revision={revision}&paragraph=2"
-            origin = {"card": card, "rootId": root, "revision": revision, "uris": [uri],
+            origin = {"card": card, "rootId": root, "revision": revision, "uris": [uri.split("&")[0], uri],
+                      "passages": [dict(uri=uri.split("&")[0] + "&paragraph=1", paragraph=1, excerpt="first"),
+                                   dict(uri=uri, paragraph=2, excerpt="84 毫秒" if label == "A" else "80ms")],
                       "projectId": "M", "libraryId": matrix["libraries"][label]["id"], "executionId": "ssh",
                       "libraryRevision": readback["revision"], "execution": readback["execution"]}
             row["origins"].append(origin)
@@ -351,20 +487,35 @@ class MultiQueryTest(unittest.TestCase):
                      "contextPath": origin["execution"], "contextRoot": root}
             turn["queries"].extend([{**match, "name": "knowledge_search"},
                                     {**match, "name": "knowledge_read", "requestCard": card, "requestRevision": revision}])
-            turn["citations"].append({"invocation": "answer", "uri": uri})
+            turn["citations"].append({"invocation": "answer", "message": "msg", "uri": uri})
             row["answer"] += f" [{label}]({uri})"
             row["hover"].append({"label": label, "uri": uri, "text": "84 毫秒" if label == "A" else "80ms"})
         a, b = row["hover"]
         row["hover"].append(dict(a))
         w.audit_revisit(data, matrix, row)
         with patch.dict(data, {"citationSnapshots": True}):
+            links = [dict(uri=c["uri"], index=i, block=0, position=4, raw=f"[{'AB'[i]}]({c['uri']})")
+                     for i, c in enumerate(turn["citations"])]
+            for i, c in enumerate(turn["citations"]):
+                c["index"] = i
+            turn["answer"] = dict(blocks=[row["answer"]], links=links, finalStart=0,
+                                  dom=[dict(uri=c["uri"], title="AB"[i], decorated=True) for i, c in enumerate(links)])
             visits = [{**link, **origin} for link, origin in zip(row["hover"], row["origins"])]
-            for item in row["hover"]:
+            for item, origin in zip(row["hover"], [*row["origins"], row["origins"][0]]):
+                item["passage"] = item["text"]
                 item["text"] += "\n引用时快照\n查看最新知识卡 ↗"
+                item["message"] = "msg"
+                item["snapshot"] = {k: origin[k] for k in ("card", "rootId", "revision")}
+                item["snapshot"]["reads"] = 0
             with self.assertRaisesRegex(ValueError, "latest-card"):
                 w.audit_revisit(data, matrix, row)
             row["latest"] = visits
             w.audit_revisit(data, matrix, row)
+            for bad in [dict(dom=[]), dict(dom=turn["answer"]["dom"][::-1]), dict(blocks=["wrong"]), dict(finalStart=1)]:
+                with patch.dict(turn["answer"], bad), self.assertRaises(ValueError):
+                    w.audit_revisit(data, matrix, row)
+            with patch.dict(b["snapshot"], {"reads": 1}), self.assertRaisesRegex(ValueError, "live read"):
+                w.audit_revisit(data, matrix, row)
             for obj, fields in (
                 (row, {"latest": visits[:1]}), (row, {"latest": visits[::-1]}),
                 (visits[0], {"text": "80 ms"}), (visits[1], {"text": "80 ms / 84 ms"}),
@@ -416,6 +567,20 @@ class MultiQueryTest(unittest.TestCase):
             return w.audit_multi_query({"nativeRequests": native}, {"sessions": [row]}, smoke)
 
         self.assertEqual(audit(), "native")
+        extra = turns[0]["queries"][1].copy()
+        link = extra["uris"][0].replace(card, "other")
+        extra.update(invocation="follow", card="other", requestCard="other", uris=[link])
+        with patch.dict(turns[1], queries=[extra]):
+            for i, turn in enumerate(turns):
+                mixed = [*turn["citations"], {"invocation": turn["invocation"], "uri": link}]
+                with patch.dict(turn, citations=mixed):
+                    if i:
+                        self.assertEqual(audit(), "native")
+                    else:
+                        with self.assertRaisesRegex(ValueError, "Unverified citation"):
+                            audit()
+                    with patch.dict(extra, contextRoot="b"*32), self.assertRaisesRegex(ValueError, "Unverified citation"):
+                        audit()
         for turn in turns:
             with patch.dict(turn, citations=[turn["citations"][0]]), self.assertRaises(ValueError):
                 audit()
@@ -439,6 +604,10 @@ class MultiQueryTest(unittest.TestCase):
             else:
                 q["requestLibrary"] = q["libraryId"]
         self.assertEqual(audit(False), "aggregate")
+        for turn in turns:
+            mixed = [*turn["citations"], {"invocation": turn["invocation"], "uri": link}]
+            with patch.dict(turn, citations=mixed), self.assertRaisesRegex(ValueError, "Unverified citation"):
+                audit(False)
         with self.assertRaises(ValueError):
             audit()
         for obj, fields in (
@@ -491,6 +660,12 @@ class MultiQueryTest(unittest.TestCase):
             return w.audit_multi_query(data, proof, smoke, log)
 
         self.assertEqual(audit(), "aggregate")
+        failed = dict(name="knowledge_read", invocation="fault", requestLibrary="A", failed=True,
+                      requestCard=smoke["cardId"], uris=[])
+        with patch.dict(turn, queries=[failed, *turn["queries"]]):
+            self.assertEqual(audit(), "aggregate")
+            with patch.dict(failed, requestLibrary="B"), self.assertRaises(ValueError):
+                audit()
         for obj, change in (
             (proof, {"sessions": [row]}), (partial, {"id": row["id"]}),
             (turn, {"searchAttempts": 2}), (turn, {"citations": [*turn["citations"], first["citations"][1]]}),
@@ -580,10 +755,12 @@ class ReportTest(unittest.TestCase):
                       for k, name, error in [("mcp", "knowledge_usage_upload", "USAGE_REPORTING_NOT_CONFIGURED"),
                                              ("cli", "usage upload", "USAGE_UPLOAD_UNREACHABLE"),
                                              ("cli", "usage collector", "USAGE_COLLECTOR_MOVED")]]})
-            sessions = [{"id": cell + key, "group": "query", "queryCase": key, "citations": [{"uri": key}]}
+            sessions = [{"id": cell + key, "group": "query", "queryCase": key,
+                         "citations": [{"invocation": "first", "uri": f"knowledge://{'d'*32}/card/{key}?revision=r1"}],
+                         "queries": [{"invocation": "first", "name": "knowledge_read", "card": key,
+                                      "revision": "r1", "uris": [f"knowledge://{'d'*32}/card/{key}?revision=r1"], "rootId": "d"*32}]}
                         for key in ("B08", "B09", "B12")]
-            sessions[0]["citations"][0]["invocation"] = "first"
-            sessions[0]["followUp"] = {"invocation": "second", "uris": ["B08"]}
+            sessions[0]["followUp"] = {"invocation": "second", "uris": [sessions[0]["citations"][0]["uri"]]}
             for i, phase in enumerate(("passed", "failed", "passed")):
                 call = f"audit{i}"
                 audit = {"invocation": call, "phase": phase, "rootId": w.hashlib.sha256(cell.encode()).hexdigest()[:32]}
@@ -648,7 +825,11 @@ class ReportTest(unittest.TestCase):
             skills_path = self.root / cell / "skills.json"
             skills = w.read(skills_path)
             for session in skills["sessions"][:3]:
-                session["citations"][0]["uri"] = f"knowledge://{main_root}/card/{session['queryCase']}?revision=r1"
+                uri = f"knowledge://{main_root}/card/{session['queryCase']}?revision=r1"
+                session["citations"][0]["uri"] = uri
+                session["queries"][0].update(rootId=main_root, uris=[uri, uri + "&paragraph=2"],
+                                             passages=[dict(paragraph=1, uri=uri + "&paragraph=1", excerpt="first"),
+                                                       dict(paragraph=2, uri=uri + "&paragraph=2", excerpt="text")])
             skills["sessions"][0]["followUp"]["uris"] = [skills["sessions"][0]["citations"][0]["uri"] + "&paragraph=2"]
             self.put(skills_path, {**skills, "queryRootId": main_root})
             for path in (self.root / cell).glob("**/browser.json"):
@@ -693,7 +874,8 @@ class ReportTest(unittest.TestCase):
                                "blocked": "KNOWLEDGE_READ_ONLY" if preview else None,
                                "docs": ["baseline-handbook.docx", "profile2-change.pdf"] if other else
                                        ["baseline-handbook.md", "profile2-change.md"],
-                               "links": ["tx-profile1-queue-admission", "tx-profile2-queue-watermark"] if other else []})
+                               "links": ["tx-profile1-queue-admission", "tx-profile2-queue-watermark"] if other else [],
+                               "opened": ["tx-profile1-queue-admission", "tx-profile2-queue-watermark"] if other else []})
             self.put(self.root / cell / "project-smoke/project-smoke.json", {
                 "status": "PASS", "startedAt": self.at, "finishedAt": self.at, "deployment": cell.rsplit("-", 1)[0],
                 "projects": projects, "visits": visits, "cardId": "tx-profile1-peer-busy", "added": ["Q", "R"]})
@@ -942,6 +1124,8 @@ class ReportTest(unittest.TestCase):
             ("skills.json", lambda d: d["sessions"].pop()),
             ("skills.json", lambda d: d["sessions"][1].update(queryCase="B08")),
             ("skills.json", lambda d: d["sessions"][2].update(citations=[])),
+            ("skills.json", lambda d: d["sessions"][1]["citations"].append({"invocation": "first", "uri": "unread"})),
+            ("skills.json", lambda d: d["sessions"][0]["followUp"]["uris"].append("unread")),
             ("skills.json", lambda d: d["sessions"][3].pop("audit")),
             ("skills.json", lambda d: d["sessions"][4]["audit"].update(cards=[])),
             ("skills.json", lambda d: d["sessions"][4]["reads"][0].update(invocation="other")),

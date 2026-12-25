@@ -49,7 +49,7 @@ knowledge_source_resolve({"knowledge_root":"/kb/device","source_id":"code-exampl
 
 ## 发布视图与执行入口
 
-`knowledge_search` / `knowledge_read` 查询宿主绑定的发布视图。搜索返回 `view_revision`，精读时将它和 `card_id` 一起传回；它们不提供 `include_deprecated`，不能把普通 CLI 的退役卡选项附加到 MCP 请求中。参数限制以当前工具 Schema 为准，宿主可比 CLI 更严格。链接和 `citation_markdown` 是宿主提供的引用字段，普通 CLI 没有它们时用卡 ID 和来源标明依据。
+`knowledge_search` / `knowledge_read` 查询宿主绑定的发布视图。搜索返回 `view_revision`，精读时将它和 `card_id` 一起传回；它们不提供 `include_deprecated`，不能把普通 CLI 的退役卡选项附加到 MCP 请求中。参数限制以当前工具 Schema 为准，宿主可比 CLI 更严格。MCP 在读卡时生成指向 `knowledge://` 的 `citation_markdown`，宿主负责展示。只复制支持结论的段落或整卡引用。仅有旧链接或路径时，在同一授权库核实版本并重读一次。仍无有效引用或直接使用 CLI 时，用库名、卡 ID 和来源标明依据，不自行拼接链接。
 
 没有 Knowledge MCP 时，直接使用已确认执行端的 CLI。若需与上述发布视图相同的版本化过程，用 `knowledge library search --input SEARCH.json --knowledge-root "<知识根绝对路径>" --json`，例如请求 `{"query":"关键词","tags":["标签"]}`；再用 `knowledge library read --input READ.json --knowledge-root "<同一知识根绝对路径>" --json`，请求为 `{"card_id":"实际卡ID","view_revision":"本次搜索返回的版本"}`。`library search` 同样不提供 `include_deprecated`。只有用户要查整卡退役资料时，才选用支持该选项的普通 CLI `search`。
 

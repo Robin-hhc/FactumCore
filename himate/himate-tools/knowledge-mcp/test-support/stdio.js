@@ -20,6 +20,21 @@ export const environment = { ...process.env, HOME: path.join(testRoot, 'account'
 delete environment.PYTHONPATH;
 
 let discoveredCliVersion;
+export function assertPublishedCitation(response) {
+  const { data } = response.structuredContent;
+  assert.ok(data.citation_uri.startsWith('knowledge://'));
+  assert.ok(data.citation_markdown.includes(data.citation_uri));
+  assert.deepEqual(JSON.parse(response.content[0].text), response.structuredContent);
+  for (const text of [response.content[0].text, JSON.stringify(response.structuredContent)]) {
+    const body = text.indexOf('"body":');
+    assert.ok(body > 0);
+    for (const value of [data.citation_uri, data.citation_markdown]) {
+      const encoded = JSON.stringify(value);
+      assert.ok(text.slice(0, Math.min(body, 2048)).includes(encoded), 'Complete reference expected before the card body');
+    }
+  }
+}
+
 export function actualCliVersion() {
   if (discoveredCliVersion) return discoveredCliVersion;
   const result = spawnSync(python, ['-B', cli, '--version'], {

@@ -4,7 +4,7 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
-const { settings, inspectProjects, checkCard, allowedAssociation } = require('./project-smoke.cjs');
+const { settings, inspectProjects, checkCard, readLinks, allowedAssociation } = require('./project-smoke.cjs');
 const { checkLinks, selectLinks } = require('./projects.cjs');
 const { checkSavedRoot, waitForShell } = require('./browser.cjs');
 const read = file => JSON.parse(fs.readFileSync(file, 'utf8').replace(/^\uFEFF/u, ''));
@@ -207,8 +207,7 @@ async function run(browser, config, smoke, dir) {
     const detail = p.locator('#knowledgeCardDetail');
     await detail.locator('.knowledge-card-reader-title').filter({ hasText: 'Profile 1 对端 busy 确认握手' }).waitFor();
     const sources = await detail.locator('.knowledge-reference-title').allTextContents();
-    const links = await detail.locator('.knowledge-card-markdown a[href^="#knowledge-card="]')
-      .evaluateAll(nodes => nodes.map(node => new URLSearchParams(node.hash.slice(1)).get('knowledge-card')));
+    const links = await readLinks(detail, B.rootId, smoke.visits.find(v => v.phase === 'Q-B').viewRevision);
     const actual = checkCard('B', sources, links);
     await shot('late-edit-card');
     await p.click('#knowledgeProjectsBack');

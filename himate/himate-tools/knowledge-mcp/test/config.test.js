@@ -22,7 +22,7 @@ test('native-root stdio startup consumes trusted JSON env without a caller-side 
     await session.client.connect(session.transport);
     const call = async (name, args = {}) => (await session.client.callTool({ name: `knowledge_${name}`, arguments: args })).structuredContent;
     const info = await call('system_info'); assert.equal(info.status, 'ok', JSON.stringify(info));
-    assert.equal(info.data.package_version, '0.4.19'); assert.equal(info.data.profile, 'host');
+    assert.equal(info.data.package_version, '0.4.20'); assert.equal(info.data.profile, 'host');
     assert.equal(info.data.capabilities.index_initialization, false);
     assert.equal(Object.hasOwn(info.data.operations, 'refresh'), false);
     assert.equal(info.data.context.execution_id, 'remote:test'); assert.equal(info.data.context.knowledge_root, root);

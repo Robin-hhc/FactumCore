@@ -254,7 +254,7 @@ async function run(page, config, report, save, shot) {
       report.libraries[label] ??= library;
       assert.deepEqual(library, report.libraries[label]);
       await page.locator('#knowledgeLayout').waitFor();
-      const card = await readBusyCard(page, baseUrl, headers, label);
+      const card = await readBusyCard(page, baseUrl, headers, label, library.rootId);
       reads.push({ library: label, rootId: library.rootId, revision: headers['X-OpenFlow-Main-Revision'],
         execution: library.execution, cardId: 'tx-profile1-peer-busy', ...card });
       if (links.length === 2) await shot(phase + '-' + label);

@@ -11,11 +11,17 @@ import { multiRootReads, workflowControls, extraDefinitions, ordinaryOperations,
 import requestBudgets from './request-budgets.cjs';
 import { RequestBudget } from './request-context.js';
 
-const queryInstructions = [
-  '已绑定知识库时，开发修改现有功能、查配置、定位故障或补充任何技术事实与背景，都先查库。即使未提项目或只问通用协议也查。纯改写、限定只看给定材料、不依赖项目事实的独立新设计除外。',
-  '先读 hs-knowledge-query，再 knowledge_search → knowledge_read → 按证据核对当前源码。读卡返回前不并行定位特性代码。先搜一个特征词，搜空换短词或别名，证据不全针对缺口补搜。没有适用卡就说明缺口。',
-  '命中适用卡，每轮最终答复必须在结论旁保留对应 citation_markdown，短答和追问也一样。交付修改结果时，即使确认前已经引用，也要在最终回复中再次附上仍有效的原卡链接，说明原有依据。新行为由改动和测试证明。',
-].join('\n\n');
+// Some clients expose tools/list but omit initialize.instructions.
+const querySkill = '请先加载并阅读 hs-knowledge-query Skill。若该 Skill 不可用，按以下规则继续。';
+const queryScope = '已绑定知识库时，开发修改现有功能、查配置、定位故障或补充任何技术事实与背景，都先查库。即使未提项目或只问通用协议也查。纯改写、限定只看给定材料、不依赖项目事实的独立新设计除外。';
+const searchGuidance = '用 knowledge_search 先搜一个特征词或精确符号，搜空换短词或别名。证据不全针对缺口补搜，没有适用卡就说明缺口。';
+const readAfterSearch = '调用 knowledge_read 精读相关卡，沿用命中项的 card_id 和 view_revision。读卡返回前不并行定位特性代码，之后按证据核对当前源码。';
+const citationGuidance = [
+  '检查正文及 data.truncated。正文为空或标记为 true 时不能作为依据，须重读完整后再引用。',
+  '只引用实际读过且支持结论的卡。每轮最终答复在结论旁原样复制读卡回执的 citation_markdown（knowledge://），优先段落，其次整卡。',
+  '短答、追问和确认后交付都要保留仍有效的原卡链接。旧卡说明原有依据，新行为由改动和测试证明。',
+  '仅有旧链接、路径或缺少有效引用时，在同一授权库核实版本并重读一次。仍无标准引用时写明库名、卡 ID 和来源，不拼接链接，也不用文件路径代替引用。',
+].join('');
 
 const revision = z.string().min(1).max(128).optional();
 const id = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._:-]{0,159}$/);
@@ -32,8 +38,8 @@ const definitions = [
   ['overview', 'knowledge_overview', { view_revision: revision }, 'Read the published knowledge overview.'],
   ['cards', 'knowledge_cards', { view_revision: revision, query: text(160).optional(), type: text(40).optional(), tag: text(160).optional(), cursor: text(4096).optional(), limit: z.int().min(1).max(100).optional() }, 'List published cards with revision-pinned pagination.'],
   ['graph', 'knowledge_graph', graphFields, 'Read the global graph or card/source neighbors from the published view.'],
-  ['published-search', 'knowledge_search', { query: text(160).trim().min(1), tags: z.array(text(160).min(1).refine(value => Boolean(value.trim()))).max(16).optional(), top_k: z.int().min(1).max(30).optional(), view_revision: revision }, 'Read hs-knowledge-query Skill before use. Search with a few technical keywords or exact symbols; inspect matching cards using their returned view_revision.'],
-  ['published-read', 'knowledge_read', { card_id: id, view_revision: revision }, 'Read hs-knowledge-query Skill before use. Read a published card and sources. For related rules, follow relevant card_ref or backlinks with the same view_revision. Cite only cards actually read, copying citation_markdown from the matching passage or whole card.'],
+  ['published-search', 'knowledge_search', { query: text(160).trim().min(1), tags: z.array(text(160).min(1).refine(value => Boolean(value.trim()))).max(16).optional(), top_k: z.int().min(1).max(30).optional(), view_revision: revision }, 'Search published cards by technical keyword or exact symbol.'],
+  ['published-read', 'knowledge_read', { card_id: id, view_revision: revision }, 'Read a published card and sources. For related rules, follow relevant card_ref or backlinks with the same view_revision.'],
   ['published-read-path', 'knowledge_read_path', { path: text(2048).min(1), view_revision: revision }, 'Read a published card by its controlled knowledge/ Markdown path.'],
   ['refresh', 'knowledge_refresh', { initialize_only: z.boolean().optional() },
     'Refresh the derived published view. For a writable, fixed knowledge root, initialize_only:true asks the CLI to publish only a missing index with existing cards.'],
@@ -167,9 +173,10 @@ export function createKnowledgeServer(config, runner, packageVersion, { timeouts
   }
   const canQuery = config.profile === 'model' && allowed.has('published-search') && allowed.has('published-read');
   const multiInstructions = '先调用 knowledge_system_info({}) 获取本次授权的 knowledge_roots。默认逐库查询全部授权库，可并行，用户明确指定范围时只查该范围。每次搜索、读卡和回源都原样传入一个 knowledge_root。每库使用自己的 view_revision，按原始 citation_markdown 分库引用，说明未覆盖的库。';
+  const queryInstructions = [querySkill, multi && multiInstructions, queryScope, searchGuidance + readAfterSearch, citationGuidance];
   const server = new McpServer({ name: '@himate/knowledge-mcp', version: packageVersion }, {
     capabilities: { tools: {} },
-    instructions: multi ? [multiInstructions, canQuery && queryInstructions].filter(Boolean).join('\n') : canQuery ? queryInstructions : undefined,
+    instructions: canQuery ? queryInstructions.filter(Boolean).join('\n\n') : multi ? multiInstructions : undefined,
   });
   const ok = (data, phase = 'listed') => ({ schema_version: '2.0', record_kind: 'result', status: 'ok', phase, data, diagnostics: [] });
   const store = new CardStore(config.cache);
@@ -392,7 +399,15 @@ export function createKnowledgeServer(config, runner, packageVersion, { timeouts
       ? { ...visibleFields, knowledge_root: z.enum(multi.map(r => r.knowledge_root)).describe('Choose one exact path from this enum. Keep the same root for follow-up reads.') } : visibleFields;
     const help = multi ? (operation === 'system-info' ? 'List all authorized knowledge_roots before querying. ' :
       'Choose one knowledge_root from this tool’s enum or knowledge_system_info. Query all authorized roots separately unless scoped. ') : '';
-    server.registerTool(name, { description: operation === 'usage-sync' && config.profile !== 'host' ? 'Flush pending adapter reads and return usage counts. Caller-supplied events are unavailable in this profile.' : help + description, inputSchema: z.strictObject(schema), outputSchema,
+    let toolDescription = help + description;
+    if (config.profile === 'model' && operation === 'published-search') {
+      toolDescription = querySkill + help + queryScope + searchGuidance + (canQuery ? readAfterSearch : '');
+    } else if (config.profile === 'model' && ['published-read', 'published-read-path'].includes(operation)) {
+      toolDescription = querySkill + help + description + ' ' + citationGuidance;
+    } else if (operation === 'usage-sync' && config.profile !== 'host') {
+      toolDescription = 'Flush pending adapter reads and return usage counts. Caller-supplied events are unavailable in this profile.';
+    }
+    server.registerTool(name, { description: toolDescription, inputSchema: z.strictObject(schema), outputSchema,
       annotations: { readOnlyHint: !writers.has(operation) && !['source-resolve', 'source-extract', 'source-renew', 'source-release', 'refresh', 'usage-sync', 'usage-upload', 'environment-install', 'prepare-update'].includes(operation), destructiveHint: false, openWorldHint: operation === 'usage-upload' } }, async (args, ctx) => {
       return toolResponse(operation, await withinRequestBudget(operation, ctx.mcpReq.signal,
         signal => dispatch(operation, args, signal)));

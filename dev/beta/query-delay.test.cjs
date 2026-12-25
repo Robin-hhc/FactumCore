@@ -67,7 +67,7 @@ test('launcher rejects unregistered hosts and loads the test service only after 
   const dir = temp(t), run = path.join(dir, 'runs', 'test'), work = path.join(run, 'work');
   const site = path.join(work, 'site'), config = path.join(work, 'launch.json'), candidate = path.join(work, 'candidate.json');
   const stateFile = path.join(work, 'state');
-  const launch = () => spawnSync(process.execPath, [require.resolve('./query-delay.cjs'), config, candidate],
+  const launch = (arg = candidate) => spawnSync(process.execPath, [require.resolve('./query-delay.cjs'), config, arg],
     { encoding: 'utf8', timeout: 5000 });
   const home = path.join(work, 'app'), executionHome = path.join(work, 'account');
   fs.mkdirSync(path.join(site, 'src/master'), { recursive: true });
@@ -91,4 +91,26 @@ test('launcher rejects unregistered hosts and loads the test service only after 
   assert.equal(result.status, 0, result.stderr);
   assert.equal(JSON.parse(fs.readFileSync(stateFile + '.query.jsonl', 'utf8')).library, 'A');
   assert.equal(JSON.parse(fs.readFileSync(stateFile, 'utf8')).status, 'stopped');
+  fs.writeFileSync(path.join(site, 'src/services/knowledge-read-observation.js'),
+    'exports.observeGatewayRead = r => r.result;');
+  fs.writeFileSync(path.join(site, 'src/services/knowledge-snapshots.js'),
+    'exports.knowledgeReadTurn = info => info.turn;');
+  fs.writeFileSync(path.join(site, 'src/master/master.js'), `
+    const { observeGatewayRead } = require('../services/knowledge-read-observation');
+    const info = {operations:{'published-read':'knowledge_read'},turn:{event:{
+      convId:'conv1',invocationId:'inv1',messageId:'msg1',aiId:'coder'}}};
+    const result = {structuredContent:{schema_version:'2.0',status:'ok',phase:'read',
+      data:{card_id:'a',body:'PRIVATE BODY',citation_uri:'knowledge://card',passages:[]}}};
+    const req = {name:'knowledge_read',args:{card_id:'a',extra:'PRIVATE INPUT'},
+      conversationId:'conv1',invocationId:'inv1',result,info};
+    if (observeGatewayRead(req) !== result) throw Error('changed result');
+    observeGatewayRead({...req,invocationId:'other'});
+    observeGatewayRead({...req,result:{...result,isError:true}});
+    info.turn.privateAiId='coder'; observeGatewayRead(req);
+  `);
+  const watcher = launch('--observe');
+  assert.equal(watcher.status, 0, watcher.stderr);
+  const log = fs.readFileSync(stateFile + '.reads.jsonl', 'utf8');
+  assert.equal(JSON.parse(log).messageId, 'msg1');
+  assert.doesNotMatch(log, /PRIVATE/);
 });

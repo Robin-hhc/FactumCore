@@ -5,7 +5,14 @@ const path = require('node:path');
 const { createHash } = require('node:crypto');
 const { execFileSync } = require('node:child_process');
 const assert = require('node:assert/strict');
+// The exported controller carries the same locked parser for browser-only machines.
+const mcp = '../../himate/himate-tools/knowledge-mcp';
+const markedModule = fs.existsSync(path.join(__dirname, mcp, 'package-lock.json'))
+    ? mcp + '/node_modules/marked/lib/marked.esm.js' : './marked.mjs';
 const { allMessages, allInvocations } = require('../acceptance/openflow.cjs');
+const { configuration } = require('./browser.cjs');
+const { hoverCitation, withReader, openLatest, checkPassage, verifyDelivery, excerptDigest } = require('./citation-hover.cjs');
+const { scopeHeaders } = require('./projects.cjs');
 const routes = require('./routes.json');
 const queryCases = Object.entries(require('./cases.json')).filter(([, spec]) => spec.queryPrompt);
 const multiPrompts = require('./cases.json').B08.multiPrompts;
@@ -53,20 +60,71 @@ const stamp = value => typeof value === 'number' ? value : Date.parse(value);
 // OpenFlow stores conversation creation in milliseconds and may return ISO times for individual calls.
 const isoTime = value => new Date(stamp(value)).toISOString();
 
-// OpenFlow joins progress and delivery in msg.content. Only the text after
-// the last tool is the answer when ordered content blocks are available.
-function deliveredText(msg) {
+// Match OpenFlow's visible Markdown boundaries, then apply the weekly rule
+// that progress before the last main tool is not part of the final answer.
+function deliveryBlocks(msg, full = false, positions = []) {
     const parts = msg.contentBlocks || msg.blocks || [];
-    const lastTool = parts.findLastIndex(b => b.type === 'tool' || b.toolName);
-    return parts.some(b => b.type === 'content')
-        ? parts.slice(lastTool + 1).filter(b => b.type === 'content').map(b => b.content).join('')
-        : msg.content || '';
+    if (!parts.some(b => b.type === 'content')) {
+        positions.push(parts.length);
+        return [msg.content || ''];
+    }
+    const main = b => !b.parentToolUseId && !b.subagentRootToolId;
+    const agents = new Set(parts.filter(b => main(b) && b.type === 'tool' && b.toolName === 'Agent')
+        .map(b => b.toolId || b.id).filter(Boolean));
+    const lastTool = parts.findLastIndex(b => main(b) && (b.type === 'tool' || b.toolName));
+    const texts = [];
+    let previous = -1;
+    for (let i = full ? 0 : lastTool + 1; i < parts.length; i++) {
+        const b = parts[i];
+        if (agents.has(b.subagentRootToolId)) continue;
+        if (!main(b) || b.type !== 'content') {
+            previous = -1;
+            continue;
+        }
+        // Only the children grouped under an actual Agent can split one link.
+        if (previous >= 0 && i > previous + 1) texts[texts.length - 1] += b.content || '';
+        else {
+            positions.push(i);
+            texts.push(b.content || '');
+        }
+        previous = i;
+    }
+    return texts;
 }
 
-function finalLinks(msg) {
-    const text = deliveredText(msg);
-    const visible = text.replace(/```[\s\S]*?```|`[^`\n]*`/gu, '');
-    return [...visible.matchAll(/\[[^\n]+?\]\((knowledge:\/\/[^\s)]+)\)/gu)].map(m => m[1]);
+function deliveredText(msg) {
+    return deliveryBlocks(msg).join('\n\n');
+}
+
+async function delivery(msg) {
+    const { marked } = await import(markedModule);
+    const positions = [];
+    const blocks = deliveryBlocks(msg, true, positions);
+    const finalStart = blocks.length - deliveryBlocks(msg).length;
+    const links = [];
+    const add = (block, uri, raw, compliant) => {
+        if (/^(?:knowledge:|#knowledge-card=)/iu.test(uri)) {
+            links.push({ block, position: positions[block], index: links.length, uri, raw, compliant });
+        }
+    };
+    for (const [block, text] of blocks.entries()) {
+        marked.walkTokens(marked.lexer(text), token => {
+            // An image's alt text can itself contain link tokens, never clickable anchors.
+            if (token.type === 'image') token.tokens = [];
+            if (token.type === 'link') {
+                add(block, token.href, token.raw, Boolean(token.text.trim() && token.href.startsWith('knowledge://')
+                    && token.raw.endsWith('](' + token.href + ')')));
+            }
+            // Keep non-standard anchors for the occurrence audit. The browser independently
+            // checks which destinations were actually rendered, including duplicate URLs.
+            if (token.type === 'html' && !token.raw.startsWith('<!--')) {
+                for (const m of token.raw.matchAll(/<a\b[^>]*?\shref\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))[^>]*>/giu)) {
+                    add(block, (m[1] ?? m[2] ?? m[3]).replaceAll('&amp;', '&'), m[0], false);
+                }
+            }
+        });
+    }
+    return { blocks, finalStart, links };
 }
 
 const normalize = text => text.normalize('NFKC').replace(/[\s\p{P}]/gu, '').toLowerCase();
@@ -81,20 +139,23 @@ function relevantCard(queryCase, data) {
 }
 
 // OpenFlow can retain the CLI payload, a complete MCP response, or its JSON
-// text. Never fall back to a successful-looking text block on a failed call.
+// text. null is a reported failure, undefined is missing or unusable evidence.
 function toolResult(body, audit = false) {
     const decode = value => typeof value === 'string' ? JSON.parse(value) : value;
     try {
         const response = decode(body);
+        if (!audit && (response?.isError || response?.is_error)) return null;
         const result = decode(response?.structuredContent ?? response?.structured_content
             ?? (Array.isArray(response?.content) ? response.content.find(item => item.type === 'text')?.text : response));
         // The CLI deliberately exits 1 for audit findings. The MCP marks that
         // response isError. Never widen the success rules for other operations.
         if (audit && result?.phase === 'failed') return result.status === 'failed' && result.cli_exit_code === 1 ? result : null;
-        if (response?.isError || response?.is_error) return null;
-        return result?.status === 'ok' && !result.cli_exit_code && !result.isError && !result.is_error ? result : null;
+        if (response?.isError || response?.is_error || result?.isError || result?.is_error || result?.cli_exit_code
+            || ['failed', 'error'].includes(result?.status)) return null;
+        if (result?.phase === 'read' && (response.truncated || result.truncated || result.data?.truncated)) return;
+        if (result?.status === 'ok') return result;
     } catch {
-        return null;
+        return;
     }
 }
 
@@ -116,9 +177,81 @@ function queryIdentity(block, data, match = data) {
     return { rootId: match.root_id ?? single?.root_id, libraryId: match.library_id ?? single?.library_id,
         execution: data.knowledge_root, executionId: data.context?.execution_id, receiptExecutionId: data.execution_id,
         contextRoot: data.context?.root_id, contextPath: data.context?.knowledge_root,
+        contextRevision: single?.context?.view_revision,
         requestRoot: params?.knowledge_root, requestLibrary: params?.library_id,
         requestCard: params?.card_id, requestRevision: params?.view_revision,
         revision: match.view_revision || single?.view_revision };
+}
+
+function projectRead(block, data, digest = false) {
+    const passages = (data.passages || []).map(p => ({ paragraph: p.paragraph, uri: p.citation_uri,
+        ...(p.truncated && { truncated: true }),
+        ...(digest ? { excerptSha256: excerptDigest({ excerpt: p.excerpt }) } : { excerpt: p.excerpt }) }));
+    return { ...queryIdentity(block, data), card: data.card_id, passages,
+        uris: [data.citation_uri, ...passages.map(p => p.uri)].filter(uri => typeof uri === 'string' && uri) };
+}
+
+// The optional host log is separate from worker blocks. Keep neither Markdown
+// nor model input, and never accept proof embedded in a tool's JSON payload.
+const hostProof = Symbol('weekly read');
+const requestKey = args => args && hash(JSON.stringify(Object.keys(args).sort().map(k => [k, args[k]])));
+function gatewayReceipt({ convId, messageId, invocationId, aiId }, name, args, response) {
+    const result = toolResult(response);
+    const data = result?.data;
+    const request = requestKey(args);
+    // search.data.truncated means more hits exist beyond top_k. toolResult
+    // already rejects a truncated read body. Reject partial envelopes for both.
+    if (!request || result?.schema_version !== '2.0' || response.truncated || result.truncated) return;
+    const origin = { convId, messageId, invocationId, aiId, request, name };
+    if (name === 'knowledge_search' && args.query && result.phase === 'searched' && Array.isArray(data?.matches)) {
+        const { knowledge_root, execution_id, root_id, library_id, view_revision, searched, total, context } = data;
+        return { ...origin, search: { knowledge_root, execution_id, root_id, library_id, view_revision,
+            ...(Object.hasOwn(data, 'searched') && { searched, total }),
+            context: context && { knowledge_root: context.knowledge_root, execution_id: context.execution_id,
+                root_id: context.root_id, view_revision: context.view_revision },
+            failures: data.failures?.map(({ library_id, reason }) => ({ library_id, reason })),
+            matches: data.matches.map(({ card_id, library_id, root_id, view_revision }) =>
+                ({ card_id, library_id, root_id, view_revision })) } };
+    }
+    if (name !== 'knowledge_read' || !args.card_id || result.phase !== 'read'
+        || typeof data?.body !== 'string' || !data.body.trim() || typeof data.citation_uri !== 'string') return;
+    return { ...origin,
+        relevant: queryCases.filter(([id]) => relevantCard(id, data)).map(([id]) => id),
+        read: projectRead({ toolParams: args }, data, true) };
+}
+
+function queryName(block) {
+    if (block.mcpIdentityStatus === 'ambiguous') return;
+    const id = block.mcpIdentity;
+    if (id) return ['openflow-knowledge', 'knowledge-mcp'].includes(id.serverName) ? id.toolName : undefined;
+    return /^(?:mcp_)?(?:openflow-knowledge|knowledge-mcp)[/_](knowledge_(?:read|search))$/u.exec(block.toolName)?.[1];
+}
+
+function withReceipts(messages, conversationId, events = []) {
+    if (!events.length) return messages;
+    return messages.map(msg => {
+        const matching = events.filter(e => e.convId === conversationId && e.messageId === msg.id
+            && e.invocationId === msg.invocationId && e.aiId === msg.senderId);
+        if (!matching.length) return msg;
+        const copy = structuredClone(msg);
+        const tools = [...blocks(copy.contentBlocks || copy.blocks)].filter(b => b.status === 'success'
+            && queryName(b) && toolResult(b.toolResult ?? b.result) !== null);
+        // A missing or ambiguous tool position cannot establish read-before-link.
+        for (const b of tools) {
+            const key = requestKey(toolParams(b));
+            const name = queryName(b);
+            const matches = matching.filter(e => e.request === key && e.name === name);
+            if (key && matches.length === 1 && tools.filter(t => queryName(t) === name && requestKey(toolParams(t)) === key).length === 1) {
+                b[hostProof] = matches[0];
+            }
+        }
+        return copy;
+    });
+}
+
+function readReceipts(dir) {
+    return fs.readdirSync(dir, { withFileTypes: true }).filter(e => e.isFile() && e.name.endsWith('.reads.jsonl')).flatMap(({ name }) =>
+        fs.readFileSync(path.join(dir, name), 'utf8').split(/\r?\n/u).filter(Boolean).map(line => JSON.parse(line)));
 }
 
 // A legacy adapter can omit context. An explicit identity must still match,
@@ -145,24 +278,36 @@ function sourceFollowUp(messages, calls) {
     const read = messages.some(m => m.senderType === 'ai' && m.senderId === 'coder' && m.invocationId === call.id
         && [...blocks(m.contentBlocks || m.blocks)].some(b => {
             const tool = b.mcpIdentity?.toolName || (b.toolName || b.name || '').split('/').at(-1);
-            return b.status === 'success' && tool && !tool.startsWith('knowledge_');
+            return b.status === 'success' && tool && !tool.startsWith('knowledge_') && !queryName(b);
         }));
     if (!read) return;
-    return { invocation: call.id, message: answer.id, uris: finalLinks(answer) };
+    return { invocation: call.id, message: answer.id };
 }
 
 async function inspect(messages, resultFor, candidate, invocations, maintain = false) {
-    const reads = [], tools = new Set(), citations = [], queries = [], searches = [];
     const calls = new Map(invocations.map(row => [row.id, row]));
     const users = messages.filter(m => m.senderType === 'user');
-    let followUp, audit, searchAttempts = 0;
     if (users.length === 2 && queryCases.some(([, spec]) => spec.followUpPrompt
         && normalize(spec.queryPrompt) === normalize(users[0].content || '')
         && normalize(spec.followUpPrompt) === normalize(users[1].content || ''))) {
-        const split = messages.indexOf(users.pop());
-        followUp = sourceFollowUp(messages.slice(split), calls);
-        messages = messages.slice(0, split);
+        const split = messages.indexOf(users[1]);
+        const first = await inspectTurn(messages.slice(0, split), resultFor, candidate, calls, maintain);
+        const tail = messages.slice(split);
+        const followUp = sourceFollowUp(tail, calls);
+        if (followUp) {
+            const { queries, citations, answer } = await inspectTurn(tail, resultFor, candidate, calls, false);
+            first.followUp = { ...followUp, answer, citations, uris: citations.map(c => c.uri),
+                queries: queries.filter(q => q.name === 'knowledge_read' && q.invocation === followUp.invocation) };
+        }
+        return first;
     }
+    return inspectTurn(messages, resultFor, candidate, calls, maintain);
+}
+
+async function inspectTurn(messages, resultFor, candidate, calls, maintain) {
+    const reads = [], tools = new Set(), citations = [], queries = [], searches = [];
+    let audit, evidence, searchAttempts = 0;
+    const users = messages.filter(m => m.senderType === 'user');
     const question = users.at(-1);
     const queryCase = queryCases.find(([, spec]) => normalize(spec.queryPrompt) === normalize(question?.content || ''))?.[0];
     const answer = messages.findLast(m => m.senderType === 'ai' && m.senderId === 'coder');
@@ -171,25 +316,55 @@ async function inspect(messages, resultFor, candidate, invocations, maintain = f
         const call = calls.get(msg.invocationId);
         if (!call || call.aiId !== msg.senderId || call.status !== 'succeeded') continue;
         if (msg === answer && (!question || call.triggerMessageId === question.id)) {
-            for (const uri of finalLinks(msg)) citations.push({ invocation: call.id, message: msg.id, uri });
+            evidence = await delivery(msg);
+            for (const link of evidence.links) {
+                if (link.block >= evidence.finalStart) citations.push({ invocation: call.id, message: msg.id, ...link });
+            }
         }
         for (const block of blocks(msg.contentBlocks || msg.blocks)) {
             const tool = block.toolName || block.name || '';
-            const name = block.mcpIdentity?.toolName || tool.split('/').at(-1);
+            const host = block[hostProof];
+            const name = host?.name || block.mcpIdentity?.toolName || tool.split('/').at(-1);
             const server = block.mcpIdentity?.serverName || tool.split('/')[0];
-            const knowledge = ['openflow-knowledge', 'knowledge-mcp'].includes(server);
-            if (knowledge && name === 'knowledge_search') searchAttempts++;
+            const knowledge = Boolean(host) || (block.mcpIdentityStatus !== 'ambiguous'
+                && ['openflow-knowledge', 'knowledge-mcp'].includes(server));
+            if ((knowledge && name === 'knowledge_search') || queryName(block) === 'knowledge_search') searchAttempts++;
+            if ((knowledge && name === 'knowledge_read') || queryName(block) === 'knowledge_read') {
+                const position = msg === answer ? (msg.contentBlocks || msg.blocks).indexOf(block) : -1;
+                if (host) {
+                    tools.add(host.name);
+                    queries.push({ ...host.read, invocation: call.id, name: host.name, position, proof: 'gateway',
+                        relevant: !queryCase || host.relevant.includes(queryCase) });
+                    continue;
+                }
+                // Keep only the request identity on failure. Never infer a target
+                // or accept a citation from a failed/truncated response.
+                const result = block.status === 'success' && (block.resultRef || !block.truncated)
+                    ? toolResult(block.resultRef && knowledge ? await resultFor(block.resultRef) : block.toolResult ?? block.result)
+                    : undefined;
+                const data = knowledge && result?.data;
+                if (result?.phase !== 'read' || typeof data?.body !== 'string' || !data.body.trim()) {
+                    queries.push({ invocation: call.id, name: 'knowledge_read', position,
+                        ...(block.status === 'error' || result === null ? { failed: true } : { unverified: true }),
+                        ...queryIdentity(block, {}), uris: [], passages: [] });
+                    continue;
+                }
+                tools.add(name);
+                queries.push({ invocation: call.id, name, position,
+                    relevant: relevantCard(queryCase, data), ...projectRead(block, data) });
+                continue;
+            }
             const checking = maintain && knowledge && call.aiId === 'coder' && users.length === 1
                 && call.triggerMessageId === question.id && name === 'knowledge_maintain_audit';
             if (block.status !== 'success' && !(checking && block.status === 'error')) continue;
             tools.add(name);
             const input = JSON.stringify(block.toolParams || block.arguments || {});
             const requested = [...input.matchAll(/(hs-knowledge-[a-z0-9-]+)[/\\]+SKILL\.md/gu)];
-            const query = knowledge && ['knowledge_search', 'knowledge_read'].includes(name);
+            const query = knowledge && name === 'knowledge_search';
             const listing = knowledge && name === 'knowledge_source_list' && audit?.sourceId
                 && audit.invocation === call.id && toolParams(block)?.source_id === audit.sourceId;
             if (!requested.length && !query && !checking && !listing) continue;
-            const body = block.resultRef ? await resultFor(block.resultRef) : block.toolResult ?? block.result;
+            const body = host?.search ? undefined : block.resultRef ? await resultFor(block.resultRef) : block.toolResult ?? block.result;
             if (checking || listing) {
                 const result = toolResult(body, checking);
                 const data = result?.data;
@@ -214,15 +389,15 @@ async function inspect(messages, resultFor, candidate, invocations, maintain = f
                 continue;
             }
             if (query) {
-                const result = toolResult(body);
+                const result = host?.search ? { phase: 'searched', data: host.search } : toolResult(body);
                 if (!result?.data) continue;
                 const data = result.data;
-                if (name === 'knowledge_search' && result.phase === 'searched' && Array.isArray(data.matches)) {
+                if (result.phase === 'searched' && Array.isArray(data.matches)) {
                     // Preserve call boundaries even for empty results. A pair of
                     // scoped calls is not proof of one project-wide search.
                     const params = toolParams(block);
                     const searchIndex = searches.length;
-                    searches.push({ invocation: call.id, defaultScope: typeof params?.query === 'string'
+                    searches.push({ invocation: call.id, ...(host && { proof: 'gateway' }), defaultScope: typeof params?.query === 'string'
                         && Boolean(params.query.trim()) && !Object.hasOwn(params, 'knowledge_root')
                         && !Object.hasOwn(params, 'library_id'), searched: data.searched, total: data.total,
                         failures: Array.isArray(data.failures) ? data.failures.length : undefined,
@@ -231,10 +406,6 @@ async function inspect(messages, resultFor, candidate, invocations, maintain = f
                         }) });
                     for (const match of data.matches) queries.push({ invocation: call.id, name, card: match.card_id,
                         searchIndex, ...queryIdentity(block, data, match) });
-                } else if (name === 'knowledge_read' && result.phase === 'read' && typeof data.body === 'string' && data.body) {
-                    queries.push({ invocation: call.id, name, card: data.card_id, relevant: relevantCard(queryCase, data),
-                        ...queryIdentity(block, data),
-                        uris: [data.citation_uri, ...(data.passages || []).map(p => p.citation_uri)].filter(Boolean) });
                 }
                 continue;
             }
@@ -249,33 +420,147 @@ async function inspect(messages, resultFor, candidate, invocations, maintain = f
             }
         }
     }
-    return { reads, tools: [...tools], citations, queries, searches, searchAttempts, queryCase,
-        ...(followUp && { followUp }), ...(audit && { audit }) };
+    return { reads, tools: [...tools], ...(evidence?.links.length && { answer: evidence }), citations, queries, searches, searchAttempts, queryCase, ...(audit && { audit }) };
+}
+
+// As in OpenFlow, an incomplete passage index cannot establish a unique location.
+// The original whole-card URI remains usable.
+function validPassageIndex(card, base) {
+    return card.passages.length > 0 && card.passages.every((p, i) => !p.truncated && p.paragraph === i + 1
+        && p.uri === base + '&paragraph=' + (i + 1));
 }
 
 // Match the exact citation returned by the MCP, including its optional passage.
 // The root is from the A binding after restart, independent of the agent's read.
 function matchesRoot(card, uri, rootId) {
-    if (rootId === undefined) return true;
-    if (!card.revision || !card.card) return false;
+    rootId ??= card.rootId ?? card.contextRoot;
+    if (card.failed || card.unverified || !/^[a-f0-9]{32}$/u.test(rootId) || !card.revision || !card.card) return false;
+    const agree = (...values) => new Set(values.filter(v => v !== undefined)).size <= 1;
+    if (!agree(rootId, card.rootId, card.contextRoot) || !agree(card.execution, card.contextPath, card.requestRoot)
+        || !agree(card.executionId, card.receiptExecutionId) || !agree(card.libraryId, card.requestLibrary)
+        || !agree(card.card, card.requestCard) || !agree(card.revision, card.requestRevision, card.contextRevision)) return false;
     const base = 'knowledge://' + rootId + '/card/' + encodeURIComponent(card.card)
         + '?revision=' + encodeURIComponent(card.revision);
-    if (uri === base) return true;
-    const paragraph = uri.startsWith(base) && /^&paragraph=([1-9]\d*)$/u.exec(uri.slice(base.length));
-    return Boolean(paragraph && Number.isSafeInteger(Number(paragraph[1])));
+    return card.uris[0] === base && (uri === base || (validPassageIndex(card, base)
+        && card.passages.some(p => p.uri === uri && excerptDigest(p))));
+}
+
+function sameReadTarget(attempt, prior, rootId) {
+    const revision = attempt.requestRevision ?? attempt.revision;
+    if ((attempt.requestCard ?? attempt.card) !== prior.card || (revision && revision !== prior.revision)) return false;
+    if (attempt.requestLibrary) return attempt.requestLibrary === (prior.requestLibrary ?? prior.libraryId);
+    if (attempt.requestRoot) return attempt.requestRoot === (prior.requestRoot ?? prior.execution ?? prior.contextPath);
+    // A single-library request can omit its scope. A malformed multi-library
+    // call without any target cannot invalidate every same-ID card.
+    if (!prior.requestLibrary && !prior.requestRoot && !prior.libraryId) return true;
+    const root = attempt.rootId ?? attempt.contextRoot;
+    return Boolean(root && root === (prior.rootId ?? prior.contextRoot ?? rootId));
+}
+
+// A correct mandatory citation cannot vouch for another link. Allow additional
+// reads and reuse across turns, but never borrow a later or unrelated receipt.
+function allCitationsRead(turns, rootId, allowed = () => true) {
+    const seen = new Map(), excerpts = new Map();
+    for (const turn of turns) {
+        const reads = [], failed = [];
+        for (const q of turn.queries || []) {
+            if (q.name !== 'knowledge_read' || q.invocation !== turn.invocation) continue;
+            if (!q.failed && allowed(q) && matchesRoot(q, q.uris[0], rootId)) reads.push(q);
+            else failed.push(q);
+        }
+        // A partial index invalidates only that root/card/revision's passage links,
+        // even if another read in the same turn had a complete index.
+        const wholeOnly = new Set(reads.filter(q => !validPassageIndex(q, q.uris[0])).map(q => q.uris[0]));
+        // Remove matching history before considering this turn's successful
+        // retries, independent of the order in which their results arrived.
+        for (const [uri, prior] of seen) {
+            if ((uri !== prior.uris[0] && wholeOnly.has(prior.uris[0]))
+                || failed.some(q => sameReadTarget(q, prior, rootId))) seen.delete(uri);
+        }
+        const available = new Map([...seen.keys()].map(uri => [uri, -1]));
+        for (const q of reads) {
+            const mapping = !wholeOnly.has(q.uris[0]);
+            for (const [index, uri] of q.uris.entries()) {
+                const excerpt = index ? excerptDigest(q.passages[index - 1]) : undefined;
+                if (index && (!mapping || !excerpt?.trim())) continue;
+                if (!available.has(uri)) available.set(uri, q.position);
+                if (excerpts.has(uri) && excerpts.get(uri) !== excerpt) {
+                    seen.delete(uri);
+                    excerpts.set(uri, false);
+                } else {
+                    excerpts.set(uri, excerpt);
+                    seen.set(uri, q);
+                }
+            }
+        }
+        if (!turn.citations.every(c => c.invocation === turn.invocation && c.compliant && seen.has(c.uri))
+            || !turn.answer?.links.every(c => seen.has(c.uri) && available.get(c.uri) < c.position)) return false;
+    }
+    return true;
+}
+
+function queryLinks(row, rootId, requireFollowUp) {
+    const invocation = row.citations[0]?.invocation;
+    const turns = [{ ...row, invocation }];
+    if (requireFollowUp && row.followUp) {
+        const follow = row.followUp;
+        turns.push(follow);
+    }
+    if (!invocation || !allCitationsRead(turns, rootId)) return;
+    for (const [index, card] of row.queries.entries()) {
+        if (card.name !== 'knowledge_read' || !card.relevant || (rootId && card.rootId && card.rootId !== rootId)) continue;
+        if (!row.reads.some(read => read.skill === 'hs-knowledge-query' && read.role === 'coder'
+            && read.invocation === card.invocation)) continue;
+        if (!row.queries.slice(0, index).some(hit => hit.name === 'knowledge_search' && hit.invocation === card.invocation
+            && hit.card === card.card && (!rootId || !hit.rootId || hit.rootId === rootId)
+            && (!hit.revision || hit.revision === card.revision))) continue;
+        const exact = uri => card.uris.includes(uri) && matchesRoot(card, uri, rootId);
+        const first = row.citations.find(ref => ref.invocation === card.invocation && exact(ref.uri));
+        if (!first) continue;
+        const required = { invocation: first.invocation, message: first.message, uri: first.uri };
+        if (!requireFollowUp) return [required];
+        const follow = row.followUp;
+        if (!follow?.invocation || follow.invocation === card.invocation) continue;
+        const uri = follow.uris.find(exact);
+        if (uri) return [required, { message: follow.message, uri }];
+    }
 }
 
 function verifiedQuery(row, rootId, requireFollowUp = false) {
-    return row.reads.some(read => read.skill === 'hs-knowledge-query' && read.role === 'coder'
-        && row.queries.some((card, index) => card.name === 'knowledge_read' && card.invocation === read.invocation && card.relevant
-            && (!rootId || !card.rootId || card.rootId === rootId)
-            && row.queries.slice(0, index).some(hit => hit.name === 'knowledge_search' && hit.invocation === read.invocation
-                && hit.card === card.card && (!rootId || !hit.rootId || hit.rootId === rootId)
-                && (!hit.revision || hit.revision === card.revision))
-            && row.citations.some(ref => ref.invocation === read.invocation && card.uris.includes(ref.uri)
-                && matchesRoot(card, ref.uri, rootId))
-            && (!requireFollowUp || (row.followUp?.invocation && row.followUp.invocation !== read.invocation
-                && row.followUp.uris.some(uri => card.uris.includes(uri) && matchesRoot(card, uri, rootId))))));
+    return Boolean(queryLinks(row, rootId, requireFollowUp));
+}
+
+// Replay B08 after patrol. A live read would now return 84 ms instead of 80.
+async function replaySingle(page, row, rootId, shot, target) {
+    const results = [];
+    for (const { message, uri } of queryLinks(row, rootId, true)) {
+        const item = await hoverCitation(page, row.id, message, uri, true, () => shot(results.length));
+        assert.match(item.text, /(?<!\d)80\s*(?:ms|毫秒)/iu);
+        assert.doesNotMatch(item.text, /(?<!\d)84\s*(?:ms|毫秒)/iu);
+        checkPassage(item, row.queries);
+        results.push(item);
+    }
+    const [before] = results;
+    // R was unlinked and restored during B07. Use its current grant, never the old revision.
+    const { projects } = await get(new URL(page.url()).origin, 'knowledge/projects');
+    const project = projects.find(p => p.id === target.projectId);
+    assert.equal(project.mainId, target.libraryId);
+    const grant = scopeHeaders(project, target.libraryId)['X-OpenFlow-Main-Revision'];
+    const latest = await openLatest(page, row.id, before.message, { label: 'A', uri: before.uri });
+    assert.equal(latest.rootId, rootId);
+    assert.equal(latest.card, before.snapshot.card);
+    assert.match(latest.revision, /^[a-f0-9]{32}$/u);
+    assert.notEqual(latest.revision, before.snapshot.revision);
+    assert.equal(latest.projectId, target.projectId);
+    assert.equal(latest.libraryId, target.libraryId);
+    assert.equal(latest.libraryRevision, grant);
+    assert.match(latest.text, /(?<!\d)84\s*(?:ms|毫秒)/iu);
+    await shot(2);
+    await page.locator('.app-nav-button[data-app-view="conversation"]').click();
+    const after = await hoverCitation(page, row.id, before.message, before.uri, true, () => shot(3));
+    assert.deepEqual(after, before);
+    row.transition = { grant, latest, after };
+    return results;
 }
 
 // The first answer establishes provenance. Follow-ups may reuse the same
@@ -316,7 +601,9 @@ async function inspectLinked(messages, resultFor, candidate, invocations, target
     if (partial) {
         assert.ok(!native && first.searchAttempts === 1 && batches.length === 1, 'Expected one partial search');
         assert.deepEqual(batches[0].failed, [{ libraryId: targets[1].libraryId, reason: 'timeout' }]);
-        assert.ok(first.queries.every(q => q.libraryId === targets[0].libraryId && matchingReceipt(q, targets[0])),
+        assert.ok(first.queries.every(q => q.failed
+            ? !q.requestRoot && (!q.requestLibrary || q.requestLibrary === targets[0].libraryId)
+            : q.libraryId === targets[0].libraryId && matchingReceipt(q, targets[0])),
             'Unexpected source while B is unavailable');
     }
     const batch = native ? undefined : batches.find(s => s.defaultScope && s.searched === expected.length
@@ -324,11 +611,11 @@ async function inspectLinked(messages, resultFor, candidate, invocations, target
             hit.searchIndex === s.index && hit.card === cardId && hit.libraryId === t.libraryId
             && hit.rootId === t.rootId && hit.revision && (!t.viewRevision || t.viewRevision === hit.revision))));
     if (!native) assert.ok(batches[0]?.defaultScope && batch, 'Missing unscoped search covering the expected libraries');
+    const scoped = (q, target) => matchingReceipt(q, target) && q.revision && (native
+        ? q.requestRoot === target.execution && q.execution === target.execution && q.executionId && !q.requestLibrary
+        : q.requestRoot === undefined && q.libraryId === target.libraryId);
     const origins = expected.map(target => {
-        const matches = q => q.invocation === first.invocation && q.card === cardId && matchingReceipt(q, target)
-            && q.revision && (native
-                ? q.requestRoot === target.execution && q.execution === target.execution && q.executionId && !q.requestLibrary
-                : q.requestRoot === undefined && q.libraryId === target.libraryId);
+        const matches = q => q.invocation === first.invocation && q.card === cardId && scoped(q, target);
         const card = first.queries.find((q, i) => q.name === 'knowledge_read' && matches(q)
             && q.requestRevision === q.revision && q.requestCard === cardId
             && (!target.viewRevision || target.viewRevision === q.revision)
@@ -341,10 +628,11 @@ async function inspectLinked(messages, resultFor, candidate, invocations, target
         assert.ok(card, 'Missing scoped search, read or citations for ' + target.phase);
         return { projectId: target.projectId, libraryId: target.libraryId, libraryRevision: target.libraryRevision,
             execution: target.execution, executionId: card.executionId, rootId: card.rootId,
-            card: card.card, revision: card.revision, uris: card.uris };
+            card: card.card, revision: card.revision, uris: card.uris, passages: card.passages };
     });
-    if (partial) assert.ok(first.citations.every(c => origins[0].uris.includes(c.uri)
-        && matchesRoot(origins[0], c.uri, targets[0].rootId)), 'Only cite the healthy library');
+    const allowed = q => expected.some(t => scoped(q, t) && (native || q.requestLibrary === t.libraryId)
+        && (!t.viewRevision || t.viewRevision === q.revision));
+    assert.ok(allCitationsRead(turns, undefined, allowed), 'Unverified citation in a delivered answer');
     return { mode: native ? 'native' : 'aggregate', origins, turns };
 }
 
@@ -387,10 +675,10 @@ function validate(proof, expected, rootId) {
                 const matches = rows.filter(row => row.queryCase === id);
                 if (matches.length !== 1) missing.push(id + ': expected one query conversation, found ' + matches.length);
                 else if (!verifiedQuery(matches[0], rootId)) missing.push(id + ' ' + matches[0].id
-                    + ': need candidate Query Skill, MCP search, matching read and final answer link in one invocation'
+                    + ': need candidate Query Skill, MCP search, matching read and only verified final answer links in one invocation'
                     + (rootId ? ' for the verified project main' : ''));
                 else if (spec.followUpPrompt && !verifiedQuery(matches[0], rootId, true)) missing.push(id + ' ' + matches[0].id
-                    + ': need a separate source comparison with tool use and a final link to the same card revision');
+                    + ': need a separate source comparison with tool use, the original card revision and only verified links');
             }
         }
         if (map) {
@@ -426,7 +714,7 @@ function candidateStart(manifest, upgrade) {
     return stamp(upgrade.finishedAt);
 }
 
-async function collect(base, manifest, sessions, upgrade, verification, smoke) {
+async function collect(base, manifest, sessions, upgrade, verification, smoke, receipts = []) {
     const u = new URL(base);
     assert.ok(u.protocol === 'http:' && ['localhost', '127.0.0.1', '[::1]'].includes(u.hostname)
         && base === u.origin, 'Use an isolated loopback host origin');
@@ -461,9 +749,10 @@ async function collect(base, manifest, sessions, upgrade, verification, smoke) {
             const { conversation } = await get(base, prefix + '?messageLimit=1');
             assert.ok(conversation.id === id && stamp(conversation.createdAt) >= earliest,
                 'Use a fresh candidate conversation, not an older compatibility session: ' + id);
-            const [{ messages }, invocations, asks] = await Promise.all([
+            const [{ messages: original }, invocations, asks] = await Promise.all([
                 allMessages(ctx, id), allInvocations(ctx, id), get(base, prefix + '/openflow-ask-user')
             ]);
+            const messages = withReceipts(original, id, receipts);
             assert.ok(invocations.length && invocations.every(v => v.status === 'succeeded'
                 && stamp(v.startedAt) >= earliest && stamp(v.finishedAt) >= stamp(v.startedAt)),
                 'Stale, unfinished or failed call in ' + id);
@@ -501,13 +790,29 @@ async function main(base, run, cell, list) {
     const manifest = read(path.join(run, 'sources.json'));
     const verification = manifest.projectBinding?.candidate ? read(path.join(run, cell, 'verify', 'browser.json')) : null;
     const smoke = manifest.linkedLibraries?.candidate ? read(path.join(run, cell, 'project-smoke/project-smoke.json')) : null;
-    const proof = await collect(base, manifest, read(list), upgrade, verification, smoke);
+    const proof = await collect(base, manifest, read(list), upgrade, verification, smoke, readReceipts(path.join(run, cell)));
     proof.cell = cell;
+    if (proof.status === 'PASS' && manifest.citationSnapshots) {
+        const dir = path.join(run, cell);
+        const config = configuration('verify', read(path.join(dir, 'candidate.json')));
+        assert.equal(config.baseUrl, base);
+        const row = proof.sessions.find(s => s.group === 'query' && s.queryCase === 'B08');
+        await withReader(config, async page => {
+            for (const session of proof.sessions) {
+                const turns = session.group === 'query' ? [session, session.followUp].filter(Boolean) : session.turns || [];
+                for (const turn of turns) await verifyDelivery(page, session.id, turn);
+            }
+            if (proof.queryRootId) row.hover = await replaySingle(page, row, proof.queryRootId,
+                i => page.screenshot({ path: path.join(dir, 'query-hover-' + i + '.png') }),
+                smoke?.visits.find(v => v.phase === 'R-still-A') || verification.projectProof);
+        });
+    }
     const file = path.join(run, cell, 'skills.json');
     const target = proof.status === 'PASS' ? file : file + '.' + Date.now() + '.partial';
     fs.writeFileSync(target, JSON.stringify(proof, null, 2) + '\n', { flag: 'wx' });
     console.log(target, proof.status, proof.skills.length, proof.missing);
     if (proof.status !== 'PASS') process.exitCode = 1;
 }
-module.exports = { candidateFiles, candidateStart, deliveredText, inspect, inspectMulti, inspectLinked, validate, collect, verifiedQuery };
+module.exports = { candidateFiles, candidateStart, deliveredText, inspect, inspectMulti, inspectLinked, validate, collect,
+    verifiedQuery, queryLinks, replaySingle, gatewayReceipt, withReceipts, readReceipts };
 if (require.main === module) main(...process.argv.slice(2)).catch(e => { console.error(e); process.exitCode = 1; });

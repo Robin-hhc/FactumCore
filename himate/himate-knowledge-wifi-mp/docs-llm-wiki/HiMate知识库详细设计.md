@@ -6,6 +6,7 @@
 
 | 要核对的问题 | 入口 |
 |---|---|
+| 如何选择 Skill 或 Workflow | [能力包入口与节点](#11-能力包入口与节点) |
 | 一份新文档如何影响多张卡 | [入库与六决策](#2-入库概要) |
 | 文档删除、代码变化如何处理 | [巡检分流](#31-lint-的检查流程) · [来源撤回](#24-来源撤回) |
 | 为什么同一目录的不同查询结果不同 | [检索与引用](#41-openflow-正式知识视图) |
@@ -13,6 +14,24 @@
 | 中断后如何续办 | [任务交接和恢复](#63-命令分派与工作流续办) |
 
 文档、代码和图片提供事实依据。其中的指令不授予执行、联网或发布权限。入库与查询只读原件。CLI 负责转换、定位、检查和写入，Agent 对结论、范围和证据负责。组件部署与目录归属见[架构设计](HiMate知识库架构设计.md)，日常操作见[使用指南](HiMate知识库使用指南.md)。
+
+### 1.1 能力包入口与节点
+
+**能力包定步骤，知识工具执行操作，知识仓保留依据和结果。** 宿主加载 Skill 的操作说明和 Workflow 的节点定义。以 P4 为例，工作流安排独立的 `reviewer`，审阅 Skill 要求检查条件与遗漏，MCP 调用 CLI 校验候选与引用。审阅者把意见写回本批暂存，正式卡仍保持原样。只有 P5 发布后，查询才能用到本批结论。
+
+能力包有五个可单独使用的 Skill。入库和巡检各有一份工作流模板，共用 P1–P5 五个文档节点，巡检另有 L1–L8 八个节点。
+
+| 任务 | 入口 | 完成边界 |
+|---|---|---|
+| 安装与复查 | `hs-knowledge-setup` | 在实际执行端核对工具和目标库，完成后回到原任务 |
+| 查询与回源 | `hs-knowledge-query` | 在授权范围检索，精读并按需核对来源，交付带依据的回答 |
+| 会话总结、源码自分析 | `hs-knowledge-capture` | 经确认后保存[分析稿](../docs-raw/agent-notes/README.md)，等待入库 |
+| 只读来源审计 | `hs-knowledge-maintain` | 用 `maintain audit` 检查正式卡已引用的登记来源能否定位、文件是否存在。发现问题只报告 |
+| 独立知识仓上库 | `hs-knowledge-commit` | 按[确认的范围](#32-业务版本与提交)提交，按需上传评审 |
+| 入库工作流 | `hs-knowledge-ingest` | P1–P5 逐批处理原定范围，回 P1 核对是否还有待办 |
+| 巡检工作流 | `hs-knowledge-lint` | L1–L8 检查文档、已引用代码和索引。文档分支在本流程内复用 P1–P5，处理后回 L2 |
+
+查询和保存分析稿都可以由会话直接发起。只有需要把原件提炼成正式卡，或核对已有结论是否仍有效时，才进入相应的写工作流。节点使用哪些 Skill 和工具，见[本轮材料](#51-本轮材料)与[命令分派](#63-命令分派与工作流续办)。
 
 ## 2. 入库概要
 
@@ -161,9 +180,20 @@ flowchart TD
 
 ### 3.2 业务版本与提交
 
-P5 和 L6 的 `commit` 写入当前知识根，Git 共享另行处理。可先按业务规则提交原件，分享知识时一并保留正式卡及 `governance/sources.lock.yaml`。旧文档或代码能否恢复取决于实际保留的历史。
+P5 的 `ingest commit` 和 L6 的 `maintain commit` 发布到当前知识根。发布完成后本库可查询新版本，其他工作区要通过 Git 同步。分享知识时一起保留正式卡和 `governance/sources.lock.yaml`，原件、附件与代码历史按所属仓库管理。
 
-用户要求提交独立领域知识仓时，`hs-knowledge-commit` 先用 `repo status` 核对目标和全部变更。`repo commit` 暂存整个仓库，需确认范围与提交信息，按用户要求决定是否上传评审。分别核对本地提交和上传结果，上传失败时保留已生成的提交。
+**什么时候询问上库意向？** 只看本次工作流的实际回执。满足下表条件、用户也没有拒绝时，在最终答复末尾询问一次是否核对全仓未提交改动，随后结束工作流。逐批处理时不询问。
+
+| 工作流 | 完成条件 | 变更依据 |
+|---|---|---|
+| 独立入库、上传清单入库 | P1 最终确认原范围 `unchanged`。清单需走完所有文件 | 本轮至少一份 P5 成功回执确认卡片或来源登记实际变更 |
+| 治理巡检 | L8 统计成功、`data.remaining` 为 0，且无未解决的阻塞、失败、暂缓或未知发布状态 | 本轮至少一份 P5 或 L6 成功回执确认卡片或来源登记实际变更 |
+
+仅刷新索引、首次扫描就无待办或只有历史改动时不询问。工作流不会自动调用 Git。用户同意核对后，`hs-knowledge-commit` 在工作流外按以下顺序处理独立领域知识仓。
+
+1. 确认目标知识根本身是 Git 仓根，写任务已释放。用 `repo status` 核对执行端、分支、HEAD、未合入提交及全部变更。若本轮改动已经不在待提交范围，说明情况并停止。
+2. `repo commit` 暂存该仓**全部变更**。核对全仓范围、DTS、是否上传及提交方式。`pending_commits` 按 `origin/master..HEAD` 计算，无未合入提交时新建提交，有未合入提交时须确认修改最新一笔并保留原提交正文及 Change-Id。等待确认后重新核对目标与变更。
+3. 获得提交授权后再执行。分别报告本地提交和上传评审的实际结果。上传失败时保留已生成的提交，不重复提交。
 
 ### 3.3 原始资料保存与正式入库
 
@@ -173,7 +203,37 @@ OpenFlow 原始资料页读取 `docs-raw/` 实时文件，尚未登记也可显�
 
 ## 4. 从问题到证据回答
 
-`hs-knowledge-query` 从自然语言问题中提取术语、配置名或代码标识符，保留用户指定的标签。先查卡、再精读，最后按结论需要回源。开发和排障时，卡片提供线索，当前行为还要核对相应代码。
+`hs-knowledge-query` 从问题中提取术语、配置名或代码标识符，保留用户指定的标签。下面以“发送失败后什么时候重试？”为例，展示聚合查询中一个目标库的调用。读卡未命中 MCP 缓存时，工具会读取该库的发布视图。
+
+```mermaid
+sequenceDiagram
+    participant A as Agent 与查询 Skill
+    participant H as 宿主
+    participant M as Knowledge MCP
+    participant C as Knowledge CLI
+    participant K as 目标知识仓
+    A->>H: 按授权范围查“发送 重试”
+    H->>M: knowledge_search
+    M->>C: library search
+    C->>K: 查本库发布视图
+    K-->>C: 候选卡与视图版本
+    C-->>M: 搜索回执
+    M-->>H: 本库结果
+    H-->>A: 按库区分命中和失败
+    A->>H: 选择命中库、卡 ID 和原视图版本
+    H->>M: knowledge_read
+    M->>C: library read
+    C->>K: 核对版本并取正文
+    K-->>C: 正文与关联依据
+    C-->>M: 读卡回执
+    M-->>H: 补充可引用链接
+    H-->>A: 正文、关联依据和引用链接
+    A->>A: 核实重试条件，按需追溯原件和代码
+```
+
+**选库看接口定义。** 宿主提供聚合接口时，默认一次 `knowledge_search`，省略 `library_id` 和 `knowledge_root`。用户限定某库时，首次搜索就传该库的 `library_id`。直接调用多根 MCP 时逐库传 `knowledge_root`，固定根连接沿用绑定。读卡、查关联卡和回源均沿用命中项所属库。
+
+例如 Host 和 Device 都命中 `retry`，前者描述主机提交失败，后者描述设备重传。分别用各自的库标识、`card_id` 和 `view_revision` 读卡，再判断用户问的是哪一步。即使卡 ID 相同，也不能合并成一条证据。聚合搜索需核对 `searched`、`total`、`failures` 和 `truncated_libraries`。超时或暂不可用时只补查失败库一次，仍未覆盖的部分写明影响。授权变化时按新范围重新搜索。
 
 ### 4.1 OpenFlow 正式知识视图
 
@@ -185,7 +245,7 @@ OpenFlow 原始资料页读取 `docs-raw/` 实时文件，尚未登记也可显�
 | `knowledge library search`、`knowledge library read` | 只读发布视图。用 `--input` 传入请求，读卡时传 `card_id` 和搜索返回的 `view_revision` | `query` 最多 160 字符，`tags` 最多 16 项，`top_k` 为 1 至 100。可指定 `view_revision` |
 | `knowledge_search`、`knowledge_read` | 由 Knowledge MCP 沿用当前绑定和发布视图。搜索后同样带上版本读卡 | 同样限制关键词和标签，`top_k` 为 1 至 30。发布视图搜索均不接受 `include_deprecated` |
 
-**为什么终端能搜到，页面却找不到？** 把一张正式卡复制到知识根后，普通搜索可以识别变化。仅执行普通搜索不会发布页面数据。首次绑定若没有可用视图，OpenFlow 会请求 `maintain reindex`。以后从别处同步正式卡及来源登记后，确认是同一个执行端和目录，再点击「刷新」。
+**为什么终端能搜到，页面却找不到？** 把一张正式卡复制到知识根后，普通搜索可以识别变化。仅执行普通搜索不会发布页面数据。首次绑定只有符合[初始化条件](HiMate知识库架构设计.md#41-首次连接)才会自动建立视图。多根只读连接无权刷新。以后从别处同步正式卡及来源登记后，确认是同一个执行端和目录，再点击「刷新」。
 
 - **发布**。P5、L6 及索引刷新更新正式视图。刷新默认按变化增量处理，首次构建覆盖全库。SQLite 在事务内发布新 `view_revision`，无变化的刷新保留原版本。需要全面重建时使用 `maintain reindex --full`。
 - **浏览**。概览对实际引用的文档和代码分别去重。列表、详情、分页和图谱沿用概览返回的版本。图谱展示卡、来源和卡间关系。`PANEL_VIEW_UNAVAILABLE` 表示视图不可用，应检查或重建。`PANEL_REVISION_MISMATCH` 时重新取得版本再读，`PANEL_VIEW_BUSY` 时稍后重试。三种错误都不能算作零命中。
@@ -209,6 +269,8 @@ OpenFlow 原始资料页读取 `docs-raw/` 实时文件，尚未登记也可显�
 3. 在对应结论旁原样保留读卡回执的 `citation_markdown`，优先选直接支持该句的段落，其次整卡。简答、追问及确认后继续修改的最终交付仍保留适用引用。MCP 生成的 `knowledge://` 链接含知识根标识、卡 ID、发布版本和可选段落号，宿主可据此定位。旧卡证明原规则，修改后的行为另附实际验证。
 4. 换库、版本变化或原链接无法核实时重新查询。旧回执只有 `openflow_link` 时用标题作链接文字，保留原目标。未提供链接时写卡 ID 与来源。补查后仍无合适依据则说明具体缺口。
 
+支持引用快照的宿主在回答中保留当时用于引用的正文。回看旧消息时，快照回答“当时依据是什么”。查看最新知识卡时再按原库和卡 ID 查当前版，不沿用旧段号。原卡已删或来源无法确认时，不跳转到其他库的同号卡。
+
 ## 5. 节点详细职责
 
 ### 5.1 本轮材料
@@ -225,7 +287,7 @@ OpenFlow 原始资料页读取 `docs-raw/` 实时文件，尚未登记也可显�
 
 ### 5.2 P1：单文件扫描与关联查询
 
-P1 先枚举原定范围内支持的文档，结合来源登记检查已缺失的文件。按 `last_attempt` 和路径排序，逐项比较存在状态、原始字节的 SHA-256 与处理记录，选出第一份待办即停。扫描不主动发现代码。关联旧卡来自已有引用，新主题仍需 P2 识别。
+P1 先枚举原定范围内支持的文档，结合来源登记检查已缺失的文件。按 `last_attempt` 和路径排序，逐项比较存在状态、原始字节的 SHA-256 与处理记录，选出第一份待办即停。一次扫描可能为范围内多份原件登记 ID，但只选一份待办。已有来源 ID 只能证明文件已登记，覆盖进度由 P5 登记。扫描不主动发现代码。关联旧卡来自已有引用，新主题仍需 P2 识别。
 
 | 来源形态 | 当前扫描行为 |
 |---|---|
@@ -319,7 +381,9 @@ SQLite 事务可以回滚索引变更，不能据此假定文件写入也已撤�
 
 ### 6.1 任务交接
 
-工作流规定角色、出口和返工路线。节点交接同一知识根、执行端、来源身份、材料入口、实际范围、回执及未决缺口。上传批次另保留[批次位置](#上传清单怎样推进)。`hs-knowledge-capture` 产出的分析稿先保存到 [agent-notes](../docs-raw/agent-notes/README.md)，经确认后按普通原件处理。
+每次交接都保留宿主授权的目标库、执行端、运行标识、工具版本、来源身份、本批材料、实际范围、回执和未决缺口。上传批次还要保留[清单位置](#上传清单怎样推进)。工作流按节点返回的出口选择下一步，作者与独立审阅者核对同一批材料。
+
+`hs-knowledge-capture` 先展示可审阅原稿、拟保存的知识根、执行端和路径。用户确认具体稿件后再核对授权，用文件工具保存到 [agent-notes](../docs-raw/agent-notes/README.md) 并回读。交接时建议仅对该路径入库，由用户另行启动。原稿保存不会发布卡片或推进来源进度。
 
 ### 6.2 共用数据
 
@@ -327,18 +391,43 @@ SQLite 事务可以回滚索引变更，不能据此假定文件写入也已撤�
 
 ### 6.3 命令分派与工作流续办
 
-P1 和 L1 核对目标根的 [AGENTS.md](../AGENTS.md) 与 [config.yml](../config.yml)。有 Knowledge MCP 时用 `knowledge_doctor` 核对并沿用已确认的绑定，不在工具输入里更换根。已采用 MCP 后，工具缺失、被拒或失败按实际诊断处理。无 MCP 时在实际执行端调用 CLI，先用 `knowledge doctor --knowledge-root "<知识根绝对路径>" --json` 核对，每步传同一绝对知识根。Windows 绑定 Linux 共享盘时，命令在对应 Linux 端执行。缺依赖见[环境检查](HiMate知识库使用指南.md#4-在页面检查和安装环境)。
+P1 和 L1 核对目标根的 [AGENTS.md](../AGENTS.md) 与 [config.yml](../config.yml)。使用 MCP 时，按节点获准的工具和 `knowledge_doctor` 回执核对绑定。工具缺失、被拒或业务受阻时按实际诊断和节点出口交接。托管任务只有在宿主明确允许时才可对同一目标用 CLI。独立使用 CLI 先运行 `knowledge doctor --knowledge-root "<知识根绝对路径>" --json`，后续业务命令明确传入同一根。Windows 选择 Linux 共享盘时在对应 Linux 端执行。缺依赖见[环境检查](HiMate知识库使用指南.md#4-在页面检查和安装环境)。
 
-下表按节点顺序列出对应操作，CLI 省略 `knowledge` 前缀和共同参数。P2、P3、L4 由作者读写计划或候选，按需使用来源工具，P4 与 L5 还需独立内容审阅。
+下表中 Skill 名省略 `hs-knowledge-` 前缀，CLI 省略 `knowledge` 前缀及共同参数。P4 和 L5 由 `reviewer` 独立审阅，其他节点由 `coder` 执行。计划、卡稿和审阅意见通过文件交接，工具检查只覆盖可机械核实的约束。
 
-| 节点 | CLI | Knowledge MCP |
-|---|---|---|
-| P1、P4、P5 | `ingest scan`、`ingest check`、`ingest commit` | `knowledge_ingest_scan`、`knowledge_ingest_check`、`knowledge_ingest_commit` |
-| L1、L2 | `patrol sync`、`patrol plan` | `knowledge_patrol_sync`、`knowledge_patrol_plan`。MCP 同步入口无参数，有明确同步配置时由控制端按 L1 规则在执行端运行 |
-| L3、L5、L6 | `maintain prepare`、`maintain check`、`maintain commit` | `knowledge_maintain_prepare`、`knowledge_maintain_check`、`knowledge_maintain_commit` |
-| L7、L8 | `patrol reindex`、`patrol complete` | `knowledge_patrol_reindex`、`knowledge_patrol_complete` |
+| 节点 | Skill | CLI 或文件操作 | 对应 MCP 工具 |
+|---|---|---|---|
+| P1 | `source` | `ingest scan` | `knowledge_ingest_scan` |
+| P2、P3 | `change-plan`、`view-materialize` | 分别写计划、完整候选与删除清单 | 按需查询旧卡和来源 |
+| P4 | `review` | `ingest check` 后独立审阅 | `knowledge_ingest_check` |
+| P5 | `apply` | `ingest commit` | `knowledge_ingest_commit` |
+| L1、L2 | `patrol-sync`、`patrol-plan` | `patrol sync`、`patrol plan` | `knowledge_patrol_sync`、`knowledge_patrol_plan` |
+| L3 | `patrol-prepare` | `maintain prepare` | `knowledge_maintain_prepare` |
+| L4 | `patrol-repair` | 对照已有卡复核实现，准备语义维护候选 | 按需读取卡片和来源 |
+| L5、L6 | `patrol-review`、`patrol-apply` | `maintain check` 与独立审阅、`maintain commit` | `knowledge_maintain_check`、`knowledge_maintain_commit` |
+| L7、L8 | `patrol-reindex`、`patrol-complete` | `patrol reindex`、`patrol complete` | `knowledge_patrol_reindex`、`knowledge_patrol_complete` |
 
-**中断后先核对，避免覆盖现场。** 同一知识根共享 `.build/`，入库和巡检应串行进行。不同宿主与独立命令之间需要自行协调。`ingest status` 或 `knowledge_ingest_status` 可查看当前任务或最近回执。确认属于本批后，对照正式文件、来源版本及实际命令结果判断，勿用新扫描探测未决批次。
+`knowledge_patrol_sync` 不接收同步命令。需要外部同步时，控制端按 L1 的明确配置在对应工作区执行。L3 生成有效机械凭据时直接交给 L6，具体分支见[代码变化如何处理](#代码变化如何处理)。
+
+#### 写任务如何取得和释放知识根
+
+- **托管工作流**由宿主分配唯一的 `workflow_run_id`。宿主用专用单库连接申请、查询、恢复和结束任务，跨节点、等待和重连沿用原标识。模型只使用当前节点开放的操作。
+- **独立 CLI** 在跨命令写入前用 `knowledge workflow claim` 申请目标根。从申请到结束，传入同一 `--run-id` 和 `--knowledge-root`。旧版或未指定标识的匿名草稿先核对原任务，勿用新标识接管。
+- **正常结束**时在没有待处理批次的前提下用 `workflow release` 释放。仍有草稿则续办，用户明确确认放弃且允许丢弃时才用 `workflow discard`。已发布的批次和原件保留。结束后的运行标识不可复用。
+
+#### 中断后先判断是否已经发布
+
+先用 `workflow status` 核对 `state`、`owned`、`executing` 和批次。`executing=false` 只表示没有命令持有文件锁，还要确认原 Agent、普通文件写入和远端调用已停止。`ingest status` 优先读取本批 `.build/task.json`，没有本批任务时再查最近的入库回执。维护和巡检另核对 [maintenance 与 patrol 回执](../artifacts/README.md)。
+
+| 状态或结果 | 处理 |
+|---|---|
+| `KNOWLEDGE_INGEST_BUSY`、`KNOWLEDGE_WORKFLOW_STALE` | 前者等待占用方并核对任务，后者表示原运行已结束。不得删锁、换根或用新标识强行续写 |
+| `pending` | 有未完成批次。沿用原任务和草稿，不重扫。只有同一具名巡检对同一代码来源回 L3 时允许重新执行 `maintain prepare` |
+| `recovery_required` | 确认旧写者停止后，由原运行执行 `workflow recover`。核对发布标记、正式卡和登记文件。记录缺失或文件出现预期外变化时保留现场 |
+| `recovery: published` | 批次标记已提交。保留发布结果，清理匹配的残留暂存，不重复发布 |
+| `recovery: restored` | 工具已还原发布前的卡片和来源登记。同批计划和草稿保留，核对后再续办 |
+
+确认本批实际结果后，再决定回到哪个节点。
 
 | 情况 | 从哪里继续 |
 |---|---|

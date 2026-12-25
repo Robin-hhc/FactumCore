@@ -224,7 +224,7 @@ node control/dev/beta/project-races.cjs "$C/candidate.json" "$C/project-smoke/pr
 | 用例 | 操作和判据 |
 |---|---|
 | B07 项目状态与目录诊断 | 候选重启后，Hub 中 Knowledge MCP 显示「按项目启用」，不显示全局工具数量，保留打开知识库的入口。核对当前项目实际可读。在项目设置分别添加不存在路径、空目录和代码目录，前者提示路径或共享不可访问，后两者列出实际缺少或类型不符的文件与目录。不得改变主库、版本或候选列表。保存页面和回执到 `directoryErrors` |
-| B07 三项目 | `project-smoke` 先验证 P 的 A，再打开 Q 关联的 B。若换绑时已发布索引，直接读取。仅 Q 首次打开未发布的 B 时允许一次条件初始化，旧工具保留一次手动刷新。随后交叉浏览 P 的候选 B、Q 的 B 和 R 的 A，最后回到 P 的 A。共九次打开同一个 `tx-profile1-peer-busy`。A 显示两份 Markdown 且无关联卡，B 显示 DOCX、PDF 和两张关联卡。P 预览 B 时看不到写入口，不触发初始化，服务端拒绝写入相关操作，P 的关联和版本不变 |
+| B07 三项目 | `project-smoke` 先验证 P 的 A，再打开 Q 关联的 B。若换绑时已发布索引，直接读取。仅 Q 首次打开未发布的 B 时允许一次条件初始化，旧工具保留一次手动刷新。随后交叉浏览 P 的候选 B、Q 的 B 和 R 的 A，最后回到 P 的 A。共九次打开同一个 `tx-profile1-peer-busy`。A 显示两份 Markdown 且无关联卡，B 显示 DOCX、PDF 和两张关联卡。分别检查两条关联链接的语法、来源和版本。逐一点击，在目标页核对标题，再返回 busy 原卡。保留 `opened` 记录，不能仅凭链接可解析就判为通过。P 预览 B 时看不到写入口，不触发初始化，服务端拒绝写入相关操作，P 的关联和版本不变 |
 | B07 迟到响应 | 浏览器仅暂扣实际请求的回包。扫描期间关窗，打开来源库不存在的引用，再放行扫描。错误、重试和返回仍可用，保存到 `lateScan`。双窗口打开同一测试项目，暂扣已生效的取消主库回包，在另一窗口选择 B，等首窗口已显示 B 再放行。两窗仍为 B，无重复提交或过期成功提示，读卡后恢复 A，保存到 `lateEdit` |
 | B08 引用 | 支持关联多库时在 R 做单库两轮问答，旧版仍用 P。切到 Q 再回看这两条回答，悬停及全文均应打开 A 的卡。对照实际读卡结果里的根 ID、卡 ID、版本和最终链接，保存到 `revisitCitation` |
 | B10 写入 | P 有活动入库时，R 不能并发写 A 或接管草稿，保存到 `sharedWrite`。Q 能独立写 B，保存到 `otherRoot`。P 解除活动库的关联时应看到对应任务及处理入口，结束后可以解除。`mainGuard` 单独记录任务完成后解除再恢复 A 的结果，旧版记录活动期间切主库受阻和结束后恢复。多库版任务运行时的阻拦另存 `activeGrantGuard` |
@@ -284,6 +284,10 @@ python3.12 control/dev/beta/fixture.py semantic "$F"
 
 **三个问答会话。** 复用上表 B08、B09、B12。每题在库 A 用 coder 新会话发送 `checks.json` 中对应的 `queryPrompt`，不提示使用知识库，三条会话 ID 填入 `sessions.json` 的 `query` 数组，顺序不限。采集器按题干识别，分别核对每题首问在同一次调用中加载候选 Query Skill、MCP 搜索命中并读取对应卡、最终正文附上读卡回执里的整卡或段落链接。进度消息和追问不能补首问漏引。每轮还要人工核对答案，悬停确认预览与引用的内容一致，记录到对应验收项。
 
+**工具回显缺失时的证据。** 候选宿主支持知识库网关时，可在发送问题前用 `node control/dev/beta/query-delay.cjs launch.json --observe` 代替普通启动命令。使用本轮独立的 `stateFile`。下方 B08 慢库启动方式已包含此观察。测试启动器只记录公聊的消息、调用、请求摘要、库与卡版本、段落摘要及搜索覆盖情况，不保存卡正文或查询词。在运行 `skills.cjs`、`project-revisit.cjs` 前，把每次宿主生成的 `<stateFile>.reads.jsonl` 原样复制到对应格目录 `$C`，保留各自独立的文件名和 `.reads.jsonl` 后缀。
+
+采集器按会话、消息、调用、成员、工具和请求逐条匹配。工具回显被 CLI 截断时，可用唯一对应的网关回执核对，报告中标为 `proof: gateway`。仍需原始工具位置、候选 Skill 及页面证据。不启用观察时仍可用完整的工具结果。只有链接、历史快照或截断回显时，本轮读取缺证（`unverified`），按缺证补测，不能据此认定业务读取失败或通过。工具明确报错则仍按失败核对。
+
 **逐条核对引用。** 单库和双库都要检查正文里的每个知识卡链接。可补读其他卡，也可复用本会话此前答复的成功读卡回执。每条链接须来自对应库的整卡或段落回执，库、卡号、版本和段落均须一致。即使目标卡正确，夹带未读卡、错误版本或虚构段落也判失败。后续轮次的读卡不能补前一轮，部分库超时时只能引用可用库的实读卡。
 
 **双库三轮。** 在关联集合版本中，原三题使用只关联 A 的 R，另在 P 新建一个 coder 会话，按顺序发送 `checks.json` 的 `B08.multiPrompts`。将这一条会话 ID 填入 `sessions.json` 的 `multiQuery` 数组。两库的 Profile 1 基线相同，均为 79 ms 返回 1、80 ms 返回 -1，需区分两份资料与当前源码。首轮要实读两库的同号卡，追问回查原始依据，短答可复用同一版本。三轮最终正文都要保留两库实读回执的有效链接。
@@ -320,6 +324,8 @@ node control/dev/beta/query-delay.cjs launch.json "$C/candidate.json"
 node node_modules/jest/bin/jest.js --config jest.config.js --runInBand --testTimeout=30000 --verbose --runTestsByPath src/services/__tests__/knowledge-native-query.test.js src/services/__tests__/knowledge-multi-query.test.js src/services/__tests__/knowledge-ssh.test.js
 ```
 
+**引用证据对账。** 对 B08、B12 等需要核对读卡依据的回答，采集器保存原消息正文块、链接出现次序、读卡回执和调用顺序。支持快照的 B08、B12 回放另存实际可见链接及标题。相同链接出现两次应保留两条，排除工具输出、思考、代码示例和交互控件。核对表格内带转义竖线的卡名。JS 采集与 Python 汇总分别检查回执和原文，核对可见链接的顺序和数量，不能只检查最后一个匹配。不得用后来的读卡回执证明早先已交付的引用。段落定位还须对照原始摘录。
+
 **B08 回源追问。** 全局版及项目版均在同一会话紧接首问发送「请分别查阅原始手册和当前源码，确认对端一直 busy 时，正好 80 ms 的处理是否一致，并列出两边的依据。」保持绑定和材料不变。可沿用首问的卡片和版本，追问最终答复仍须引用该卡。采集器检查独立的追问调用、工具使用及最终引用。人工对照追问工具的实际返回内容，在两个文件中分别记录相同的会话 ID、追问调用 ID、库 A 执行路径和下列证据，填入 `B08.proofs`。全局版无需提供项目字段。
 
 - `sourceCheck` 保存本轮读取 `baseline-handbook.md` 的原文依据，核实对端持续 busy 满 80 ms 即超时。
@@ -337,7 +343,7 @@ node node_modules/jest/bin/jest.js --config jest.config.js --runInBand --testTim
 node control/dev/beta/skills.cjs "$URL" "$R" "$CELL" "$C/sessions.json"
 ```
 
-支持项目和快照的候选版，在浏览器所在机器执行上面的命令，沿用本格 `candidate.json` 的地址和浏览器配置。保留 B08 原会话可见，等 B12 把 A 的实现改为 84 ms 后再采集。脚本在原会话悬停 B08 首问和追问的引用，分别保存 `query-hover-0.png`、`query-hover-1.png` 及 `skills.json` 中的 `hover`。两条都应仍显示 80 ms，核对 `snapshot.reads` 均为 0。此处只重看原消息，不再提问。切项目后打开全文仍按 `revisitCitation` 验收。旧版按原有能力留证。
+支持项目和快照的候选版，在浏览器所在机器执行上面的命令，沿用本格 `candidate.json` 的地址和浏览器配置。保留 B08 原会话可见，等 B12 把 A 的实现改为 84 ms 后再采集。脚本在原会话悬停 B08 首问和追问的引用，分别保存 `query-hover-0.png`、`query-hover-1.png` 及 `skills.json` 中的 `hover`。两条都应仍显示 80 ms，核对 `snapshot.reads` 均为 0。从首问点击「查看最新知识卡」，用当前项目授权核对项目、知识库、根 ID 和卡号，确认发布版本已变，正文含 84 ms，没有沿用旧段落高亮，保存 `query-hover-2.png`。返回原消息再次悬停，旧卡、正文和版本均应与第一次一致，保存 `query-hover-3.png` 和 `transition`。此处只重看原消息，不再提问。切项目后打开全文仍按 `revisitCitation` 验收。旧版按原有能力留证。
 
 工具的显示摘要被截断时，采集器用 `resultRef` 取完整回执，只有完整的结构化结果或完整 JSON 可证明实读。若仅剩链接或残缺正文，记录对应调用和缺失回执，按未通过处理。预览成功不能补齐模型实读证据。
 

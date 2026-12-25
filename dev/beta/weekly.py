@@ -543,7 +543,7 @@ def matches_busy_card(row, library):
     docs = ["baseline-handbook.md", "profile2-change.md"] if library == "A" else [
         "baseline-handbook.docx", "profile2-change.pdf"]
     links = [] if library == "A" else ["tx-profile1-queue-admission", "tx-profile2-queue-watermark"]
-    return row.get("docs") == docs and row.get("links") == links
+    return row.get("docs") == docs and row.get("links") == links and row.get("opened", []) == links
 
 
 def audit_project_smoke(data, passed, rebind, verify):
@@ -767,30 +767,117 @@ def audit_multi_query(data, proof, smoke, delay_events=()):
     return mode
 
 
+def excerpt_digest(p):
+    excerpt = p.get("excerpt")
+    if isinstance(excerpt, str) and excerpt.strip():
+        return hashlib.sha256(" ".join(excerpt.split()).encode()).hexdigest()
+    digest = p.get("excerptSha256")
+    if isinstance(digest, str) and re.fullmatch("[0-9a-f]{64}", digest):
+        return digest
+
+
 def read_uris(q, root_id):
     """Match JS encodeURIComponent and only the exact paragraph provided by the tool."""
-    if not root_id:
-        return q["uris"]
-    if not q.get("card") or not q.get("revision"):
+    root_id = root_id or q.get("rootId") or q.get("contextRoot")
+    identities = [("rootId", "contextRoot"), ("execution", "contextPath", "requestRoot"),
+                  ("executionId", "receiptExecutionId"), ("libraryId", "requestLibrary"),
+                  ("card", "requestCard"), ("revision", "requestRevision", "contextRevision")]
+    if (q.get("failed") or q.get("unverified") or not re.fullmatch("[a-f0-9]{32}", root_id or "") or q.get("rootId", root_id) != root_id
+            or q.get("contextRoot", root_id) != root_id
+            or any(len({q[k] for k in keys if k in q}) > 1 for keys in identities)
+            or not q.get("card") or not q.get("revision")):
         return []
     safe = "!~*'()"
     base = f"knowledge://{root_id}/card/" + quote(q["card"], safe=safe) + "?revision=" + quote(q["revision"], safe=safe)
-    return [uri for uri in q["uris"] if (match := re.fullmatch(re.escape(base) + r"(?:&paragraph=([1-9][0-9]*))?", uri))
-            and (not match[1] or int(match[1]) <= 2**53 - 1)]
+    if not q.get("uris") or q["uris"][0] != base:
+        return []
+    valid, supplied = [base], set(q["uris"])
+    for n, p in enumerate(q.get("passages", []), 1):
+        uri = f"{base}&paragraph={n}"
+        if type(p.get("paragraph")) is not int or p["paragraph"] != n or p.get("uri") != uri:
+            return [base]
+        if uri in supplied and excerpt_digest(p):
+            valid.append(uri)
+    return valid
 
 
-def audit_read_links(turns, root_id=None, allowed=None):
+def audit_delivery(turn, seen, available=None):
+    """Check original spelling, occurrence order and browser observations independently of JS flags."""
+    evidence = turn.get("answer") or {}
+    links, dom, blocks = (evidence.get(key, []) for key in ("links", "dom", "blocks"))
+    start = evidence.get("finalStart")
+    if (not links or not blocks or not isinstance(start, int) or not 0 <= start < len(blocks)
+            or [c["uri"] for c in links] != [a["uri"] for a in dom]
+            or not all(a.get("decorated") and a.get("title", "").strip() for a in dom)):
+        raise ValueError("Missing or inconsistent rendered citations")
+    final, position, previous = [], 0, -1
+    for index, link in enumerate(links):
+        block, raw, uri = link["block"], link["raw"], link["uri"]
+        if (link["index"] != index or not previous <= block < len(blocks) or block < 0 or uri not in seen):
+            raise ValueError("Unverified visible citation")
+        if available is not None and available[uri] >= link["position"]:
+            raise ValueError("A later read cannot establish an earlier citation")
+        # GFM unescapes table delimiters in a token's raw text. The original
+        # source is kept unchanged in blocks, including each occurrence.
+        source = blocks[block].replace(r"\|", "|")
+        raw = raw.replace(r"\|", "|")
+        offset = source.find(raw, position if block == previous else 0)
+        if offset < 0:
+            raise ValueError("Missing source for rendered citation")
+        position, previous = offset + len(raw), block
+        if block >= start:
+            if not re.fullmatch(r"\[(?=\S).+\]\(" + re.escape(uri) + r"\)", raw, re.S):
+                raise ValueError("Nonstandard citation in final answer")
+            final.append((index, uri))
+    if not final or final != [(c.get("index"), c["uri"]) for c in turn["citations"]]:
+        raise ValueError("Incomplete final citation list")
+
+
+def same_read_target(attempt, prior, root_id):
+    """A scoped failure blocks reuse only for its requested card and version."""
+    revision = attempt.get("requestRevision") or attempt.get("revision")
+    if ((attempt.get("requestCard") or attempt.get("card")) != prior["card"]
+            or (revision and revision != prior["revision"])):
+        return False
+    if attempt.get("requestLibrary"):
+        return attempt["requestLibrary"] == (prior.get("requestLibrary") or prior.get("libraryId"))
+    if attempt.get("requestRoot"):
+        return attempt["requestRoot"] == (prior.get("requestRoot") or prior.get("execution") or prior.get("contextPath"))
+    if not (prior.get("requestLibrary") or prior.get("requestRoot") or prior.get("libraryId")):
+        return True
+    root = attempt.get("rootId") or attempt.get("contextRoot")
+    return bool(root and root == (prior.get("rootId") or prior.get("contextRoot") or root_id))
+
+
+def audit_read_links(turns, root_id=None, allowed=None, *, rendered=False):
     """Recheck the saved report turn by turn without trusting the collector's PASS flag."""
-    seen = set()
+    seen, excerpts = {}, {}
     for turn in turns:
         invocation = turn["invocation"]
+        reads, failed = [], []
         for q in turn.get("queries", ()):
-            if (q["name"] != "knowledge_read" or q["invocation"] != invocation or (allowed and not allowed(q))
-                    or (root_id and any(q.get(key, root_id) != root_id for key in ("rootId", "contextRoot")))
-                    or q.get("requestCard", q.get("card")) != q.get("card")
-                    or q.get("requestRevision", q.get("revision")) != q.get("revision")):
+            if q["name"] != "knowledge_read" or q["invocation"] != invocation:
                 continue
-            seen.update(read_uris(q, root_id or q.get("rootId")))
+            valid = read_uris(q, root_id) if not allowed or allowed(q) else []
+            if valid:
+                reads.append((q, valid))
+            else:
+                failed.append(q)
+        seen = {uri: prior for uri, prior in seen.items()
+                if not any(same_read_target(q, prior, root_id) for q in failed)}
+        available = dict.fromkeys(seen, -1)
+        for q, valid in reads:
+            passage_text = {p["uri"]: excerpt_digest(p) for p in q.get("passages", [])}
+            for uri in valid:
+                available.setdefault(uri, q.get("position", -1))
+                excerpt = passage_text.get(uri)
+                if excerpts.setdefault(uri, excerpt) != excerpt:
+                    seen.pop(uri, None)
+                    excerpts[uri] = False
+                else:
+                    seen[uri] = q
+        if rendered:
+            audit_delivery(turn, seen, available)
         if not invocation or any(c["invocation"] != invocation or c["uri"] not in seen for c in turn["citations"]):
             raise ValueError("Unverified citation in a delivered answer")
 
@@ -816,9 +903,13 @@ def audit_linked_turns(data, row, visits, card_id, count, *, partial=False):
             raise ValueError("Missing unscoped first search")
         if partial:
             failed = [{"libraryId": visits[1]["libraryId"], "reason": "timeout"}]
+            def from_available_library(q):
+                if q.get("failed"):
+                    return not q.get("requestRoot") and q.get("requestLibrary", visits[0]["libraryId"]) == visits[0]["libraryId"]
+                return q.get("libraryId") == visits[0]["libraryId"] and matching_receipt(q, visits[0])
+
             if (len(first["searches"]) != 1 or first["searchAttempts"] != 1 or batches[0][1].get("failed") != failed
-                    or any(q.get("libraryId") != visits[0]["libraryId"] or not matching_receipt(q, visits[0])
-                           for q in first["queries"])):
+                    or not all(from_available_library(q) for q in first["queries"])):
                 raise ValueError("B08 requires a single search with A available and B timed out")
         complete = {i for i, s in batches if s.get("defaultScope") is True and s.get("total") == len(visits)
                     and type(s.get("searched")) is int and s["searched"] == expected
@@ -867,11 +958,11 @@ def audit_linked_turns(data, row, visits, card_id, count, *, partial=False):
         return any(scoped(q, t) and (native or q.get("requestLibrary") == t["libraryId"])
                    and t.get("viewRevision", q.get("revision")) == q.get("revision") for t in visits[:expected])
 
-    audit_read_links(turns, allowed=allowed)
+    audit_read_links(turns, allowed=allowed, rendered=data.get('citationSnapshots'))
     return row["mode"]
 
 
-def audit_snapshot(item, message, root_id):
+def audit_snapshot(item, message, root_id, queries):
     snapshot = item.get("snapshot", {})
     target = re.fullmatch(r"knowledge://([a-f0-9]{32})/card/(tx-profile1-peer-busy)\?revision=([a-f0-9]{32})"
                           r"(?:&paragraph=[1-9]\d*)?", item["uri"])
@@ -879,9 +970,15 @@ def audit_snapshot(item, message, root_id):
             or snapshot != {"rootId": root_id, "card": target[2], "revision": target[3], "reads": 0}
             or not all(s in item["text"] for s in ("引用时快照", "查看最新知识卡"))):
         raise ValueError("Missing message-specific snapshot or unexpected live read")
+    if "&paragraph=" in item["uri"]:
+        texts = {excerpt_digest(p) for q in queries if q["name"] == "knowledge_read"
+                 for p in q.get("passages", []) if p["uri"] == item["uri"]}
+        expected = excerpt_digest({"excerpt": item.get("passage")})
+        if not expected or texts != {expected}:
+            raise ValueError("Wrong highlighted passage")
 
 
-def audit_single_revisit(row, root_id):
+def audit_single_revisit(row, root_id, target=None):
     hover = row.get("hover", [])
     if len(hover) != 2:
         raise ValueError("B08 needs both single-library hovers")
@@ -894,9 +991,20 @@ def audit_single_revisit(row, root_id):
                        and all(item["uri"] in r["uris"] for item in hover) for r in row["queries"])):
         raise ValueError("B08 hover must use both delivered links from the same original read")
     for item, message in zip(hover, [link["message"], follow.get("message")]):
-        audit_snapshot(item, message, root_id)
+        audit_snapshot(item, message, root_id, row['queries'])
         if not re.search(r"(?<!\d)80\s*(ms|毫秒)", item["text"], re.I) or re.search(r"(?<!\d)84\s*(ms|毫秒)", item["text"], re.I):
             raise ValueError("B08 lost the original 80 ms threshold after patrol")
+    transition = row.get("transition", {})
+    latest = transition.get("latest", {})
+    if (transition.get("after") != first or latest.get("message") != first["message"]
+            or latest.get("uri") != first["uri"] or latest.get("highlights") != 0
+            or latest.get("rootId") != root_id or latest.get("card") != first["snapshot"]["card"]
+            or not re.fullmatch("[a-f0-9]{32}", latest.get("revision", ""))
+            or latest["revision"] == first["snapshot"]["revision"]
+            or not re.search(r"(?<!\d)84\s*(ms|毫秒)", latest.get("text", ""), re.I)
+            or latest.get("libraryRevision") != transition.get("grant")
+            or any(latest.get(k) != target[k] for k in ("projectId", "libraryId") if target and target.get(k))):
+        raise ValueError("B08 requires 80 → 84 → 80 in the same library and message")
 
 
 def audit_revisit(data, matrix, row):
@@ -930,7 +1038,7 @@ def audit_revisit(data, matrix, row):
     for item, label, origin in zip(hover[:2], ("A", "B"), row["origins"]):
         uri = item["uri"]
         if snapshots:
-            audit_snapshot(item, turn["citations"][0].get("message"), origin["rootId"])
+            audit_snapshot(item, turn["citations"][0].get("message"), origin["rootId"], turn["queries"])
         base = f"knowledge://{origin['rootId']}/card/{origin['card']}?revision={origin['revision']}"
         if (item["label"] != label or uri not in citations or uri not in origin["uris"] or uri not in answer
                 or not re.fullmatch(re.escape(base) + r"(&paragraph=[1-9]\d*)?", uri)
@@ -1162,8 +1270,10 @@ def audit_cell(folder, data, used, digests, totals):
             raise ValueError("Query citations do not match the verified project main")
         if data.get("citationSnapshots"):
             single, = [s for s in proof["sessions"] if s["group"] == "query" and s.get("queryCase") == "B08"]
-            audit_single_revisit(single, root_id)
-            for i in range(2):
+            target = next(v for v in passed("project-smoke/project-smoke.json")["visits"]
+                          if v["phase"] == "R-still-A") if dual else project_proof
+            audit_single_revisit(single, root_id, target)
+            for i in range(4):
                 document(folder, f"query-hover-{i}.png")
     if dual:
         trace = []
@@ -1183,8 +1293,13 @@ def audit_cell(folder, data, used, digests, totals):
                     and c["uri"].partition("&paragraph=")[0] == uri.partition("&paragraph=")[0]
                     for c in row["citations"] for uri in follow["uris"]):
                 raise ValueError("Missing independent source comparison with the original card citation")
-            turns.append({**follow, "citations": [{"invocation": follow["invocation"], "uri": uri} for uri in follow["uris"]]})
-        audit_read_links(turns, project_proof["rootId"] if project_proof else None)
+            if data.get("citationSnapshots"):
+                if [c["uri"] for c in follow["citations"]] != follow["uris"]:
+                    raise ValueError("Inconsistent follow-up citations")
+                turns.append(follow)
+            else:
+                turns.append({**follow, "citations": [{"invocation": follow["invocation"], "uri": uri} for uri in follow["uris"]]})
+        audit_read_links(turns, project_proof["rootId"] if project_proof else None, rendered=data.get("citationSnapshots"))
     datasets = audit_datasets(folder, data, deployment, passed, unique)
     totals[folder.name] = {**datasets, "recovery": list(recovery_stages(upgrade)), "cases": len(checks),
                            "projectBinding": data["projectBinding"]["candidate"], "updateTiming": timings,

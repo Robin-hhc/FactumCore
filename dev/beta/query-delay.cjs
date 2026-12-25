@@ -1,6 +1,6 @@
 'use strict';
-// B08 only. Hold one candidate library's query resolution in this test
-// process. Never change the host checkout, SSH configuration or SMB mounts.
+// Isolated weekly host. Only B08 additionally holds one library's query
+// resolution. Never change the host checkout, SSH configuration or SMB mounts.
 const assert = require('node:assert/strict');
 const { AsyncLocalStorage } = require('node:async_hooks');
 const fs = require('node:fs');
@@ -57,10 +57,46 @@ function install(api, identify, marker, log) {
   };
 }
 
-function launch(file, candidate) {
-  const host = loadConfig(file);
+function isolated(host) {
   assert.ok(host.runWork && host.stateFile.startsWith(host.runWork + path.sep) && !host.legacyRoot
     && !host.legacyKnowledgeOverride, 'Require a registered, isolated run');
+}
+
+// Capture the already dispatched, message-bound response before a CLI may
+// spill its copy to disk. Never change an MCP result or re-read the card.
+function observeReads(host, optional = false) {
+  isolated(host);
+  const service = name => require(path.join(host.site, 'src/services/knowledge-' + name + '.js'));
+  const api = service('read-observation');
+  if (optional && typeof api.observeGatewayRead !== 'function') return; // older B08 candidates
+  const { knowledgeReadTurn } = service('snapshots');
+  const { gatewayReceipt } = require('./skills.cjs');
+  const original = api.observeGatewayRead;
+  assert.ok(typeof original === 'function' && typeof knowledgeReadTurn === 'function');
+  const file = host.stateFile + '.reads.jsonl';
+  assert.notEqual(file, host.stopFile);
+  const fd = fs.openSync(file, 'wx', 0o600);
+  api.observeGatewayRead = request => {
+    const result = original(request);
+    try {
+      const { info, name, args, conversationId, invocationId } = request;
+      const turn = knowledgeReadTurn(info);
+      if (turn && !turn.privateAiId && turn.event.convId === conversationId && turn.event.invocationId === invocationId
+          && name && ['published-read', 'published-search'].some(op => name === info.operations?.[op])) {
+        const receipt = gatewayReceipt(turn.event, name, args, request.result);
+        if (receipt) fs.writeSync(fd, JSON.stringify(receipt) + '\n');
+      }
+    } catch {
+      console.warn('Weekly knowledge read evidence unavailable');
+    }
+    return result;
+  };
+}
+
+function launch(file, candidate) {
+  const host = loadConfig(file);
+  isolated(host);
+  if (candidate === '--observe') return start(host, file, () => observeReads(host));
   const input = JSON.parse(fs.readFileSync(candidate, 'utf8').replace(/^\uFEFF/u, ''));
   assert.equal(input.deployment, process.platform === 'win32' ? 'windows-ssh' : 'linux');
   const identify = selectRoot(input, host.port);
@@ -68,11 +104,12 @@ function launch(file, candidate) {
   assert.ok(![marker, host.stateFile + '.query.jsonl'].includes(host.stopFile), 'Conflicting stop marker');
   assert.ok(!fs.existsSync(marker), 'Unexpected existing B marker');
   start(host, file, () => {
+    if (fs.existsSync(path.join(host.site, 'src/services/knowledge-read-observation.js'))) observeReads(host, true);
     const api = require(path.join(host.site, 'src/services/knowledge-mcp-service.js'));
     const fd = fs.openSync(host.stateFile + '.query.jsonl', 'wx', 0o600);
     install(api, identify, marker, row => fs.writeSync(fd, JSON.stringify(row) + '\n'));
   });
 }
 
-module.exports = { selectRoot, install };
+module.exports = { selectRoot, install, observeReads };
 if (require.main === module) launch(...process.argv.slice(2));

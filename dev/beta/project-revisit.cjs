@@ -5,9 +5,9 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const { allMessages, allInvocations } = require('../acceptance/openflow.cjs');
-const { withReader, locateAnswer, hoverCitation } = require('./citation-hover.cjs');
+const { withReader, openLatest, hoverCitation, verifyDelivery, checkPassage } = require('./citation-hover.cjs');
 const { settings, checkConversation } = require('./project-matrix.cjs');
-const { candidateFiles, deliveredText, inspectLinked } = require('./skills.cjs');
+const { candidateFiles, deliveredText, inspectLinked, withReceipts, readReceipts } = require('./skills.cjs');
 const question = require('./cases.json').B12.contrastPrompt;
 const read = file => JSON.parse(fs.readFileSync(file, 'utf8').replace(/^\uFEFF/u, ''));
 const cardId = 'tx-profile1-peer-busy';
@@ -51,6 +51,7 @@ async function preview(page, id, answerId, proof, shot, snapshots = false) {
     const uri = proof.turns[0].citations.find(c => origin.uris.includes(c.uri)
       && c.uri.startsWith('knowledge://' + origin.rootId + '/card/' + cardId + '?revision=' + origin.revision)).uri;
     const item = await hoverCitation(page, id, answerId, uri, snapshots, () => shot(results.length));
+    if (snapshots) checkPassage(item, proof.turns[0].queries);
     checkPreview(label, item.text);
     results.push({ label, ...item });
   }
@@ -64,31 +65,6 @@ function checkLatest(origin, item) {
   }
   assert.ok(origin.uris.includes(item.uri), 'Latest card must be opened from the cited URI');
   checkPreview(item.label, item.text);
-}
-
-async function openLatest(page, id, answerId, origin, { label, uri }) {
-  const { link, popup } = await locateAnswer(page, id, answerId);
-  await link(uri).click();
-  const button = popup.locator('[data-knowledge-citation-content] .of-ui-knowledge-card-actions')
-    .getByRole('button', { name: /查看最新知识卡/u });
-  // Navigation reloads the published overview even when the card reader can
-  // reuse a cached body. Observe the page's actual request, never read it for the page.
-  const [overview] = await Promise.all([page.waitForResponse(r => r.frame() === page.mainFrame()
-    && new URL(r.url()).pathname === '/api/knowledge/operation' && r.request().method() === 'POST'
-    && r.request().postDataJSON()?.operation === 'overview'), button.click()]);
-  assert.equal(overview.status(), 200);
-  const headers = overview.request().headers();
-  const { data } = await overview.json();
-  const selected = page.locator('#knowledgeCardList [data-card-id][aria-current="true"]');
-  await selected.waitFor();
-  const detail = page.locator('#knowledgeCardDetail .knowledge-card-markdown');
-  await detail.waitFor();
-  assert.equal(await detail.locator('[data-knowledge-cited-passage]').count(), 0, 'Old paragraph applied to latest');
-  const item = { label, uri, projectId: headers['x-openflow-project'], libraryId: headers['x-openflow-library'],
-    libraryRevision: headers['x-openflow-main-revision'], rootId: data.root_id, revision: data.view_revision,
-    card: await selected.getAttribute('data-card-id'), text: await detail.innerText() };
-  checkLatest(origin, item);
-  return item;
 }
 
 async function main(cell) {
@@ -112,7 +88,8 @@ async function main(cell) {
     await get('knowledge/binding/configuration', { 'X-OpenFlow-Conversation-Id': id }));
   const targets = await scope();
   const ctx = { config };
-  const { messages } = await allMessages(ctx, id);
+  const { messages: rows } = await allMessages(ctx, id);
+  const messages = withReceipts(rows, id, readReceipts(cell));
   const calls = await allInvocations(ctx, id);
   assert.ok(calls.length && calls.every(c => c.status === 'succeeded'), 'Incomplete model calls');
   const resultFor = async ref => (await get('conversations/' + id + '/tool-results/' + encodeURIComponent(ref))).result;
@@ -129,13 +106,15 @@ async function main(cell) {
   const output = path.join(cell, 'project-revisit');
   fs.mkdirSync(output);
   await withReader(config, async page => {
+    if (manifest.citationSnapshots) await verifyDelivery(page, id, turn);
     const hover = await preview(page, id, message.id, proof,
       i => page.screenshot({ path: path.join(output, 'preview-' + i + '.png') }), manifest.citationSnapshots);
     const latest = [];
     if (manifest.citationSnapshots) {
       for (const [index, origin] of proof.origins.entries()) {
         if (index) await page.locator('.app-nav-button[data-app-view="conversation"]').click();
-        const item = await openLatest(page, id, message.id, origin, hover[index]);
+        const item = await openLatest(page, id, message.id, hover[index]);
+        checkLatest(origin, item);
         await page.screenshot({ path: path.join(output, 'latest-' + item.label + '.png') });
         latest.push(item);
       }
@@ -147,5 +126,5 @@ async function main(cell) {
   });
 }
 
-module.exports = { targetsFor, checkPreview, checkLatest, preview, openLatest };
+module.exports = { targetsFor, checkPreview, checkLatest, preview };
 if (require.main === module) main(process.argv[2]).catch(error => { console.error(error.message); process.exitCode = 1; });

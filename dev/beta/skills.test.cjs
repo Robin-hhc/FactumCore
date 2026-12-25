@@ -9,6 +9,7 @@ const { checkPreview, checkLatest, targetsFor } = require('./project-revisit.cjs
 const { liveRead, snapshotFor, checkSnapshot } = require('./citation-hover.cjs');
 const routes = require('./routes.json');
 const cases = require('./cases.json');
+const { gatewayReceipt, withReceipts } = require('./skills.cjs');
 const query = 'hs-knowledge-query';
 const git = (...args) => execFileSync('git', args, { cwd: path.resolve(__dirname, '../..'), encoding: 'utf8' }).trim();
 const blob = git('rev-parse', 'HEAD:himate/himate-skills/skills/' + query + '/SKILL.md');
@@ -21,14 +22,16 @@ const invocation = { id: 'call1', aiId: 'coder', triggerMessageId: 'u', status: 
 const current = { stage: 'update', status: 'PASS', startedAt: '2026-12-01T12:00:30Z', finishedAt: '2026-12-01T12:01:00Z' };
 const read = { type: 'tool', toolName: 'Command', status: 'success', resultRef: 'ref1',
     toolParams: { command: 'Get-Content "skills\\hs-knowledge-query\\SKILL.md"' } };
-const uri = 'knowledge://alpha/card/sample';
+const sampleRoot = 'c'.repeat(32);
+const uri = 'knowledge://' + sampleRoot + '/card/sample';
 function mcp(toolName, phase, data) {
     return { type: 'tool', status: 'success', mcpIdentity: { serverName: 'openflow-knowledge', toolName },
         result: { status: 'ok', phase, data } };
 }
 const hit = mcp('knowledge_search', 'searched', { matches: [{ card_id: 'sample' }] });
 const card = mcp('knowledge_read', 'read', { card_id: 'sample', body: 'A fact', citation_uri: uri + '?revision=abc',
-    passages: [{ citation_uri: uri + '?revision=abc&paragraph=1' }] });
+    context: { root_id: sampleRoot }, view_revision: 'abc',
+    passages: [{ paragraph: 1, excerpt: 'A fact', citation_uri: uri + '?revision=abc&paragraph=1' }] });
 function reply(blocks, extra = {}) {
     return { id: 'msg1', senderType: 'ai', senderId: 'coder', invocationId: invocation.id,
         content: '[card](' + uri + '?revision=abc&paragraph=1)', blocks, ...extra };
@@ -67,9 +70,84 @@ test('same-call query must retrieve and cite a real hit from Knowledge MCP', asy
     }
 });
 
+test('host read proof survives CLI spill and missing flat identity only for this exact invocation and request', async () => {
+    const toolParams = { card_id: 'sample', view_revision: 'abc' };
+    const message = reply([read, hit, { ...card, toolParams, result: 'Output too large'.padEnd(2284, '.') }]);
+    const origin = { convId: 'chat', messageId: message.id, invocationId: invocation.id, aiId: 'coder' };
+    const host = gatewayReceipt(origin, 'knowledge_read', toolParams, { structuredContent: {
+        ...card.result, schema_version: '2.0', data: { ...card.result.data, body: 'A fact'.repeat(5900) } } });
+    assert.ok(!JSON.stringify(host).includes('A fact'));
+    const run = (events, blocks = message.blocks) => inspect(withReceipts([reply(blocks)], 'chat', events),
+        () => source, candidate, [invocation]);
+    const absent = await run([]);
+    assert.equal(absent.queries.at(-1).unverified, true);
+    assert.equal(verifiedQuery(absent), false);
+    for (const field of Object.keys(origin)) assert.equal(verifiedQuery(await run([{ ...host, [field]: 'stale' }])), false);
+    const flat = { ...message.blocks[2], toolKind: 'dynamic', toolName: 'openflow-knowledge_knowledge_read',
+        mcpIdentity: undefined };
+    for (const tool of [message.blocks[2], flat, { ...flat, truncated: true }, { ...flat, result: undefined }]) {
+        const observed = await run([JSON.parse(JSON.stringify(host))], [read, hit, tool]);
+        assert.equal(verifiedQuery(observed), true);
+        assert.equal(observed.queries.at(-1).proof, 'gateway');
+        const item = { uri: card.result.data.passages[0].citation_uri, passage: 'A  fact' };
+        const { checkPassage } = require('./citation-hover.cjs');
+        checkPassage(item, observed.queries);
+        assert.throws(() => checkPassage({ ...item, passage: 'wrong' }, observed.queries));
+    }
+    for (const change of [{ status: 'error' }, { mcpIdentity: { ...card.mcpIdentity, serverName: 'another' } },
+        { toolName: 'other_knowledge_read' }, { toolParams: { ...toolParams, card_id: 'wrong' } },
+        { toolParams: { ...toolParams, library_id: 'B' } }, { toolParams: { ...toolParams, view_revision: 'old' } }]) {
+        assert.equal(verifiedQuery(await run([host], [read, hit, { ...flat, ...change }])), false);
+    }
+    assert.equal(verifiedQuery(await run([host], [read, hit])), false);
+    assert.equal(verifiedQuery(await run([host], [read, flat, hit])), false);
+    assert.equal(verifiedQuery(await run([host], [read, hit, flat, flat])), false);
+    assert.equal(verifiedQuery(await run([host, host])), false);
+    for (const error of [{ status: 'error' }, { result: { isError: true } }, { result: '{"isError":true}' }]) {
+        const failed = { ...flat, ...error };
+        assert.equal(verifiedQuery(await run([host], [read, hit, failed])), false);
+        for (const attempts of [[failed, flat], [flat, failed]]) {
+            const row = await run([host], [read, hit, ...attempts]);
+            assert.ok(verifiedQuery(row));
+            assert.equal(row.queries.filter(q => q.failed).length, 1);
+        }
+    }
+});
+
+test('weekly matches gateway search scope without storing query text, card excerpts or unrelated tool data', async () => {
+    const args = { query: 'do not copy', top_k: 2 };
+    const host = gatewayReceipt({ convId: 'chat', messageId: 'msg1', invocationId: invocation.id, aiId: 'coder' },
+        'knowledge_search', args, { ...hit.result, schema_version: '2.0', data: {
+            matches: [{ card_id: 'sample', root_id: sampleRoot, preview: args.query }], searched: 1, total: 1, failures: [] } });
+    assert.ok(!JSON.stringify(host).includes(args.query));
+    const search = { ...hit, result: 'Output too large', mcpIdentity: undefined,
+        toolName: 'openflow-knowledge_knowledge_search', toolParams: { top_k: 2, query: args.query } };
+    const run = tool => inspect(withReceipts([reply([read, tool, card])], 'chat', [host]), () => source, candidate, [invocation]);
+    assert.ok(verifiedQuery(await run(search)));
+    for (const change of [{ toolParams: { ...args, library_id: 'B' } }, { status: 'error' },
+        { toolParams: { ...args, query: 'other' } }, { toolName: 'another_knowledge_search' }]) {
+        assert.ok(!verifiedQuery(await run({ ...search, ...change })));
+    }
+});
+
+test('a top_k search is valid even when there are more hits, unlike a truncated response', async () => {
+    const args = { query: 'sample', top_k: 1 };
+    const response = { ...hit.result, schema_version: '2.0', data: { ...hit.result.data, truncated: true } };
+    const receipt = result => gatewayReceipt({ convId: 'chat', messageId: 'msg1', invocationId: invocation.id,
+        aiId: 'coder' }, 'knowledge_search', args, result);
+    const search = { ...hit, toolParams: args, result: 'Output too large' };
+    const evidence = receipt(response);
+    assert.ok(evidence);
+    const messages = withReceipts([reply([read, search, card])], 'chat', [evidence]);
+    assert.ok(verifiedQuery(await inspect(messages, () => source, candidate, [invocation])));
+    assert.equal(receipt({ ...response, truncated: true }), undefined);
+    assert.equal(receipt({ structuredContent: response, truncated: true }), undefined);
+});
+
 test('one verified card cannot cover an unread card or a fabricated passage', async () => {
-    const uri = 'knowledge://alpha/card/other?revision=abc';
-    const extra = mcp('knowledge_read', 'read', { card_id: 'other', body: 'More facts', citation_uri: uri });
+    const uri = 'knowledge://' + sampleRoot + '/card/other?revision=abc';
+    const extra = mcp('knowledge_read', 'read', { card_id: 'other', root_id: sampleRoot, view_revision: 'abc',
+        body: 'More facts', citation_uri: uri });
     const check = async (blocks, content, prior = []) => verifiedQuery(await inspect([
         reply(prior, { invocationId: 'other' }), reply([read, hit, card, ...blocks], { content: cited + ' ' + content })
     ], () => source, candidate, [invocation, { ...invocation, id: 'other' }]));
@@ -84,10 +162,38 @@ test('one verified card cannot cover an unread card or a fabricated passage', as
     assert.equal(await check([extra], link.replace('abc', 'abc&paragraph=1')), false);
 });
 
+test('weekly keeps all occurrences before evaluating format, receipt identity and paragraph', async () => {
+    const run = async (extra, tool = card) => inspect([reply([read, hit, tool], { content: reply([]).content + ' ' + extra })],
+        () => source, candidate, [invocation]);
+    const href = card.result.data.citation_uri;
+    for (const extra of ['[x](' + href + ' "title")', '<' + href + '>', '[x][n]\n\n[n]: ' + href,
+        '[x](' + href.replace('knowledge', 'KNOWLEDGE') + ')', '[x](#knowledge-card=sample&binding=old)',
+        '<a href="' + href + '">x</a>', '<a href="' + href + '&paragraph=1">card</a>']) {
+        const row = await run(extra);
+        assert.equal(row.citations.length, 2, extra);
+        assert.equal(verifiedQuery(row), false, extra);
+    }
+    for (const mutate of [d => { delete d.context; }, d => { d.context.root_id = 'f'.repeat(32); },
+        d => { d.context.view_revision = 'different'; },
+        d => { d.passages[0].paragraph = 99; }, d => d.passages.push({ ...d.passages[0] }), d => { d.context.knowledge_root = '/X'; d.knowledge_root = '/Y'; },
+        d => { d.context.execution_id = 'a'; d.execution_id = 'b'; }]) {
+        const tool = structuredClone(card);
+        mutate(tool.result.data);
+        assert.equal(verifiedQuery(await run('', tool)), false);
+    }
+    assert.equal(verifiedQuery(await run(reply([]).content)), true);
+    const different = structuredClone(card);
+    different.result.data.passages[0].excerpt = 'Other';
+    for (const order of [[different, card], [card, different]]) {
+        const turn = await inspect([reply([read, hit, ...order])], () => source, candidate, [invocation]);
+        assert.equal(verifiedQuery(turn), false);
+    }
+});
+
 test('delivery accepts literal Markdown link destinations, including GFM cells, without decoding rewritten URIs', async () => {
     const link = reply([]).content;
     const citations = async content => (await inspect([reply([], { content })], null, candidate, [invocation]))
-        .citations.map(c => c.uri);
+        .citations.filter(c => c.compliant).map(c => c.uri);
     const passage = card.result.data.passages[0].citation_uri;
     assert.deepEqual(await citations('| 证据 | 结论 |\n| --- | --- |\n| ' +
         link.replace('card]', '\\[TX\\]\\(spec.md\\) \\| AC]') + ' | 80 |'), [passage]);
@@ -173,6 +279,37 @@ test('B08 and B12 prove native or single project-wide search and retain both exa
     }
     for (const native of [true, false]) {
         assert.equal((await check(rows(native), native)).mode, native ? 'native' : 'aggregate');
+        const spilled = rows(native);
+        const receipts = spilled[1].blocks.slice(1).map(b => {
+            const event = gatewayReceipt({ convId: 'chat', messageId: 'm0', invocationId: calls[0].id, aiId: 'coder' },
+                b.mcpIdentity.toolName, b.toolParams, { ...b.result, schema_version: '2.0' });
+            b.toolName = 'openflow-knowledge_' + b.mcpIdentity.toolName;
+            delete b.mcpIdentity;
+            b.result = 'Output too large';
+            return event;
+        });
+        const recovered = await check(withReceipts(spilled, 'chat', receipts), native);
+        assert.equal(recovered.origins.length, 2);
+        assert.equal(recovered.turns[0].queries.filter(q => q.proof === 'gateway').length, 2);
+        await assert.rejects(check(withReceipts(spilled, 'chat', receipts.slice(0, -1)), native));
+        const failedFirst = structuredClone(spilled);
+        failedFirst[1].blocks.splice(2, 0, { ...spilled[1].blocks[2], status: 'error' });
+        assert.equal((await check(withReceipts(failedFirst, 'chat', receipts), native)).origins.length, 2);
+        await assert.rejects(check(withReceipts(failedFirst, 'chat', receipts.filter(r => r.read?.rootId !== targets[0].rootId)), native));
+        spilled[3].blocks = [spilled[1].blocks.at(-1)];
+        await assert.rejects(check(withReceipts(spilled, 'chat', receipts), native), /source check/);
+        const retry = rows(native);
+        const attempt = retry[1].blocks[2];
+        const failed = { ...attempt, status: 'error', result: undefined };
+        retry[3].blocks.push(failed);
+        await assert.rejects(check(retry, native), /Unverified citation/);
+        retry[3].blocks.push(attempt);
+        assert.equal((await check(retry, native)).origins.length, 2);
+        retry[3].blocks.pop();
+        retry[3].blocks.pop();
+        // A malformed call lacking a library must not invalidate both same-ID cards.
+        retry[3].blocks.push({ ...failed, toolParams: { card_id: smoke.cardId, view_revision: 'same' } });
+        assert.equal((await check(retry, native)).origins.length, 2);
         const contrast = rows(native).slice(0, 2);
         contrast[0].content = cases.B12.contrastPrompt;
         const after = visits => inspectLinked(contrast, () => source, candidate, calls, visits, native,
@@ -274,6 +411,12 @@ test('B08 and B12 prove native or single project-wide search and retain both exa
     const observed = await inspectPartial(timeout());
     assert.deepEqual(observed.origins.map(o => o.libraryId), [targets[0].libraryId]);
     assert.equal(observed.turns[0].searchAttempts, 1);
+    const partialRetry = timeout();
+    const failedAttempt = { ...partialRetry[1].blocks[2], status: 'error' };
+    partialRetry[1].blocks.splice(2, 0, failedAttempt);
+    assert.equal((await inspectPartial(partialRetry)).origins.length, 1);
+    failedAttempt.toolParams = { ...failedAttempt.toolParams, library_id: targets[1].libraryId };
+    await assert.rejects(inspectPartial(partialRetry), /Unexpected source/);
     const healthy = timeout();
     const extra = extraRead(healthy);
     healthy[1].content += ' [other](' + extra.result.data.citation_uri + ')';
@@ -445,7 +588,9 @@ test('project query ties the actual citation, card and revision to the verified 
     const check = async link => {
         const key = '协议:retry';
         const [question, message] = exchange('B09', { cardId: key });
-        message.blocks[2].result.data = { card_id: key, view_revision: 'v 2/a', citation_uri: link, body: 'SIRIUS-BETA' };
+        message.blocks[2].result.data = { card_id: key, view_revision: 'v 2/a', citation_uri: base, body: 'SIRIUS-BETA',
+            passages: [{ paragraph: 1, excerpt: 'One', citation_uri: base + '&paragraph=1' },
+                { paragraph: 2, excerpt: 'SIRIUS-BETA', citation_uri: base + '&paragraph=2' }] };
         message.content = '[source](' + link + ')';
         return verifiedQuery(await inspect([question, message], () => source, candidate, [invocation]), mainRoot);
     };
@@ -497,6 +642,8 @@ test('progress, previous replies and previous questions cannot supply a missing 
     const check = async rows => verifiedQuery(await inspect(rows, () => source, candidate, [invocation]));
     const progress = { type: 'content', content: reply([]).content };
     const answer = { type: 'content', content: 'The answer.' };
+    assert.equal(await check([reply([read, hit, progress, card, progress])]), false);
+    assert.equal(await check([reply([read, hit, card, progress, read, progress])]), true);
     assert.equal(await check([reply([read, hit, card, progress, read, answer])]), false);
     assert.equal(await check([reply([read, hit, card, progress, read])]), false);
     assert.equal(await check([reply([read, hit, card]), reply([], { id: 'last', content: 'Done.' })]), false);
@@ -504,14 +651,14 @@ test('progress, previous replies and previous questions cannot supply a missing 
     assert.equal(await check([reply([read, hit, card, answer, progress])]), true);
 });
 
-function exchange(id, { body, cardId, cite = true, rootId = 'alpha' } = {}) {
+function exchange(id, { body, cardId, cite = true, rootId = mainRoot } = {}) {
     const sirius = id === 'B09';
     const key = cardId ?? (sirius ? 'generated-sirius-id' : 'tx-profile1-peer-busy');
     const link = 'knowledge://' + rootId + '/card/' + key + '?revision=' + id;
     const question = { id: 'u', senderType: 'user', content: cases[id].queryPrompt };
     const result = reply([
         read, mcp('knowledge_search', 'searched', { matches: [{ card_id: key }] }),
-        mcp('knowledge_read', 'read', { card_id: key, citation_uri: link, view_revision: id,
+        mcp('knowledge_read', 'read', { root_id: rootId, card_id: key, citation_uri: link, view_revision: id,
             body: body ?? (sirius ? 'SIRIUS-BETA 19 min' : id === 'B12' ? '84 ms' : '80 ms') })
     ], { content: cite ? '[source](' + link + ')' : 'Done.' });
     return [question, result];
@@ -550,6 +697,38 @@ test('B08 replays the target and checks every extra citation against reads made 
     delete extra.blocks[2].result.data.root_id;
     messages[3].content = extra.content;
     assert.equal(await check(), undefined); // A valid extra cannot replace the required citation.
+});
+
+test('B08 rejects failed rereads of the same card and permits a verified retry in either order', async () => {
+    const messages = twoTurns({ rootId: mainRoot });
+    const ok = messages[1].blocks[2];
+    const data = ok.result.data;
+    data.context = { view_revision: data.view_revision };
+    ok.toolParams = { card_id: data.card_id, view_revision: data.view_revision };
+    const run = async (...attempts) => {
+        const follow = messages[3];
+        return inspect([...messages.slice(0, 3), { ...follow, blocks: [...follow.blocks, ...attempts] }],
+            () => source, candidate, [invocation, followCall]);
+    };
+    const check = async (...attempts) => verifiedQuery(await run(...attempts), mainRoot, true);
+    const failed = { ...ok, status: 'error', result: undefined };
+    const conflict = structuredClone(ok);
+    conflict.result.data.context.view_revision = 'old';
+    for (const bad of [failed, conflict, { ...ok, truncated: true }, { ...ok, result: '{broken' },
+        { ...ok, result: { isError: true, structuredContent: ok.result } }]) {
+        assert.equal(await check(bad), false);
+        assert.equal(await check(bad, ok), true);
+        assert.equal(await check(ok, bad), true);
+    }
+    for (const change of [{ card_id: 'other' }, { view_revision: 'older' }]) {
+        assert.equal(await check({ ...failed, toolParams: { ...ok.toolParams, ...change } }), true);
+    }
+    assert.equal(await check({ ...failed, toolParams: {} }), true);
+    const row = await run(failed);
+    assert.equal(row.queries.at(-1).contextRevision, data.view_revision);
+    assert.equal(row.followUp.queries[0].failed, true);
+    assert.equal(row.followUp.queries[0].requestCard, data.card_id);
+    assert.deepEqual(row.followUp.queries[0].uris, []);
 });
 
 test('B08 and B12 require the cited message and URI, the original snapshot and zero live reads', () => {

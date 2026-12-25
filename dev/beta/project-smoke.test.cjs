@@ -19,6 +19,12 @@ test('B07 accepts historical hashes and verifies the current grant and view for 
   assert.throws(() => cardIds(links, view, view));
   assert.throws(() => cardIds(links, root, root));
   assert.throws(() => cardIds([links[0] + '&revision=' + view], root, view));
+  for (const bad of ['&other=bad', '&paragraph=1', '&anchor=again', '#frag', '&x=%ZZ']) {
+    assert.throws(() => cardIds([links[0] + bad], root, view), bad);
+  }
+  for (const bad of ['', '&binding=', '&binding=x&binding=y', '&binding=x&revision=stale']) {
+    assert.throws(() => cardIds(['#knowledge-card=a' + bad], root, view), bad);
+  }
 });
 
 function fixture(windows = false) {

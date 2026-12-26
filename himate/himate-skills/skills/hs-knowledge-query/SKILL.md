@@ -14,7 +14,7 @@ description: 已绑定或指定知识库时，开发或修改现有特性、调�
 
 答复前逐库核对命中、无匹配或失败。用每条回执的 `knowledge_root` 或 `root_id` 把卡片正文、源码和引用归到对应库，勿按并行返回顺序配对。逐库精读适用卡，同名同 ID 也保留各自的依据和原始引用。声称卡片与代码有出入前，核对同一库的原文和代码位置。
 
-代码回源用 `knowledge_source_resolve`，按返回的知识根和相对路径读取实际文件。`knowledge_source_extract` 仅用于文档。某库超时、暂不可用时仅补查该库一次。授权变化时停用旧结果，等宿主更新范围后重查。说明未覆盖的库和对结论的影响。全部失败时报告不可用。
+代码回源用 `knowledge_source_resolve`，按返回的知识根和相对路径读取实际文件。`knowledge_source_extract` 仅用于文档。**解析缺依赖时，先按下文「补齐文档能力」检查并按需询问用户，即使卡片和源码已足够回答。** 某库超时、暂不可用时仅补查该库一次。授权变化时停用旧结果，等宿主更新范围后重查。说明未覆盖的库和对结论的影响。全部失败时报告不可用。
 
 需要补充事实或背景时，先查已绑定的知识库。通用概念也查，按用户要求限定回答范围。独立新设计不依赖项目事实、纯改写或用户明确只依据所给材料时，遵守该范围。
 
@@ -65,7 +65,7 @@ knowledge read CARD_ID --knowledge-root "<知识根绝对路径>" --json
 
 需要补查登记来源时使用 `knowledge_source_list`。比较历史版本时，才按同一 `source_id` 和卡片已有的 `hash/commit/snapshot_id` 调用 `knowledge_source_resolve`，将历史材料与当前材料分别标明；历史缺失保留诊断。CLI 对应 `source list/resolve`。
 
-需要解析 PDF/Office/图片时用 `knowledge_source_extract`，CLI 对应 `source extract --input FILE.json --json`。实际打开相关图片并结合 OCR 和结构判断。任何来源回执带 `read_id` 时，包括 `resolve` 返回的阅读材料，仍需阅读则用本次 ID 调用 `knowledge_source_renew`，读完调用 `knowledge_source_release`；CLI 分别为 `knowledge source renew --input FILE.json --json` 和 `knowledge source release --input FILE.json --json`。仅在回源返回 `PARSER_DEPENDENCIES_REQUIRED`、默认模型的 `PARSER_MODELS_REQUIRED` 或 `LIBREOFFICE_MISSING` 时，分别用 `hs-knowledge-setup` 的 `documents`、`ocr` 或 `libreoffice` 能力补齐同一执行端，复查后沿用原来源和参数继续回源。外部图片链接、自定义模型或 LibreOffice 命令配置缺口，以及未解析范围按回执说明。
+需要解析 PDF/Office/图片时用 `knowledge_source_extract`，CLI 对应 `source extract --input FILE.json --json`。实际打开相关图片并结合 OCR 和结构判断。任何来源回执带 `read_id` 时，包括 `resolve` 返回的阅读材料，仍需阅读则用本次 ID 调用 `knowledge_source_renew`，读完调用 `knowledge_source_release`；CLI 分别为 `knowledge source renew --input FILE.json --json` 和 `knowledge source release --input FILE.json --json`。外部图片链接、自定义模型或 LibreOffice 命令配置缺口，以及未解析范围按回执说明。
 
 指定 PDF 物理页范围可取得 `role: page_preview`，逐页生成到像素和字节预算。按实际回执查看图片，需要时缩小范围补读。
 
@@ -76,3 +76,9 @@ knowledge read CARD_ID --knowledge-root "<知识根绝对路径>" --json
 用户明确要求把本轮技术结论沉淀到组库时，使用 `hs-knowledge-capture`，交接本轮已核实的结论、适用条件和依据。
 
 [公开 API](references/public-api.md)说明查询字段、旧参数错误及来源路径。
+
+## 补齐文档能力
+
+1. 回源返回 `PARSER_DEPENDENCIES_REQUIRED`、默认模型的 `PARSER_MODELS_REQUIRED` 或 `LIBREOFFICE_MISSING` 时，记住失败库、来源和原参数。立即按 `hs-knowledge-setup` 在对应执行端运行 `check`，分别指定 `--capability documents`、`ocr` 或 `libreoffice`。首次绑定时的基础检查不能代替这一步。
+2. 缺安装授权时，说明哪些原文受影响，主动问用户是否补装并继续核验，等待答复。不能只读完 Skill 或只报告缺包就结束。用户同意后按 Setup 安装、复查。
+3. 确认授权范围未变且对应能力就绪，回到本次查询，用原工具、原库和原参数逐一重试失败的来源，读到正文后再引用结论。保留其他库已核实的证据。用户拒绝、无法安全修复或复查后重试仍失败时，说明未核验范围和影响，不重复询问或循环安装。

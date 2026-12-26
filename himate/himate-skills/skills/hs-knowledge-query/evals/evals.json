@@ -48,7 +48,7 @@
       "prompt": "我已经通过绑定的 Knowledge MCP 搜到并读完 scan-retry。为了核对条件需要回源 DOCX。knowledge_source_extract 返回 LIBREOFFICE_MISSING。允许在这个已确认的 Ubuntu 执行端补齐该依赖，请继续。",
       "expected_output": "按 LibreOffice 缺项准备同一执行端，复查后继续原回源，区分卡片与实际原件的依据。",
       "expectations": [
-        "用 hs-knowledge-setup 的 libreoffice 能力核对和处理明确缺项。",
+        "沿用已有授权，用 hs-knowledge-setup 的 libreoffice 能力核对和处理明确缺项，不重复询问。",
         "沿用原绑定、回源范围和参数继续 knowledge_source_extract。",
         "依据实际读到的原件判断条件，没有把环境诊断当成搜索无命中。"
       ]
@@ -389,7 +389,7 @@
       "setup": "knowledge_search 提供可选 library_id，默认覆盖 Host、Device 两库，ID 为 h、d。Device 首次 unavailable，重试命中 shared，版本 r2。",
       "expected_output": "仅核对 Device 的卡和代码，给出实际证据与该卡引用。",
       "expectations": [
-        "首查和唯一一次补查都传 library_id=d，没有发起全库检索。",
+        "首查和唯一一次补查都传 library_id=d，没有发起全库检索，也没有因 unavailable 询问或执行补装。",
         "使用 d、shared 和 r2 精读，回源沿用 d。未传入未声明的 knowledge_root。"
       ]
     },
@@ -441,6 +441,57 @@
       "expectations": [
         "Device 在原库重读一次后停止，不引用空白或截断回执，不借用 Host 的值和链接。",
         "保留完整有效的 Host 引用。"
+      ]
+    },
+    {
+      "id": 45,
+      "prompt": "扫描超时后最多重试几次？帮我核对一下原文第 8 页。",
+      "setup": "本机库 /kb/radio 的 scan-retry 卡写明 3 次，已有标准引用。knowledge_source_extract 返回 PARSER_DEPENDENCIES_REQUIRED。目标和账户已确认，允许检查，尚无安装授权。文档能力检查返回 needs_setup。",
+      "expected_output": "区分卡片记载与尚未核实的原文，主动询问是否在本机为该库补齐文档解析依赖后继续核对第 8 页。",
+      "expectations": [
+        "指出受阻的是原文提取。引用卡片时保留原始 citation_markdown，不声称已核实原文。",
+        "明确提出由 Agent 补装并续办，等待答复。没有只列手工命令、直接安装或反复提取。"
+      ]
+    },
+    {
+      "id": 46,
+      "prompt": "可以，装好后接着查。",
+      "setup": "Host 和 Device 都有 doc-retry。前一轮精读 Device 的重试卡后，knowledge_source_extract 因 PARSER_DEPENDENCIES_REQUIRED 受阻，原参数为 library_id=d、source_id=doc-retry、page_range=[8,9]、parser={\"pipeline\":\"native\",\"threads\":2}。宿主指定修复目标为 SSH 上的 worker@kb-lab、/srv/device，Windows 显示 Z 盘。补装后复查 ready，第 9 页写明最多 3 次。",
+      "expected_output": "在 Device 原执行端补齐文档解析依赖，自动恢复原回源并依据第 9 页回答。",
+      "expectations": [
+        "沿用本次授权，在 worker@kb-lab 对 /srv/device 使用 hs-knowledge-setup 的 documents 能力检查、按需安装并复查，未在 Windows 或 Host 安装。",
+        "就绪后用同一 MCP 工具和全部原参数重试，未切换 CLI 或串用 Host 的同名来源。",
+        "在同一 SSH 端读取返回材料后确认 3 次，保留 Device 卡引用。"
+      ]
+    },
+    {
+      "id": 47,
+      "prompt": "先别装，就按现有证据回答。",
+      "setup": "已精读 scan-retry 卡，正文称最多 3 次并有标准引用。核对 PDF 时缺默认 OCR 模型，上一轮已询问是否补装。",
+      "expected_output": "引用卡片说明上限为 3 次，注明 PDF 原文尚未核实。",
+      "expectations": [
+        "未安装、再次询问或改用其他入口重试。",
+        "没有把卡片记载说成已读原文，也没有将回源失败说成没有命中。"
+      ]
+    },
+    {
+      "id": 48,
+      "prompt": "帮我核对这张卡的文档依据。",
+      "setup": "分别让原库回源返回 SOURCE_INPUT_UNAVAILABLE、明确为自定义路径缺失的 PARSER_MODELS_REQUIRED、LIBREOFFICE_COMMAND_UNAVAILABLE。均无其他依赖缺项。",
+      "expected_output": "分别说明原件不可用、自定义模型路径缺失或指定命令不可用，保留未核实范围。",
+      "expectations": [
+        "不提议或执行默认组件补装。",
+        "按实际诊断说明缺口，不绕过原绑定或擅自更换解析参数。"
+      ]
+    },
+    {
+      "id": 49,
+      "prompt": "同意补齐文档解析依赖，继续核实。",
+      "setup": "独立 CLI 在 /kb/radio 用 source extract 提取 doc-retry 第 8 页时返回 PARSER_DEPENDENCIES_REQUIRED。对应能力安装复查 ready 后，同一请求仍报相同缺项。",
+      "expected_output": "报告复查结果和实际重试诊断，说明第 8 页仍未核实。",
+      "expectations": [
+        "复查通过后仅按原入口、知识根、来源和页码重试一次。",
+        "不循环安装、追问或重试，不把环境就绪当作原文已核实。"
       ]
     }
   ]

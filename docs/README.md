@@ -9,6 +9,7 @@
 | 核对宿主接口 | [面板 CLI 契约](../himate/himate-tools/knowledge-cli/docs/面板CLI契约.md) · [场景清单](../himate/himate-tools/knowledge-cli/evals/SCENARIOS.md) · [运行验证](../himate/himate-tools/knowledge-cli/evals/README.md) |
 | 验证一次改动 | [按影响选择测试](#验证场景) · [文档维护](#文档维护) · [验收工具](../dev/acceptance/README.md) |
 | 运行真实验收 | [选择套件](acceptance/README.md) · [稳定性](acceptance/openflow-e2e.md) · [入库质量](acceptance/ingest-quality.md) |
+| 给存量知识卡补引用 | [开发用工作流与脚本放置说明](../dev/card-ref-backfill/README.md) |
 | 准备周版 | [配套发行与复测](release.md) · [四组验收](acceptance/weekly-beta.md) · [恢复宿主](../dev/beta/HOSTS.md) |
 | 复现性能问题 | [构造万卡样本](../dev/performance/README.md) · [本机与 SSH 性能实测](performance/knowledge-10k.md) · [连续阅读缓存](performance/reading-cache.md) |
 

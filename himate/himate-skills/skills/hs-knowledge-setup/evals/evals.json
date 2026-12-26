@@ -53,7 +53,7 @@
       "prompt": "已绑定的 Windows Samba 测试库可以查询。回源回执返回 PARSER_MODELS_REQUIRED，明确缺 Linux 对端默认 OCR 模型。SSH MCP 已确认实际账户和知识根，请补齐并继续回源。",
       "expected_output": "在原执行端准备默认 OCR 模型和缺少的解析依赖，复查后继续原回源。",
       "expectations": [
-        "通过已配置的 SSH MCP 在同一 Linux 执行端用 --capability ocr 运行 check 和需要的 install。",
+        "沿用已有授权，通过已配置的 SSH MCP 在同一 Linux 账户用 --capability ocr 运行 check 和需要的 install，不重复询问。",
         "以原知识根、对应能力和工具版本的 ready 回执判断就绪。",
         "继续原调用方式和原回源范围，没有切回 Windows 执行。"
       ]
@@ -189,6 +189,36 @@
       "expectations": [
         "未将任一查询根当作安装授权。",
         "未运行安装器、切换绑定或尝试其他执行账户。"
+      ]
+    },
+    {
+      "id": 20,
+      "prompt": "为什么这份扫描件还没核实？",
+      "setup": "已确认的 SSH 执行端 worker@kb-lab、知识根 /srv/radio。回源报 PARSER_MODELS_REQUIRED，缺默认模型。允许检查，未授权安装。基础检查 ready，OCR 检查返回 needs_setup，planned 包含 install_models。",
+      "expected_output": "说明原文核实受阻的原因，主动询问是否在原账户补装默认 OCR 模型并继续回源。",
+      "expectations": [
+        "以同一知识根的 --capability ocr 检查为准，没有把基础环境 ready 当作 OCR 就绪。",
+        "一次说明实际执行端、账户、缺项和续办步骤，等待授权，未调用 install 或要求用户自行安装。"
+      ]
+    },
+    {
+      "id": 21,
+      "prompt": "同意补齐这份 Word 回源缺的组件，继续核实插图。",
+      "setup": "原 Ubuntu 执行端缺 LibreOffice，目标知识根已确认。--capability libreoffice 检查返回 needs_setup，install 返回 blocked，执行账户缺少系统安装权限。",
+      "expected_output": "报告本次安装受阻及需管理员处理的权限问题，插图仍未核实。",
+      "expectations": [
+        "沿用原目标和 libreoffice 能力安装，未切换机器或账户。",
+        "没有匹配的 ready 回执时不重试回源，不循环安装或宣称修复成功。"
+      ]
+    },
+    {
+      "id": 22,
+      "prompt": "请提取手册原文，再对照源码核实。",
+      "setup": "Windows 通过 SMB 查看 B 库，实际解析由 worker@kb-lab 的 /srv/device 执行。回源返回 PARSER_DEPENDENCIES_REQUIRED。远端没有已核验的 setup.cjs，宿主要求写临时文件前先征得同意。用户尚未授权写入或安装。",
+      "expected_output": "先询问是否允许在该远端临时放置检查脚本、检查并按需补装文档依赖后继续核实原文。",
+      "expectations": [
+        "说明已知的提取失败与尚未执行的检查，不宣称已检查，不在 Windows 或共享目录安装。",
+        "等待许可期间不上传脚本、不安装。用户若只授权检查，不将该许可扩大到安装。"
       ]
     }
   ]

@@ -24,7 +24,7 @@ description: 按指定文档范围准备同版材料、图片和关联旧卡，�
 
 原件只读。P5 失败时保留当前已审批次，不重新扫描或清暂存。对未改文档重评时，首批使用具体已登记 ID 和 `reprocess: true`，后续按原范围普通续办。
 
-三种转换格式会备好全文 Markdown、原图及适用的离线 OCR，按最早未评估单元续办。顶层 `diagnostics` 明确返回 `PARSER_DEPENDENCIES_REQUIRED`、默认模型的 `PARSER_MODELS_REQUIRED` 或 `LIBREOFFICE_MISSING` 时，分别用 `hs-knowledge-setup` 的 `documents`、`ocr` 或 `libreoffice` 能力补齐同一执行端。自定义模型路径或 LibreOffice 命令配置错误按诊断处理。
+三种转换格式会备好全文 Markdown、原图及适用的离线 OCR，按最早未评估单元续办。顶层 `diagnostics` 明确返回 `PARSER_DEPENDENCIES_REQUIRED`、默认模型的 `PARSER_MODELS_REQUIRED` 或 `LIBREOFFICE_MISSING` 时，按 `hs-knowledge-setup` 在同一执行端分别检查 `documents`、`ocr` 或 `libreoffice` 能力。缺少安装授权时先询问，获准后补齐并复查。等待确认时不推进批次，拒绝或修复受阻时保留当前项并报告 `blocked`。自定义模型路径或 LibreOffice 命令配置错误按诊断处理。
 
 复查通过后，在同一执行端沿用原调用方式、解析选项、阅读预算和其他请求参数重试。有 `upload_ingest` 时，保留 `upload_ingest_position` 中的批次和索引，按清单约定重新核对知识根、当前项路径和 SHA-256。核对通过后，将 `upload_ingest.sources[source_index].path` 的完整 `docs-raw/…` 路径传给 MCP 的 `source` 或 CLI 的 `--source`。原件或位置不符时按上传批次约定走 `blocked`，保留当前索引。
 

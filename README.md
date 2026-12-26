@@ -5,6 +5,16 @@ FactumCore 把项目原件和代码依据整理成可追溯的知识卡。提问
 > 先问「LLC 封装的帧格式是什么？」
 > 再追问「这个结论适用于哪个协议版本？对应的实现在哪？」
 
+## 三个模块如何配合
+
+| 模块 | 代码位置 | 职责 |
+|---|---|---|
+| 知识工具（CLI + MCP） | [himate-tools](himate/himate-tools/README.md) | MCP 把获准的工具提供给宿主，CLI 在数据所在端完成检索、校验和发布 |
+| 知识仓 | [himate-knowledge-wifi-mp](himate/himate-knowledge-wifi-mp/README.md) | 随项目保存原件、知识卡和来源登记，通过 `config.yml` 关联配套代码 |
+| 能力包（Skill + Workflow） | [himate-skills](himate/himate-skills/README.md) | Skill 指导 Agent 查证与写卡，Workflow 安排入库和巡检的节点、复核与返工 |
+
+OpenFlow 加载能力包并管理项目关联。会话可查询多个授权库，每次写任务只针对一个知识仓。见[组件与调用关系](himate/himate-knowledge-wifi-mp/docs-llm-wiki/HiMate知识库架构设计.md#2-组件与调用关系)。
+
 ## 从这里开始
 
 | 想做的事 | 入口 |

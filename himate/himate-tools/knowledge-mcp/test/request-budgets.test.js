@@ -8,6 +8,7 @@ const { TIMEOUTS, DISCOVERY_REQUEST_MS, requestBudgetMs, requestBudgetDirectory,
 test('request budgets include every bounded prerequisite and the stop/response tail', () => {
   const expected = {
     'system-info': [30000, 131000], 'doctor': [30000, 101000],
+    'published-search': [30000, 131000], // 120s shared execution, stop and reply allowance
     'published-read': [30000, 161000], 'published-read-path': [30000, 161000],
     'refresh': [120000, 251000], 'environment-check': [30000, 71000],
     'environment-install': [900000, 971000], 'ingest-scan': [630000, 851000],

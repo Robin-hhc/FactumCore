@@ -203,6 +203,25 @@ def isolated_environment(work, node):
                 os.unlink('node', dir_fd=directory)
 
 
+def first_search_supported(report):
+    def version(package):
+        return tuple(map(int, report[package + '_version'].split('-', 1)[0].split('.')))
+    return version('cli') >= (0, 26, 43) and version('mcp') >= (0, 4, 21)
+
+
+def validate_first_search(report):
+    if not first_search_supported(report):
+        return
+    proof = report.get('first_search') or {}
+    revisions = proof.get('revisions')
+    if (proof.get('cold_before') != 'missing'
+            or not isinstance(revisions, list) or len(revisions) != 3
+            or not all(isinstance(r, str) and r for r in revisions)
+            or revisions[0] != proof.get('warm_before') or revisions[1] != revisions[2]
+            or proof.get('read_revision') != revisions[1] or proof.get('card_id') != 'shared'):
+        raise ValueError('Missing or inconsistent first search evidence')
+
+
 def validate_multi_root(proof):
     """Require a single live connection, distinct roots and independent evidence."""
     expected = {
@@ -413,9 +432,9 @@ class Matrix:
         self.cli('doctor', '--environment-only', '--dependencies-only')
         self.seed(self.library, 7, 'seven')
         self.other = self.work / 'alternate' / 'library'
-        self.seed(self.other, 3, 'three')
+        self.seed(self.other, 3, 'three', publish=not first_search_supported(self.report))
 
-    def seed(self, root, count, word):
+    def seed(self, root, count, word, *, publish=True):
         code = root.parent / 'code'
         body = f'# Aster retry\n\nAster retries exactly {word} times.\n'
         write(root / 'config.yml', "schema_version: '2.0'\nworkspace_id: full-operations\ncode_root: ../code\nmodules:\n- path: radio\n")
@@ -441,10 +460,11 @@ class Matrix:
               'doc_ref': [{'doc_id': 'doc-aster', 'line_start': 1, 'line_end': 3}],
               'code_ref': [{'code_id': 'code-retry', 'line_start': 1, 'line_end': 1, 'symbol': 'retries'}]})
               + '\n---\n' + body)
-        self.cli('maintain', 'reindex', root=root)
+        if publish:
+            self.cli('maintain', 'reindex', root=root)
 
     @contextmanager
-    def connected(self, root, *, run_id=None, roots=None):
+    def connected(self, root, *, run_id=None, roots=None, initialize_on_search=False):
         with (self.work / 'mcp.stderr').open('a', encoding='utf-8') as stderr:
             config = self.work / 'host-profile.json'
             declared = self.report['command_map']
@@ -453,6 +473,8 @@ class Matrix:
                                 ('system-info', 'published-search', 'published-read', 'source-resolve')}
                 profile = {'profile': 'model', 'allowed_operations': list(declarations),
                            'knowledge_roots': [{'name': p.parent.name, 'knowledge_root': str(p)} for p in roots]}
+                if initialize_on_search:
+                    profile['initialize_on_search'] = True
             elif run_id is None:
                 # Even if requested, a connection without an assigned run must hide controls.
                 profile = {'profile': 'host', 'allowed_operations': list(declared)}
@@ -518,6 +540,8 @@ class Matrix:
             json.dump({'knowledge_root': str(self.other)}, stream)
         before = digest(old)
         evidence['legacy'] = self.missing_root()
+        if first_search_supported(self.report):
+            self.exercise_first_search()
 
         for root, word in [(self.library, 'seven'), (self.other, 'three'), (self.library, 'seven')]:
             cli = self.cli('read', 'shared', root=root)
@@ -537,6 +561,31 @@ class Matrix:
         assert set(self.report['advertised_mcp']) == set(self.report['command_map'].values())
         assert digest(old) == before, 'Commands changed the old installation state'
         self.report['root_isolation'] = evidence
+
+    def exercise_first_search(self):
+        # B has formal cards but has never been published. Do not open the
+        # workbench or prepare B with a manual refresh before this check.
+        a, b = self.library, self.other
+        before = self.cli('library', 'overview', root=a)['view_revision']
+        cold = self.cli('library', 'overview', root=b, expected='PANEL_VIEW_UNAVAILABLE')
+        assert cold.get('index_state') == 'missing', cold
+        with self.connected(None, roots=(a, b), initialize_on_search=True):
+            info = self.tool('system_info')
+            assert info['capabilities']['search_initialization'] is True
+            hits = [self.tool('search', {'knowledge_root': str(root), 'query': 'Aster'})
+                    for root in (a, b, b)]
+            for root, hit in zip((a, b, b), hits, strict=True):
+                assert hit['knowledge_root'] == str(root) and hit['matches'][0]['card_id'] == 'shared'
+            read = self.tool('read', {'knowledge_root': str(b), 'card_id': 'shared',
+                                      'view_revision': hits[1]['view_revision']})
+            assert read['root_id'] == hits[1]['root_id'] != hits[0]['root_id']
+            assert 'exactly three times' in read['body'] and read['citation_markdown']
+            self.report['first_search'] = {
+                'warm_before': before, 'cold_before': cold['index_state'],
+                'revisions': [hit['view_revision'] for hit in hits],
+                'read_revision': read['view_revision'], 'card_id': read['card_id']}
+            validate_first_search(self.report)
+            self.save()
 
     def exercise_multi_root(self):
         roots = (self.library, self.other)

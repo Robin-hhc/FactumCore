@@ -744,6 +744,8 @@ class ReportTest(unittest.TestCase):
                      "mcp_exits": [0] * 5,
                      "root_isolation": {"clean": refusal, "legacy": refusal, "cli": ["seven", "three", "seven"],
                                         "mcp": ["seven", "three", "seven"]},
+                     "first_search": {"warm_before": "a", "cold_before": "missing",
+                         "revisions": ["a", "b", "b"], "read_revision": "b", "card_id": "shared"},
                      "multi_root_isolation": {"pid": 42, "initializations": 1, "roots": ["a"*32, "b"*32],
                          "sequence": ["seven", "three", "seven"], "parallel": ["three", "seven", "three", "seven"],
                          "rejected": ["missing", "unbound"], "recovered": "seven", "sources": [7, 3]},
@@ -752,7 +754,8 @@ class ReportTest(unittest.TestCase):
                      "cli_version": pair["cli"], "mcp_version": pair["mcp"],
                      "steps": [{"channel": k, "name": k[0], "outcome": "PASS", "status": "ok"} for k in pair] +
                      [{"channel": k, "name": name, "outcome": "EXPECTED_BLOCK", "expected_error": error, "codes": [error]}
-                      for k, name, error in [("mcp", "knowledge_usage_upload", "USAGE_REPORTING_NOT_CONFIGURED"),
+                      for k, name, error in [("cli", "library overview", "PANEL_VIEW_UNAVAILABLE"),
+                                             ("mcp", "knowledge_usage_upload", "USAGE_REPORTING_NOT_CONFIGURED"),
                                              ("cli", "usage upload", "USAGE_UPLOAD_UNREACHABLE"),
                                              ("cli", "usage collector", "USAGE_COLLECTOR_MOVED")]]})
             sessions = [{"id": cell + key, "group": "query", "queryCase": key,
@@ -1113,6 +1116,7 @@ class ReportTest(unittest.TestCase):
             ("commands.json", lambda d: d["advertised_cli"].append("new")),
             ("commands.json", lambda d: d.pop("root_isolation")),
             ("commands.json", lambda d: d.pop("multi_root_isolation")),
+            ("commands.json", lambda d: d.pop("first_search")),
             ("commands.json", lambda d: d.pop("mcp_exits")),
             ("commands.json", lambda d: d["mcp_exits"].append(1)),
             ("commands.json", lambda d: d["root_isolation"]["legacy"].update(mcp="ok")),

@@ -234,13 +234,21 @@ def extract_document(data, suffix, *, primary=True):
         "opaque",
         ["Attachment bytes retained; content was not interpreted"],
     )
-def extract_code_text(data, extractor):
-    """Decode an explicitly fixed code adapter without changing original bytes."""
-    codecs = {"code-utf8:1": "utf-8-sig", "code-gb18030:1": "gb18030"}
+
+
+def code_encoding(extractor):
+    """Return the original code bytes' encoding for a fixed adapter."""
+    codecs = {"code-utf8:1": "utf-8", "code-gb18030:1": "gb18030"}
     if extractor not in codecs:
         raise ContractError("SOURCE_ADAPTER_UNAVAILABLE", "Unknown fixed code extraction adapter")
+    return codecs[extractor]
+
+
+def extract_code_text(data, extractor):
+    """Decode an explicitly fixed code adapter without changing original bytes."""
+    encoding = code_encoding(extractor)
     try:
-        text = data.decode(codecs[extractor], errors="strict")
+        text = data.decode("utf-8-sig" if encoding == "utf-8" else encoding, errors="strict")
         if "\0" in text:
             raise UnicodeError("NUL in code text")
     except UnicodeError as exc:

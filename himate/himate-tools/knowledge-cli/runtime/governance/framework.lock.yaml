@@ -1,6 +1,6 @@
 schema_version: '2.0'
 contract_family: aiot-wifi
-tool_version: 0.26.45
+tool_version: 0.26.46
 files:
   contracts/__init__.py:
     path: runtime/governance/contracts/__init__.py
@@ -28,7 +28,7 @@ files:
     sha256: 2b165355fa1548c9c5e58bc9fe3e0c0802d0e02bdbc61c498b37424785faebe9
   contracts/library.py:
     path: runtime/governance/contracts/library.py
-    sha256: 69f1299dcfda007350c7d66dcc36b8e432b3689ec814fc48349cc7e93ee7f231
+    sha256: 147fde5d8371b751f9534c5409dc6f69594e48cdf0ce3e28dffe24237e019cb9
   contracts/panel.py:
     path: runtime/governance/contracts/panel.py
     sha256: 9edf0bcde7d600147a8dbc05b34774bd79313903fb48857bf6de0edefe68c79b
@@ -40,7 +40,7 @@ files:
     sha256: 29d30672e95806e22836f4a69ce1ff6d47baccd27716a0a975894a2a88759f9a
   contracts/source_resources.py:
     path: runtime/governance/contracts/source_resources.py
-    sha256: bfe68108ef4e9f216076600b96314d0da3a3c3c8a2fe8d67e7fddc3178ae7997
+    sha256: c78a25f2302ec2ad0b6b945c305e742d51931bd91c5a234af95639f4a4d8e3a3
   contracts/staging.py:
     path: runtime/governance/contracts/staging.py
     sha256: e2235ba9569c0d5a22d3c276d125770a5a6adea4a33d030de0ad7c9676f85e97

@@ -291,9 +291,12 @@ def _resolve_source(root, source, request):
             result.update({key: reading[key] for key in ("read_id", "expires_at", "parsed")})
             result["text_ref"] = reading["parsed"]["text_ref"]
         else:
-            extractor = (snapshot or {}).get("extraction", {}).get("extractor")
-            text = (source_resources.extract_code_text(data, extractor or ingest.code_extractor(source))[0]
-                    if source["kind"] == "code" else source_resources.extract_document(data, suffix.lower())[0])
+            if source["kind"] == "code":
+                extractor = (snapshot or {}).get("extraction", {}).get("extractor") or ingest.code_extractor(source)
+                text = source_resources.extract_code_text(data, extractor)[0]
+                result["encoding"] = source_resources.code_encoding(extractor)
+            else:
+                text = source_resources.extract_document(data, suffix.lower())[0]
             text_ref = reference + ".txt"
             safe_path(root, text_ref).write_text(text, encoding="utf-8")
             result["text_ref"] = text_ref

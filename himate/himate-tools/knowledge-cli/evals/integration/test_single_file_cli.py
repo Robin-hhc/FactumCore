@@ -677,6 +677,55 @@ def test_panel_raw_saves_once_and_lists_without_registering(knowledge, tmp_path)
     assert not (knowledge / "docs-raw/specs/mismatch.md").exists()
 
 
+@pytest.mark.parametrize("encoding,codec", [(None, "utf-8-sig"), ("gb18030", "gb18030")])
+def test_source_resolve_reports_actual_code_encoding_without_changing_bytes(knowledge, encoding, codec):
+    config = knowledge / "config.yml"
+    config.write_text(yaml.safe_dump({**yaml.safe_load(config.read_bytes()), "modules": [{"path": "wifi"}]}),
+                      encoding="utf-8")
+    path = "main/wifi/radio.c"
+    code = knowledge.parents[1] / path
+    code.parent.mkdir(parents=True)
+    text = "// 发送重试𠀀\n"
+    original = text.encode(codec)
+    code.write_bytes(original)
+    args = {"source_id": "code-radio"}
+    registration = {**args, "kind": "code", "path": path}
+    if encoding:
+        registration["encoding"] = encoding
+    status, report = invoke(knowledge, "source", "register", request=registration)
+    assert status == 0, report
+
+    def check(request, raw, expected):
+        status, report = invoke(knowledge, "source", "resolve", request=request)
+        assert status == 0, report
+        result = report["data"]
+        assert result["hash"] == hashlib.sha256(raw).hexdigest()
+        assert (knowledge / result["original_ref"]).read_bytes() == raw
+        if expected:
+            assert (knowledge / result["text_ref"]).read_text(encoding="utf-8") == text
+            assert result.get("encoding") == expected
+        else:
+            assert result["gap"] and "text_ref" not in result and "encoding" not in result
+
+    check(args, original, encoding or "utf-8")
+    # A retained revision can use a different adapter from today's checkout.
+    previous = "utf-8" if encoding else "gb18030"
+    frozen = knowledge / "logs/evidence/objects/retained.bin"
+    frozen.parent.mkdir(parents=True)
+    raw = text.encode(previous)
+    frozen.write_bytes(raw)
+    registry = knowledge / "governance/sources.lock.yaml"
+    lock = yaml.safe_load(registry.read_bytes())
+    snapshot = {**args, "snapshot_id": "prev", "sha256": hashlib.sha256(raw).hexdigest(), "bytes": len(raw),
+                "extraction": {"extractor": "code-utf8:1" if encoding else "code-gb18030:1"},
+                "recovery": {"method": "evidence_object", "path": frozen.relative_to(knowledge).as_posix()}}
+    lock["snapshots"].append(snapshot)
+    registry.write_text(yaml.safe_dump(lock), encoding="utf-8")
+    check({**args, "snapshot_id": "prev"}, raw, previous)
+    code.write_bytes(b"\xff")
+    check(args, b"\xff", None)
+
+
 def test_source_resolve_binds_snapshot_to_source_and_hash(knowledge):
     original = b"# Original\n\nHistorical evidence.\n"
     frozen = knowledge / "logs/evidence/objects/retained.bin"
@@ -699,6 +748,7 @@ def test_source_resolve_binds_snapshot_to_source_and_hash(knowledge):
     args = {"source_id": "doc-a", "snapshot_id": "snap-a", "hash": digest}
     status, report = invoke(knowledge, "source", "resolve", request=args)
     assert status == 0 and report["data"]["hash"] == digest, report
+    assert "encoding" not in report["data"]
     assert (knowledge / report["data"]["original_ref"]).read_bytes() == original
     status, report = invoke(knowledge, "source", "resolve", request={**args, "hash": "0" * 64})
     assert status == 2 and report["diagnostics"][0]["code"] == "SOURCE_HASH_MISMATCH"

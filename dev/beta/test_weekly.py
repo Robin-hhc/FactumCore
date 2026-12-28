@@ -749,10 +749,18 @@ class ReportTest(unittest.TestCase):
                      "multi_root_isolation": {"pid": 42, "initializations": 1, "roots": ["a"*32, "b"*32],
                          "sequence": ["seven", "three", "seven"], "parallel": ["three", "seven", "three", "seven"],
                          "rejected": ["missing", "unbound"], "recovered": "seven", "sources": [7, 3]},
-                     "collector": {"first_upload": 1, "repeated_upload": 0, "dashboard_reachable": True},
-                     "status": "PASS", "cli": ["c"], "mcp": ["m"], "advertised_cli": ["c"], "advertised_mcp": ["m"],
+                     "collector": {"first_upload": 1, "repeated_upload": 0, "dashboard_reachable": True,
+                         "settings_checked": True, "feedback": {"total": 2, "accurate": 1, "issue": 1},
+                         "shared": {"task": ["08:00", "needs_setup", "ready", "disabled", "ready"],
+                             "local_reads": [17, 6, 3], "wifi_reads": [16, 16, 18], "ble_reads": 3,
+                             "after_switch": {"old_reads": 18, "new_reads": 4, "other_reads": 0,
+                                              "test_reads": 0, "old_feedback": 1, "new_feedback": 1, "unconfirmed": 0},
+                             "daily": [1, 1, 0]}},
+                     "status": "PASS", "cli": ["usage settings"], "mcp": ["knowledge_usage_settings"],
+                     "advertised_cli": ["usage settings"], "advertised_mcp": ["knowledge_usage_settings"],
                      "cli_version": pair["cli"], "mcp_version": pair["mcp"],
-                     "steps": [{"channel": k, "name": k[0], "outcome": "PASS", "status": "ok"} for k in pair] +
+                     "steps": [{"channel": k, "name": name, "outcome": "PASS", "status": "ok"}
+                               for k, name in [("cli", "usage settings"), ("mcp", "knowledge_usage_settings")]] +
                      [{"channel": k, "name": name, "outcome": "EXPECTED_BLOCK", "expected_error": error, "codes": [error]}
                       for k, name, error in [("cli", "library overview", "PANEL_VIEW_UNAVAILABLE"),
                                              ("mcp", "knowledge_usage_upload", "USAGE_REPORTING_NOT_CONFIGURED"),
@@ -1109,6 +1117,7 @@ class ReportTest(unittest.TestCase):
             ("../storage/windows/storage.json", lambda d: d.update(sourcesDigest="f"*64)),
             ("rebind/browser.json", lambda d: d.update(mode="local")),
             ("verify/browser.json", lambda d: d.update(remoteRoot="/wrong")),
+            ("commands.json", lambda d: d["collector"].pop("shared")),
             ("commands.json", lambda d: d["steps"][1].update(outcome="EXPECTED_BLOCK")),
             ("commands.json", lambda d: d["steps"][0].update(exit_code=1)),
             ("commands.json", lambda d: d["steps"][-1].update(codes=["ANOTHER_ERROR"])),

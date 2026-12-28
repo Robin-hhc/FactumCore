@@ -1238,6 +1238,7 @@ def audit_cell(folder, data, used, digests, totals):
     collector = commands["collector"]
     if collector["first_upload"] < 1 or collector["repeated_upload"] != 0 or not collector["dashboard_reachable"]:
         raise ValueError("Missing usage recovery and deduplication evidence")
+    operations.validate_feedback(commands)
     for key in ("cli", "mcp"):
         items = commands[key]
         successful = {s["name"] for s in commands["steps"] if s["channel"] == key and s["outcome"] == "PASS"}

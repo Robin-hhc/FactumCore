@@ -57,9 +57,10 @@ COMMAND_HELP = {
     "query": ("[TEXT | search TEXT | read CARD_ID]", "Search the knowledge base or read a card."),
     "search": ("[TEXT]", "Search knowledge cards by text and optional tags."),
     "read": ("[CARD_ID]", "Read a full knowledge card."),
-    "usage": ("{summary,sync,export,configure,upload,upload-status,run,schedule}", "Read, supplement or explicitly report knowledge usage counts.\n\n"
+    "usage": ("{summary,sync,settings,export,configure,upload,upload-status,run,schedule}", "Read, supplement or explicitly report knowledge usage counts and feedback.\n\n"
               "JSON accepts days (1, 7 or 30), limit (1..100) and include_card_counts.\n"
               "sync also accepts up to 500 cache_read/citation events with stable IDs.\n"
+              "sync accepts trusted feedback events. settings manages this execution environment (status/save/enable/test/upload).\n"
               "summary/sync stay local. Configure an optional receiver before upload.\n"
               "run executes saved daily reporting profiles; schedule manages the account's daily task.\n"
               "The receiver/dashboard is the standalone knowledge-collector application."),
@@ -494,6 +495,8 @@ def main(argv=None, *, tool_root, manifest):
         root = None
         usage_action = args.action or next(iter(args.arguments), None)
         rootless_usage = args.command == "usage" and usage_action in {"run", "schedule", "collector"}
+        if args.command == "usage" and usage_action == "settings" and args.knowledge_root is None:
+            rootless_usage = True
         if rootless_usage and args.knowledge_root is not None:
             raise CommandError("INVALID_ARGUMENT", "This account-level usage action accepts no knowledge root")
         if not rootless_usage and (args.command != "install-command" or args.knowledge_root is not None):

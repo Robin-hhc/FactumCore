@@ -20,6 +20,7 @@ from .protocol import NodeError
 from .usage import account_file
 
 
+DEFAULT_TIME = "08:00"
 OWNER = "himate-knowledge-usage"
 TASK_NAMESPACE = "http://schemas.microsoft.com/windows/2004/02/mit/task"
 ET.register_namespace("", TASK_NAMESPACE)
@@ -95,7 +96,7 @@ def _locked(state):
 
 def _time(value):
     if not isinstance(value, str) or re.fullmatch(r"(?:[01][0-9]|2[0-3]):[0-5][0-9]", value) is None:
-        raise NodeError("INVALID_USAGE_SCHEDULE", "每日上报时间必须是 HH:MM，例如 16:00")
+        raise NodeError("INVALID_USAGE_SCHEDULE", "每日上报时间必须是 HH:MM，例如 08:00")
     return value
 
 
@@ -333,13 +334,16 @@ def _cron_content(state, name, command, selected_time):
 def _linux(action, state, name, command, selected_time, receipt, runner):
     current = _cron_text(runner)
     prefix, block, suffix = _cron_parts(current, name)
-    if block and receipt and block != receipt.get("content"):
+    # An otherwise empty pair of our own markers is a deleted job, not an
+    # edited job. Keep both sides of the surrounding crontab intact.
+    empty = block and receipt and not any(line.strip() for line in block.splitlines()[1:-1])
+    if block and not empty and (not receipt or block != receipt.get("content")):
         raise NodeError("USAGE_SCHEDULE_CONFLICT", "每日上报区块已被修改，请先核对当前账户的 crontab")
     if action == "status":
         lines = block.splitlines()
         fields = lines[1].split(maxsplit=5) if len(lines) == 3 else []
         hour, minute = receipt["time"].split(":")
-        return {"installed": bool(block), "matches_registration": bool(block),
+        return {"installed": bool(block and not empty), "matches_registration": bool(block and not empty),
                 "enabled": bool(fields) and not lines[1].startswith("#"),
                 "daily": len(fields) == 6 and fields[2:5] == ["*", "*", "*"],
                 "matches_time": len(fields) == 6 and fields[:2] == [str(int(minute)), str(int(hour))]}
@@ -357,7 +361,7 @@ def _linux(action, state, name, command, selected_time, receipt, runner):
     return {"installed": True, "content": content}
 
 
-def run(action, tool_root, *, time="16:00", argv=None, runner=None, platform=None):
+def run(action, tool_root, *, time=DEFAULT_TIME, argv=None, runner=None, platform=None):
     """Install, inspect or remove this account's daily uploader task.
 
     runner is a subprocess.run-compatible callable for isolated OS acceptance.

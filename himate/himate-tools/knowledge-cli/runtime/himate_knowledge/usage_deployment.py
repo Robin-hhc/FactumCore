@@ -19,15 +19,29 @@ def validate_policy(value):
     """Pure, stdlib-only schema validation, also used by the private packager."""
     from .usage_reporting import _configuration
     try:
-        if not isinstance(value, dict) or set(value) != {"schema_version", "policy_id", "revision", "usage_reporting", "knowledge_bases"}:
+        if not isinstance(value, dict):
             raise ValueError()
-        if value["schema_version"] != "1.0" or not isinstance(value["policy_id"], str) or not _ID.fullmatch(value["policy_id"]):
+        version = value.get("schema_version")
+        keys = {"schema_version", "policy_id", "revision", "usage_reporting"}
+        if version == "1.0":
+            keys.add("knowledge_bases")
+        if version not in ("1.0", "2.0") or set(value) != keys:
+            raise ValueError()
+        if not isinstance(value["policy_id"], str) or not _ID.fullmatch(value["policy_id"]):
             raise ValueError()
         if type(value["revision"]) is not int or not 1 <= value["revision"] <= 9007199254740991:
             raise ValueError()
-        common, bases = value["usage_reporting"], value["knowledge_bases"]
-        allowed = {"collector_url", "token", "enabled", "schedule", "time", "environment"}
-        if not isinstance(common, dict) or set(common) - allowed or not isinstance(bases, dict) or not 1 <= len(bases) <= 256:
+        common = value["usage_reporting"]
+        allowed = ("collector_url", "token", "enabled", "schedule", "time", "environment")
+        if not isinstance(common, dict) or set(common).difference(allowed):
+            raise ValueError()
+        if any(re.search(r"<[^>]+>|\$\{[^}]+\}", common[key]) for key in ("collector_url", "token")):
+            raise ValueError()
+        if version == "2.0":
+            config = _configuration({**common, "knowledge_base_id": "validation"}, None)
+            return {**value, "usage_reporting": {key: config[key] for key in allowed}}
+        bases = value["knowledge_bases"]
+        if not isinstance(bases, dict) or not 1 <= len(bases) <= 256:
             raise ValueError()
         normalized = {}
         for workspace, identity in bases.items():
@@ -94,7 +108,7 @@ def load_policy(tool_root):
 
 
 def target_configuration(policy, root):
-    """Resolve only the declared workspace ID, never computer paths or a WiFi default."""
+    """Use a root's exact leaf name for v2. Keep v1 workspace mappings for old releases."""
     from .protocol import load_yaml
     from .usage_reporting import _configuration, _root
     try:
@@ -104,6 +118,11 @@ def target_configuration(policy, root):
             raise ValueError()
         config = load_yaml(config_file.read_bytes())
         workspace = config.get("workspace_id") if isinstance(config, dict) else None
+        if policy["schema_version"] == "2.0":
+            if not isinstance(workspace, str) or not workspace.strip():
+                raise ValueError()
+            scope = {"knowledge_base_id": root.name, "knowledge_base_name": root.name, "identity_mode": "folder"}
+            return _configuration(policy["usage_reporting"], scope), workspace
         identity = policy["knowledge_bases"].get(workspace) if isinstance(workspace, str) else None
         return (_configuration({**policy["usage_reporting"], **identity}, None), workspace) if identity else (None, workspace)
     except Exception as error:

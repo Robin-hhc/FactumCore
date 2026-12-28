@@ -183,7 +183,11 @@ def pack(output_dir, *, team_policy=None, registry=None, source=SOURCE):
                 if metadata["name"] == NAMES[0]:
                     file = stage / POLICY
                     file.parent.mkdir(parents=True, exist_ok=True)
-                    write_json(file, policy)
+                    if policy["schema_version"] == "2.0":
+                        # The policy digest must survive a rebuild on another OS.
+                        file.write_bytes((json.dumps(policy, ensure_ascii=False, sort_keys=True, indent=2) + "\n").encode("utf-8"))
+                    else:
+                        write_json(file, policy)
                     bundle["policy_sha256"] = digest(file)
                     metadata["knowledgeDistribution"] = {"kind": "internal", "registry": registry,
                                                          "policy_sha256": bundle["policy_sha256"]}

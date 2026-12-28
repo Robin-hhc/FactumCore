@@ -113,7 +113,7 @@ CLI 0.26.38 与 MCP 0.4.15 配套使用时，读卡结果的 `card_ref` 列出�
 
 ### 知识卡引用
 
-单库、多库以及宿主按路径读取的发布卡共用一种引用。MCP 0.4.20 起，文本和结构化读卡回包把整卡 `citation_uri`、`citation_markdown` 放在正文前，便于只显示长结果开头的客户端保留链接。正文及 `passages` 仍须从完整回执核实，截断的预览不能证明整卡内容。
+单库、多库以及宿主按路径读取的发布卡共用一种引用。MCP 0.4.22 起，文本和结构化读卡回包把整卡 `citation_uri`、`citation_markdown` 放在正文前，便于只显示长结果开头的客户端保留链接。正文及 `passages` 仍须从完整回执核实，截断的预览不能证明整卡内容。
 
 - 整卡目标为 `knowledge://{root_id}/card/{card_id}?revision={view_revision}`。段落引用追加 `&paragraph=N`，从 1 开始。宿主做卡内标题导航时可以改用 `&anchor=标题锚点`。两种定位不能同时出现，不改变来源、卡 ID 或版本。标题锚点按 URI 组件编码，解码后不超过 256 个字符，不允许空白值和控制字符。
 - 用 `@himate/knowledge-mcp/references` 的 `citationUri` 和 `parseCitationUri` 编解码，解析时提供本次已核验的根标识。宿主保留历史链接兼容，模型只复制有效的 `knowledge://` 标准引用。仅有旧链接或文件路径时，在当前授权库核实版本并重读一次。仍无有效引用时列出库名、卡 ID 与来源，不自行拼接链接。
@@ -162,6 +162,7 @@ CLI 0.26.38 与 MCP 0.4.15 配套使用时，读卡结果的 `card_ref` 列出�
 - **回答引用。** 可信宿主在回答完成后通过 `knowledge_usage_sync` 补记实际 `citation`，同一回答内按卡去重。每批最多 500 条事件。重试保留原 `event_id`、`occurred_at` 和其他字段。模型不能提交事件。已知采集缺口可单独传 `incomplete: true` 并检查 `acknowledged_incomplete: true`，省略或传 false 不会清除缺口。
 - **本地汇总。** `knowledge_usage_summary` 和 `knowledge_usage_sync` 会先尝试同步内存队列。用 `days` 选择 1、7 或 30 天的窗口，`limit` 控制榜单长度，按需传 `include_card_counts`。只在回执确认的事件 ID 齐全、唯一且与发送集合一致时移除批次。队列最多 1,000 条，溢出记入 `dropped_events`。检查读卡的 `data.usage` 与汇总的 `data.pending_sync`、`data.coverage`，不要将待同步数量再累加到统计值。
 - **团队上报。** 先核对 `data.capabilities.usage_reporting` 和操作目录。`knowledge_usage_export` 导出每日计数，`knowledge_usage_upload` 向已配置的接收端手动上传，`knowledge_usage_upload_status` 只查状态。导出和上传前若有未确认的同步，可能返回 `USAGE_PENDING`。地址和凭据保存在执行端。每日任务由 CLI 的 setup 部署、doctor 核验，无需保持 MCP 会话。
+- **使用设置和反馈。** MCP 0.4.22 配合 CLI 0.26.44 起，可信宿主在 `optional_operations` 中请求 `usage-settings`，核对 `capabilities.usage_settings` 和工具目录后调用 `knowledge_usage_settings`。支持 status、test、upload、save 和 enable。若 `capabilities.usage_schedule_repair` 已启用，宿主可在设置面板使用 `{"action":"status","check_schedule":true}` 检查每日任务，在环境报告 `usage_reporting.status=needs_setup` 时调用 `{"action":"repair"}`，用返回的 `usage_reporting` 刷新诊断。修复只处理执行端共享配置和任务，主动停用的上报保持关闭。默认触发时间为执行端当地 08:00。自定义服务须另填上传凭据，恢复默认使用团队配置。模型不可更改设置。检查 `capabilities.feedback_events` 后，用户提交的评价通过 `knowledge_usage_sync` 的 `feedback` 事件写入当前知识根。附带提交时的 `report_scope`，重试使用原 ID 和原始内容，新的反馈单独记录。同一知识根和环境下修改上报地址不改变 `report_scope`。待传统计和反馈由 CLI 发往上报时配置的地址。旧工具不支持时仍可阅读。
 
 ## 安装与受管更新
 

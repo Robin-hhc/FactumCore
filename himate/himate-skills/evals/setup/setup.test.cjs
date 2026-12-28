@@ -1003,7 +1003,7 @@ function reportingFixture(t, version = "0.26.23") {
   const input = path.join(path.dirname(f.root), "private reporting.json");
   const privateToken = "fixture-private-token-never-in-receipts";
   write(input, { usage_reporting: { collector_url: "http://collector.test:58980", token: privateToken,
-    knowledge_base_id: "wifi", schedule: true, time: "16:00" } });
+    knowledge_base_id: "wifi", schedule: true, time: "08:00" } });
   const original = f.context.execute;
   f.context.execute = (argv, args) => {
     if (args[0] === "install" && args[2] === CLI) {
@@ -1021,15 +1021,25 @@ function reportingFixture(t, version = "0.26.23") {
     if (suppliedInput) assert.equal(args[args.indexOf("--input") + 1], input);
     const gap = { code: f.state.reportingConflict ? "USAGE_SCHEDULE_CONFLICT" : "USAGE_REPORTING_SETUP_REQUIRED",
       message: "Usage reporting needs local setup" };
-    const reporting = () => ({ status: f.state.reporting,
+    // Execution-wide reporting is optional. A missing timer only changes the
+    // nested status, never the root's readiness or the doctor's exit code.
+    const shared = f.state.reportingExtras?.scope === "execution";
+    const installed = shared ? f.state.cliVersion : f.state.version;
+    const reporting = () => f.state.deferPolicy && !f.state.dependencies
+      ? { status: "not_configured", diagnostics: [] } : ({ status: f.state.reporting,
       ...(f.state.reportingExtras || {}),
-      diagnostics: f.state.reporting === "ready" || f.state.reporting === "not_configured" ? [] : [gap] });
+      diagnostics: ["needs_setup", "blocked"].includes(f.state.reporting) ? [gap] : [] });
     const data = () => ({ knowledge_root: hasRoot ? f.state.reportedRoot : null, tool_root: f.toolRoot,
-      python: f.state.setupPython, runtime_version: f.state.version, toolkit_version: f.state.version,
+      python: f.state.setupPython, runtime_version: installed, toolkit_version: installed,
       ...(f.state.omitReporting ? {} : { usage_reporting: reporting() }) });
     if (args[0] === "setup") {
       assert.ok(args.includes("--dependencies-only"));
-      if (f.state.reporting === "needs_setup" || suppliedInput) {
+      if (shared && f.state.scheduleFailure) {
+        return { status: 0, stdout: JSON.stringify({ ...data(), status: "ready", diagnostics: [],
+          usage_reporting: { status: "blocked", diagnostics: [
+            { code: f.state.scheduleFailure, message: hasRoot ? "Unsafe output " + privateToken : "Scheduler unavailable" }] } }) };
+      }
+      if ((f.state.reporting === "needs_setup" && (!f.state.deferPolicy || hasRoot)) || suppliedInput) {
         assert.equal(hasRoot || !suppliedInput, true);
         f.state.reporting = "ready";
       }
@@ -1037,11 +1047,11 @@ function reportingFixture(t, version = "0.26.23") {
       const upload = f.state.offline ? { status: "deferred", results: [{ knowledge_base_id: "wifi", status: "deferred",
         error: "USAGE_UPLOAD_UNREACHABLE", token: privateToken }] } : { status: "uploaded", uploaded_days: 1 };
       return { status: 0, stdout: JSON.stringify({ ...data(), status: "ready", diagnostics: [],
-        usage_reporting: { ...reporting(), changed: true, initial_upload: upload } }) };
+        usage_reporting: { ...reporting(), changed: true, ...(shared ? {} : { initial_upload: upload }) } }) };
     }
     const gaps = [...(!f.state.dependencies ? [{ code: "DEPENDENCY_UNAVAILABLE", message: "missing dependency" }] : []),
       ...(f.state.brokenConfig ? [{ code: "CONFIG_INVALID", message: "invalid config" }] : []),
-      ...reporting().diagnostics];
+      ...(shared ? [] : reporting().diagnostics)];
     const ready = gaps.length === 0;
     return { status: hasRoot && !ready ? 3 : 0, stdout: JSON.stringify(hasRoot
       ? { status: ready ? "ok" : "blocked", phase: ready ? "ready" : "blocked", data: data(), diagnostics: gaps }
@@ -1052,6 +1062,77 @@ function reportingFixture(t, version = "0.26.23") {
     ...(withInput ? ["--input", input] : []), ...(capability ? ["--capability", capability] : []), "--json"], f.context);
   return { ...f, invoke, input, privateToken, setVersion };
 }
+
+test("a deleted shared task is checked read-only and repaired just once without npm or input", t => {
+  for (const environmentOnly of [false, true]) {
+    const f = reportingFixture(t, VERSION);
+    f.state.reportingExtras = { scope: "execution", configured: true };
+    const options = { environmentOnly, withInput: false };
+    const check = f.invoke("check", options);
+    assert.equal(check.status, "needs_setup");
+    assert.deepEqual(check.planned, ["setup_reporting"]);
+    assert.deepEqual(f.changes(), []);
+    const installed = f.invoke("install", options);
+    assert.equal(installed.status, "ready", JSON.stringify(installed));
+    assert.equal(installed.usage_reporting.status, "ready");
+    assert.equal(installed.usage_reporting.setup_error, undefined);
+    assert.deepEqual(f.invoke("install", options).performed, []);
+    assert.deepEqual(f.changes(), [["setup", "--dependencies-only",
+      ...(environmentOnly ? [] : ["--knowledge-root", f.root]), "--json"]]);
+  }
+});
+
+test("a missing cron permits MCP activation and only exposes a known schedule error after recheck", t => {
+  for (const code of ["USAGE_SCHEDULE_UNAVAILABLE", "USAGE_SCHEDULE_UNSAFE_OUTPUT"]) {
+    const f = mcpFixture(t, item => reportingFixture(item, VERSION));
+    f.state.reportingExtras = { scope: "execution", configured: true };
+    f.state.scheduleFailure = code;
+    const result = f.withMcp("install");
+    assert.equal(result.status, "ready", JSON.stringify(result));
+    assert.equal(result.usage_reporting.status, "needs_setup");
+    assert.equal(result.usage_reporting.diagnostics[0].code, "USAGE_REPORTING_SETUP_REQUIRED");
+    assert.equal(result.usage_reporting.setup_error, code === "USAGE_SCHEDULE_UNAVAILABLE" ? code : undefined);
+    assert.equal(JSON.stringify(result).includes(f.privateToken), false);
+    assert.equal(f.changes().length, 1);
+    assert.ok(fs.existsSync(f.activeFile));
+  }
+});
+
+test("disabled, manual and conflicting tasks are not repaired", t => {
+  for (const status of ["disabled", "manual", "blocked"]) {
+    const f = reportingFixture(t, VERSION);
+    f.state.reportingExtras = { scope: "execution", configured: true };
+    f.state.reporting = status;
+    f.state.reportingConflict = status === "blocked";
+    const result = f.invoke("install", { withInput: false });
+    assert.equal(result.status, "ready", JSON.stringify(result));
+    assert.equal(result.usage_reporting.status, status);
+    assert.equal(result.usage_reporting.setup_error, undefined);
+    assert.deepEqual(f.changes(), []);
+  }
+});
+
+test("first installation and paired upgrade set up one shared task before activating MCP", t => {
+  for (const mode of ["first", "upgrade", "upgrade-with-scheduler-failure"]) {
+    const f = mcpFixture(t, item => reportingFixture(item, VERSION));
+    f.state.reportingExtras = { scope: "execution", get deployment() {
+      return { status: f.state.reporting === "ready" ? "applied" : "needs_setup",
+        policy_id: "team", revision: 3, effective_time: "08:00" };
+    } };
+    if (mode === "first") {
+      for (const file of ["knowledge.py", ".install.json", "runtime/manifest.json"]) fs.unlinkSync(path.join(f.toolRoot, file));
+    } else f.installCli("0.26.27");
+    if (mode === "upgrade-with-scheduler-failure") f.state.scheduleFailure = "USAGE_SCHEDULE_FAILED";
+    const result = f.withMcp("install", VERSION + "," + f.state.mcpVersion);
+    assert.equal(result.status, "ready", JSON.stringify(result));
+    assert.equal(result.account_reporting.status, f.state.scheduleFailure ? "blocked" : "ready");
+    assert.equal(result.usage_reporting.setup_error, f.state.scheduleFailure);
+    assert.equal(result.usage_reporting.deployment.effective_time, "08:00");
+    assert.deepEqual(f.changes(), [["setup", "--dependencies-only", "--json"]]);
+    assert.deepEqual(result.performed.filter(item => ["setup_reporting_account", "activate_mcp"].includes(item)),
+      ["setup_reporting_account", "activate_mcp"]);
+  }
+});
 
 test("reporting check is read-only and install configures once through the selected root setup", (t) => {
   const f = reportingFixture(t);
@@ -1159,16 +1240,27 @@ test("private reporting data returned outside the typed summary is excluded from
   assert.equal(Object.hasOwn(result.usage_reporting, "configuration"), false);
 });
 
+test("cold install discovers the selected root's team policy only after Python setup", t => {
+  const f = reportingFixture(t, "0.26.44");
+  f.state.dependencies = false;
+  f.state.deferPolicy = true;
+  const result = f.invoke("install", { withInput: false });
+  assert.equal(result.status, "ready", JSON.stringify(result));
+  assert.deepEqual(result.performed, ["setup_python", "setup_reporting"]);
+  assert.deepEqual(f.changes(), [["setup", "--dependencies-only", "--json"],
+    ["setup", "--dependencies-only", "--knowledge-root", f.root, "--json"]]);
+});
+
 test("embedded team policy is applied without private input and only safe deployment metadata is retained", t => {
   const f = reportingFixture(t, "0.26.27");
   f.state.reportingExtras = { deployment: { status: "applied", policy_id: "team-usage", revision: 2,
-    applied: true, effective_time: "16:00", time_source: "policy", token: f.privateToken,
+    applied: true, effective_time: "08:00", time_source: "policy", token: f.privateToken,
     profiles: [{ knowledge_root: f.root, status: "applied", applied: true, token: f.privateToken }] } };
   const result = f.invoke("install", { withInput: false });
   assert.equal(result.status, "ready", JSON.stringify(result));
   assert.deepEqual(f.changes(), [["setup", "--dependencies-only", "--knowledge-root", f.root, "--json"]]);
   assert.deepEqual(result.usage_reporting.deployment, { status: "applied", policy_id: "team-usage", revision: 2,
-    applied: true, effective_time: "16:00", time_source: "policy",
+    applied: true, effective_time: "08:00", time_source: "policy",
     profiles: [{ knowledge_root: f.root, status: "applied", applied: true }] });
   assert.equal(JSON.stringify(result).includes(f.privateToken), false);
 });

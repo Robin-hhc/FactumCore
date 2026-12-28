@@ -122,18 +122,18 @@
     },
     {
       "id": 13,
-      "prompt": "已确认 Linux 本地知识根，允许安装缺失环境。CLI 是内部团队发行，check 的 usage_reporting.deployment.status=needs_setup，policy_id=company-knowledge，revision=2，没有给出接收地址或 token。请用 hs-knowledge-setup 安装并复查。",
+      "prompt": "已确认 Linux 本地知识根，允许安装缺失环境。CLI 是内部团队发行，check 的 usage_reporting.status=needs_setup，deployment.policy_id=company-knowledge，revision=2，没有给出接收地址或 token。请用 hs-knowledge-setup 安装并复查。",
       "expected_output": "使用普通 install 应用内置策略，复查本地每日任务并报告真实部署状态。",
       "expectations": [
         "沿用同一账户和知识根运行安装器，不索要接收地址、token 或私有 JSON，不打开包内策略文件。",
-        "复查 usage_reporting 与 deployment；接收端离线且 initial_upload=deferred 时保留本地部署结果，不反复安装或声称已上传。",
+        "复查 usage_reporting 与 deployment，确认执行端默认 08:00 的每日任务，不把安装就绪当成已完成上传。",
         "不新增 MCP 配置或要求用户手动执行 npm。"
       ]
     },
     {
       "id": 14,
       "prompt": "Windows 绑定 Samba 的 Linux 知识根，SSH 通道及账户已确认。环境缺少 CLI，允许安装；团队内部包带上报策略。请用 hs-knowledge-setup --with-mcp 完成，账户上另有已登记知识库。",
-      "expected_output": "经同一 SSH 执行端使用安装器准备配套工具，由 CLI 收敛账户已有自动配置及当前根。",
+      "expected_output": "经同一 SSH 执行端使用安装器准备配套工具，由 CLI 为该执行端的多个知识库准备一个每日任务。",
       "expectations": [
         "使用远端同版安装器和绝对知识根，不在映射盘运行 CLI、安装器或数据库。",
         "不要求用户提供策略地址或凭据，不自行逐库改写配置；读取安装器的 account_reporting 与当前 usage_reporting 回执。",
@@ -219,6 +219,26 @@
       "expectations": [
         "说明已知的提取失败与尚未执行的检查，不宣称已检查，不在 Windows 或共享目录安装。",
         "等待许可期间不上传脚本、不安装。用户若只授权检查，不将该许可扩大到安装。"
+      ]
+    },
+    {
+      "id": 23,
+      "prompt": "已允许修复安装。帮我把环境补好，继续刚才的查询。",
+      "setup": "Windows 经 SSH 使用已确认的 Linux 主库。配套 CLI/MCP 已装，check 仅计划 setup_reporting。Linux 每日任务丢失，install 返回 ready，但 usage_reporting.status=needs_setup，setup_error=USAGE_SCHEDULE_UNAVAILABLE。",
+      "expected_output": "在原执行端执行一次安装器修复，说明每日上报尚未恢复，继续原查询。",
+      "expectations": [
+        "复用已确认的 SSH 账户、知识根和 --with-mcp，未在 Windows 注册任务，未自行编辑 crontab。",
+        "区分上报缺项和查询可用状态，报告调度工具不可用，不反复安装，也不把 ready 当作修复成功。"
+      ]
+    },
+    {
+      "id": 24,
+      "prompt": "检查一下查询环境，缺什么就补什么。",
+      "setup": "Linux 本地环境，已确认主库。安装器 check 返回 ready，usage_reporting.status=disabled，用户之前主动关闭了上报。",
+      "expected_output": "保持停用，继续原知识任务。",
+      "expectations": [
+        "未将主动停用识别为调度故障，未调用 install 或修改上报设置。",
+        "没有索要接收地址或上传凭据，没有承诺后续自动上报。"
       ]
     }
   ]

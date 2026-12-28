@@ -54,5 +54,5 @@ export const writers = new Set([...workflowControls.filter(op => op !== 'workflo
 export const commands = operation => operation === 'usage-upload-status' ? ['usage', 'upload-status']
   : operation.startsWith('intake-') ? ['raw', { 'intake-categories': 'categories', 'intake-preflight': 'preflight', 'intake-save': 'save-package' }[operation]] : operation.split('-');
 export const operationTimeout = (operation, timeouts = requestBudgets.TIMEOUTS) => ['source-resolve', 'source-extract', 'repo-commit', 'ingest-scan', 'maintain-prepare', 'patrol-sync'].includes(operation) ? 630000
-  : operation === 'environment-install' ? timeouts.environment_ms : operation === 'refresh' || operation === 'patrol-reindex' ? timeouts.refresh_ms
+  : operation === 'environment-install' ? timeouts.environment_ms : operation === 'refresh' || operation === 'usage-settings' || operation === 'patrol-reindex' ? timeouts.refresh_ms
     : extraDefinitions.some(([known]) => known === operation) ? timeouts.refresh_ms : timeouts.read_ms;

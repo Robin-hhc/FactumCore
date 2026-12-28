@@ -104,6 +104,31 @@ def test_paired_archives_have_only_one_manifest_bound_policy(releases, tmp_path)
     assert TOKEN not in (releases["base"] / "internal/knowledge-tools-release.json").read_text(encoding="utf-8")
 
 
+def test_folder_policy_is_platform_stable_and_private_to_the_cli(releases, tmp_path):
+    data = {**policy(), "schema_version": "2.0", "revision": 2}
+    private_input = tmp_path / "folder-policy.json"
+    release.write_json(private_input, data)
+    with pytest.raises(release.ReleaseError, match="Invalid team usage"):
+        release.pack(tmp_path / "ambiguous", team_policy=private_input, registry=releases["registry"])
+
+    del data["knowledge_bases"]
+    private_input.write_bytes(json.dumps(data, indent=4).replace("\n", "\r\n").encode("utf-8"))
+    output = tmp_path / "internal-folder"
+    bundle = release.pack(output, team_policy=private_input, registry=releases["registry"])
+    cli, mcp = tmp_path / "cli", tmp_path / "mcp"
+    for item, target in zip(bundle["packages"], (cli, mcp)):
+        release.extract(output / item["artifact"], target)
+    asset = cli / release.POLICY
+    expected = (json.dumps(data, ensure_ascii=False, sort_keys=True, indent=2) + "\n").encode("utf-8")
+    assert asset.read_bytes() == expected
+    assert bundle["policy_sha256"] == release.digest(asset)
+    assert release.read_json(cli / "runtime/manifest.json")["assets"][release.POLICY]["sha256"] == release.digest(asset)
+    assert (cli / "runtime/himate_knowledge/usage_feedback.py").is_file()
+    assert not (mcp / release.POLICY).exists()
+    assert TOKEN not in json.dumps(bundle)
+    assert TOKEN not in (mcp / "package.json").read_text(encoding="utf-8")
+
+
 def test_checked_publisher_defaults_to_dry_run_without_upload(releases, tmp_path, monkeypatch):
     environment, _ = npm_environment(tmp_path, releases["registry"])
     for key, value in environment.items():

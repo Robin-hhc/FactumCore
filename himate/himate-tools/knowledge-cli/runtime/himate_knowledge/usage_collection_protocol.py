@@ -1,4 +1,4 @@
-"""Client-side implementation of the cumulative-day usage wire contract 1.0."""
+"""Client-side cumulative-day contracts for mapped (v1) and folder (v2) sources."""
 
 from datetime import date, datetime
 import hashlib
@@ -50,11 +50,29 @@ def snapshot_digest(payload):
     return hashlib.sha256(encoded).hexdigest()
 
 
+def folder_name(value):
+    name = _text(value, 160, "knowledge_base_id")
+    if (name != name.strip() or name in {".", ".."} or "/" in name or "\\" in name
+            or any(unicodedata.category(c) == "Cs" for c in name)):
+        _invalid("Expected a single knowledge folder name")
+    return name
+
+
 def validate_snapshot(payload):
     """Return a detached, validated snapshot without silently dropping fields."""
-    _object(payload, ("schema_version", "knowledge_base_id", "knowledge_base_name", "environment",
-                      "source", "coverage", "day", "totals", "cards"), "snapshot")
-    if payload["schema_version"] != SCHEMA_VERSION:
+    keys = {"schema_version", "knowledge_base_id", "knowledge_base_name", "environment",
+            "source", "coverage", "day", "totals", "cards"}
+    if isinstance(payload, dict) and payload.get("schema_version") == "2.0":
+        if folder_name(payload.get("knowledge_base_id")) != payload.get("knowledge_base_name"):
+            _invalid("Folder label does not match identity")
+        if "previous_knowledge_base_id" in payload:
+            keys.add("previous_knowledge_base_id")
+            old = payload["previous_knowledge_base_id"]
+            if (not isinstance(old, str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}", old)
+                    or old == payload["knowledge_base_id"]):
+                _invalid("Invalid previous_knowledge_base_id")
+    _object(payload, keys, "snapshot")
+    if payload["schema_version"] not in (SCHEMA_VERSION, "2.0"):
         _invalid("Unsupported snapshot schema")
     _text(payload["knowledge_base_id"], 160, "knowledge_base_id")
     _text(payload["knowledge_base_name"], 512, "knowledge_base_name", identifier=False)

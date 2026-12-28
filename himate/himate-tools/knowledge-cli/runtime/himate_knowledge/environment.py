@@ -9,6 +9,7 @@ import os
 from pathlib import Path
 import platform
 import re
+import shutil
 import stat
 import subprocess
 import sys
@@ -463,6 +464,26 @@ def _try_report(tool_root, version, bin_dir, *, dependencies_only=False, capabil
         return None
 
 
+def _setup_cron(reporting, progress):
+    """Only an explicit setup may install a missing Linux scheduler."""
+    if (sys.platform != "linux" or reporting.get("status") != "blocked"
+            or not any(d.get("code") == "USAGE_SCHEDULE_UNAVAILABLE" for d in reporting.get("diagnostics", ()))
+            or shutil.which("crontab") or os.path.isfile("/usr/bin/crontab")):
+        return False
+    prefix = [] if os.geteuid() == 0 else [SUDO, "-n", "--"]
+    if not os.access(APT_GET, os.X_OK) or (prefix and not os.access(SUDO, os.X_OK)):
+        return False
+    progress("installing", "每日上报需要 crontab，正在尝试安装 cron。")
+    try:
+        subprocess.run([*prefix, APT_GET, "install", "-y", "--no-install-recommends", "--no-remove", "cron"],
+                       cwd="/", stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                       timeout=APT_COMMAND_TIMEOUT_SECONDS, env=child_environment(), check=True)
+    except (OSError, subprocess.SubprocessError):
+        raise NodeError("USAGE_SCHEDULE_UNAVAILABLE",
+                        "未能自动安装 cron，请检查执行端的安装权限和软件源，安装后再检查环境。") from None
+    return True
+
+
 def run_environment(tool_root, manifest, action, *, bin_dir=None, output="text", legacy=False,
                     dependencies_only=False, capability=None, knowledge_root=None, reporting_request=None):
     def progress(phase, message):
@@ -507,6 +528,8 @@ def run_environment(tool_root, manifest, action, *, bin_dir=None, output="text",
         prepare = installing and code == 0 and result.get("status") == "ready"
         inspect = usage_setup.prepare_reporting if prepare else usage_setup.inspect_reporting
         reporting = inspect(tool_root, knowledge_root, reporting_request)
+        if prepare and _setup_cron(reporting, progress):
+            reporting = inspect(tool_root, knowledge_root, reporting_request)
     except NodeError as error:
         reporting = {"status": "blocked", "required": True,
                      "diagnostics": [{"code": error.code, "message": str(error)}]}
@@ -514,8 +537,8 @@ def run_environment(tool_root, manifest, action, *, bin_dir=None, output="text",
         reporting = {"status": "blocked", "required": True, "diagnostics": [{
             "code": "USAGE_REPORTING_UNAVAILABLE", "message": "无法读取上报部署状态，请在同一执行账户运行 setup。"}]}
     result["usage_reporting"] = reporting
-    result.setdefault("diagnostics", []).extend(reporting["diagnostics"])
-    if reporting["status"] in {"needs_setup", "blocked"}:
+    if reporting_request is not None and reporting["status"] in {"needs_setup", "blocked"}:
+        result.setdefault("diagnostics", []).extend(reporting["diagnostics"])
         if installing:
             result["status"] = "failed"
             code = code or 1

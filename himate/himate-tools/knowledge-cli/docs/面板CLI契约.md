@@ -118,12 +118,13 @@ Windows 通过 Samba 选择 Linux 知识库时，检查和安装都在同一 SSH
 | 动作 | 请求 | `data` |
 | --- | --- | --- |
 | `library overview` | `{view_revision?}` | `{view_revision,card_count,document_count,code_count,types,recent_cards}` |
-| `library cards` | `{view_revision?,query?,type?,tag?,cursor?,limit?}` | `{view_revision,items:[{id,title,type,tags,summary}],next_cursor}` |
+| `library cards` | `{view_revision?,query?,type?,tag?,topic_filter?,cursor?,limit?}` | `{view_revision,items:[{id,title,type,tags,summary}],next_cursor}` |
 | `library search` | `{view_revision?,query,tags?,top_k?}` | `{view_revision,matches,truncated}`，候选沿用整卡检索字段和权重 |
 | `library read` | `{view_revision?,card_id}` | 完整读卡结果与 `view_revision` |
 | `library graph` | `{view_revision?,card_id,kinds?,cursor?,limit?}` | `{view_revision,nodes:[{id,title,kind,ref_id?}],edges:[{source,target,kind}],next_cursor}` |
 | `library graph` | `{scope:"global",view_revision?}` | `{view_revision,nodes,edges,node_count,edge_count,truncated}` |
 | `library graph` | `{scope:"neighbors",node_id,view_revision?,kinds?,cursor?,limit?}` | `{view_revision,nodes,edges,next_cursor}` |
+| `library graph` | `{scope:"topics",view_revision?}` | `{view_revision,scope,total,ungrouped,untagged,tags,topics,edges}` |
 | `raw list` | `{path?,cursor?,limit?}` | `{path,items:[{name,path,kind,size,category?,empty?}],next_cursor}` |
 | `raw path` | `{path,path_base?}` | `{name,path,kind,size,absolute_path}`，供可信文件服务使用 |
 | `raw save` | `{path,staged_path,expected_size?,expected_sha256?}` | `{name,path,kind,size,sha256}` |
@@ -172,9 +173,18 @@ printf '%s' '{"initialize_only":true}' | knowledge maintain reindex --knowledge-
 
 该参数与 `full` 互斥。命令沿用该知识根的工作流写锁，在 SQLite 写事务内复核发布状态。已有可用版本时返回 `mode: unchanged`，即使工作区卡片有变动也不更新该版本。空库、不兼容或损坏的索引均不执行首次发布。工作流占用时保留原有忙碌诊断。宿主不得因首次发布失败而自动改用普通刷新或强制重建。
 
+## 知识地图
+
+CLI 0.26.45 起，宿主可在当前选中知识根调用 `library graph`，传入 `{"scope":"topics","view_revision":"…"}`。按同一发布版本的完整标签计算，排除草稿和已退役的卡。CLI 读取后释放 SQLite 读事务，计算完再核对版本。版本变化时返回 `PANEL_REVISION_MISMATCH`。这个请求不读取原件，不写索引，也不影响原图谱和检索统计。
+
+- `total` 为有效卡数。`ungrouped` 为没有任何标签入组的卡数，包含 `untagged` 的无标签卡。标签词表 `tags` 包含归一化标签名 `name` 和覆盖卡数 `count`，包括未入组的词。
+- `topics` 中每个组包含 `id`、代表标签 `name`、去重卡数 `count`、词表下标数组 `tags` 和二级主题数组 `children`。同一卡允许跨组显示。按标签共现次数加权，用 Louvain 分组，代表标签按覆盖卡数乘以组内权重占比选取。主题无法成立时仍可按标签和未归组卡浏览。连线 `edges` 取最多 300 条同级组之间的共享卡关系，`source` 和 `target` 是组 ID，`count` 是共享卡数。
+- 取组内卡用 `library cards` 的 `topic_filter`，如 `{"mode":"any","tags":["dscp","diffserv"]}`。用 `none` 传入全部已入组标签可取未归组卡。仅 `none` 允许空数组，此时返回全部有效卡。不得与 `tag` 同传。翻页保持筛选、页大小和发布版本不变。普通列表的旧卡可见性和检索的多标签 AND 行为不变。
+- 标签数组最多 10,000 项，每个标签最多 160 个字符，紧凑 JSON 最多 256 KiB。标签词表、共现计算量或地图回执超限时返回 `PANEL_TOPICS_LIMIT_EXCEEDED`，可改用常规列表。缺少 NetworkX 时按 `PANEL_TOPICS_DEPENDENCIES_REQUIRED` 提示在执行端修复基础环境。
+
 ## 图谱
 
-带 `scope` 的请求共享由发布事务生成的图。节点包括正式卡、被这些卡引用的原件及代码文件，保留没有关系的正式卡。节点字段为 `{id,kind,ref_id,title,path}`。图 ID 按类型固定为 `card/<ref_id>`、`document/<ref_id>` 或 `code/<ref_id>`。读卡或查来源时传原始 `ref_id`。路径与对应卡片或来源登记一致。边为 `{source,target,kind}`，两端使用图 ID。边类型是 `doc_ref`、`code_ref`、`card_ref`、`card_link`、`related_to`。同卡同来源的多个定位聚为一条边。具体引用定位通过读卡获得。
+`global` 与 `neighbors` 请求共享由发布事务生成的图。节点包括正式卡、被这些卡引用的原件及代码文件，保留没有关系的正式卡。节点字段为 `{id,kind,ref_id,title,path}`。图 ID 按类型固定为 `card/<ref_id>`、`document/<ref_id>` 或 `code/<ref_id>`。读卡或查来源时传原始 `ref_id`。路径与对应卡片或来源登记一致。边为 `{source,target,kind}`，两端使用图 ID。边类型是 `doc_ref`、`code_ref`、`card_ref`、`card_link`、`related_to`。同卡同来源的多个定位聚为一条边。具体引用定位通过读卡获得。
 
 - `global` 提供全库轻量拓扑。响应包含全库节点与关系总数，画布可按类型筛选。最多返回 4,000 个节点、15,000 条边，并限制单次 JSON 为 4 MiB。超过任一上限时稳定地返回部分数据并标记 `truncated: true`，每条已返回的边两端都在节点列表中。
 - `neighbors` 从任意图节点读取传入和传出关系，包括来源到引用卡的反向浏览。逐点调用可继续沿图展开。中心始终返回，`kinds` 只筛选另一端。每页默认 30 条边，最多 50 条边和 51 个节点。下一页使用原节点、筛选条件、同一 `view_revision` 和原样传回的 `next_cursor`。最后一页游标为 `null`。

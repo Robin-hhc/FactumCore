@@ -1,6 +1,6 @@
 schema_version: '2.0'
 contract_family: aiot-wifi
-tool_version: 0.26.44
+tool_version: 0.26.45
 files:
   contracts/__init__.py:
     path: runtime/governance/contracts/__init__.py
@@ -31,7 +31,7 @@ files:
     sha256: 69f1299dcfda007350c7d66dcc36b8e432b3689ec814fc48349cc7e93ee7f231
   contracts/panel.py:
     path: runtime/governance/contracts/panel.py
-    sha256: 3e80686d8b724c9d3e098bc5e1935fbc3c3d97cc338884e302d9dc43ba93b232
+    sha256: 9edf0bcde7d600147a8dbc05b34774bd79313903fb48857bf6de0edefe68c79b
   contracts/raw_materials.py:
     path: runtime/governance/contracts/raw_materials.py
     sha256: 4a2d9024bc750e438a2172449b0db16a6e4fb215099e8f29c713b167f9c05fbb
@@ -134,6 +134,9 @@ files:
   contracts/document_deletion.py:
     path: runtime/governance/contracts/document_deletion.py
     sha256: 80cd5f5badddf9da04a03805073b70b5d113d21627f7122383679134412ccd77
+  contracts/topics.py:
+    path: runtime/governance/contracts/topics.py
+    sha256: a3d9ff718d6101d656187aa0959f8f246023a94ff51bafa396b28597999dfad6
 capabilities:
   checks: '1.0'
   indexing: '1.0'

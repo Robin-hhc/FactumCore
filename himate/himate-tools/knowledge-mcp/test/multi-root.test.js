@@ -119,7 +119,7 @@ test('multi-root grants never overlap fixed roots or workflow credentials', asyn
   await assert.rejects(check([root], {}, '--knowledge-root', testRoot), /either/);
   await assert.rejects(check([root], { profile: 'host', workflow_run_id: 'run' }), /single/);
   await assert.rejects(check([{ ...root, allowed_operations: ['repo-commit'] }]), /named/);
-  for (const op of ['repo-commit', 'workflow-claim', 'refresh', 'source-register', 'usage-upload', 'environment-install', 'maintain-audit']) {
+  for (const op of ['repo-commit', 'workflow-claim', 'refresh', 'source-register', 'usage-upload', 'environment-install', 'maintain-audit', 'graph', 'cards']) {
     const config = await check([root], { profile: 'host', allowed_operations: [op] });
     assert.throws(() => createKnowledgeServer(config, {}, 'test'), /only supports query/);
   }

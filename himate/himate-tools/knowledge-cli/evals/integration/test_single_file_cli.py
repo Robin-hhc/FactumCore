@@ -68,6 +68,43 @@ def _panel_card(root, identity, references, body, *, tags=None):
     return target
 
 
+def test_library_topics_and_members_share_a_published_revision(knowledge):
+    raw = knowledge / "docs-raw/specs/original.md"
+    raw.write_text("# Original\n", encoding="utf-8")
+    assert invoke(knowledge, "source", "register",
+                  request={"path": "docs-raw/specs/original.md", "source_id": "doc-a"})[0] == 0
+    refs = [{"doc_id": "doc-a", "line_start": 1, "line_end": 1}]
+    for identity, tags in (("a", ["DSCP", "DiffServ"]), ("b", ["dscp", "diffserv"]),
+                           ("c", ["ＤＳＣＰ"]), ("d", ["snap"])):
+        _panel_card(knowledge, identity, refs, "# A rule\n", tags=tags)
+    assert invoke(knowledge, "maintain", "reindex")[0] == 0
+    revision = _panel(knowledge, "overview")["view_revision"]
+    request = {"scope": "topics", "view_revision": revision}
+    status, report = invoke(knowledge, "library", "graph", request=request)
+    assert status == 0, report
+    data = report["data"]
+    assert (data["view_revision"], data["scope"], data["total"], data["ungrouped"]) == (revision, "topics", 4, 1)
+    topic, = data["topics"]
+    assert (topic["name"], topic["count"]) == ("dscp", 3)
+    tags = [data["tags"][i]["name"] for i in topic["tags"]]
+    assert set(tags) == {"dscp", "diffserv"}
+    members = {"topic_filter": {"mode": "any", "tags": tags}, "view_revision": revision, "limit": 2}
+    status, report = invoke(knowledge, "library", "cards", request=members)
+    assert status == 0 and [row["id"] for row in report["data"]["items"]] == ["a", "b"]
+    cursor = report["data"]["next_cursor"]
+    assert cursor and _panel(knowledge, "cards", {**members, "cursor": cursor})["items"][0]["id"] == "c"
+    other = {"topic_filter": {"mode": "none", "tags": tags}}
+    assert [row["id"] for row in _panel(knowledge, "cards", other)["items"]] == ["d"]
+    for changed in ({"limit": 1}, other):
+        status, report = invoke(knowledge, "library", "cards", request={**members, **changed, "cursor": cursor})
+        assert status == 2 and report["diagnostics"][0]["code"] == "PANEL_CURSOR_INVALID"
+    _panel_card(knowledge, "d", refs, "# Changed\n", tags=["dscp"])
+    assert _panel(knowledge, "graph", request) == data  # Unpublished edits stay invisible.
+    assert invoke(knowledge, "maintain", "reindex")[0] == 0
+    status, report = invoke(knowledge, "library", "graph", request=request)
+    assert status == 2 and report["diagnostics"][0]["code"] == "PANEL_REVISION_MISMATCH"
+
+
 def test_library_operations_do_not_import_document_parsers(knowledge):
     program = """
 import runpy
@@ -75,7 +112,7 @@ import sys
 
 class RejectDocumentImports:
     def find_spec(self, fullname, path=None, target=None):
-        if fullname.split('.', 1)[0] in {'docling', 'docling_core', 'docx', 'PIL', 'torch', 'transformers'}:
+        if fullname.split('.', 1)[0] in {'docling', 'docling_core', 'docx', 'PIL', 'torch', 'transformers', 'networkx'}:
             raise RuntimeError('Unexpected document dependency: ' + fullname)
 
 sys.meta_path.insert(0, RejectDocumentImports())

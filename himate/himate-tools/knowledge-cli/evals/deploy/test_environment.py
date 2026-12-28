@@ -55,6 +55,9 @@ def test_check_reports_dependencies_without_a_knowledge_root(tmp_path):
     assert payload["python_version"] == platform.python_version()
     assert payload["toolkit_version"] == manifest["version"]
     assert any(item["name"].casefold() == "pyyaml" for item in payload["dependencies"])
+    networkx = next(item for item in payload["dependencies"] if item["name"] == "networkx")
+    assert networkx["expected"] == "3.4.2"
+    assert "networkx==" + networkx["expected"] in DOCUMENT_LOCK.read_text(encoding="utf-8").splitlines()
     assert all(not entry["code"].startswith("VENV_") for entry in payload["diagnostics"])
     assert "bootstrap_python" not in payload
     assert payload["command"]["bin_dir"] == str(bin_dir)
@@ -68,6 +71,29 @@ def test_check_reports_dependencies_without_a_knowledge_root(tmp_path):
     assert json.loads(canonical.stdout) == payload
     assert canonical.stderr == b""
     assert not list(tmp_path.iterdir())
+
+
+def test_existing_python_needs_networkx_after_cli_upgrade(environment, monkeypatch):
+    metadata = environment.doctor.importlib.metadata
+    installed = metadata.version
+    actual = None
+
+    def probe(name):
+        if name != "networkx":
+            return installed(name)
+        if actual is None:
+            raise metadata.PackageNotFoundError(name)
+        return actual
+
+    monkeypatch.setattr(metadata, "version", probe)
+    for actual, expected in ((None, "missing"), ("3.3", "mismatch"), ("3.4.2", "ready")):
+        report = environment._report(TOOL_ROOT, "test", None, dependencies_only=True)
+        entry = next(item for item in report["dependencies"] if item["name"] == "networkx")
+        assert entry["status"] == expected
+        gap = {"code": "DEPENDENCY_UNAVAILABLE", "message": "networkx requires 3.4.2"}
+        assert (gap in report["diagnostics"]) == (expected != "ready")
+        if expected != "ready":
+            assert report["status"] == "needs_install"
 
 
 @pytest.fixture

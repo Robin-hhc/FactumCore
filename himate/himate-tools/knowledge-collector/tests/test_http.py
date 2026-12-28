@@ -3,6 +3,10 @@
 from copy import deepcopy
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
+import csv
+import io
+import sqlite3
+import time
 import http.client
 import hashlib
 import importlib
@@ -257,3 +261,268 @@ def test_mixed_citation_coverage_is_partial_until_every_source_is_observed(recei
     complete = request(receiver, "/api/summary", token=False)[1]
     assert complete["state"] == "ready" and complete["coverage"]["citations"] == "observed"
     assert complete["totals"]["citations"] == 3
+
+
+def feedback_event(*, verdict="issue", **fields):
+    return {"schema_version": "2.0", "knowledge_base_id": "wifi", "knowledge_base_name": "wifi",
+            "environment": "production", "source": {"store_id": "a" * 32, "root_key": "b" * 64},
+            "feedback": {"event_id": "feedback:one", "card_id": "amsdu", "title": "发送条件",
+                         "verdict": verdict, "reason": "missing_condition" if verdict == "issue" else "", "note": "",
+                         "occurred_at": int(time.time() * 1000), **fields}}
+
+
+def submit(receiver, payload):
+    status, ack, _ = request(receiver, "/api/feedback", payload)
+    digest = hashlib.sha256(json.dumps(payload, ensure_ascii=False, sort_keys=True,
+                                       separators=(",", ":")).encode()).hexdigest()
+    assert status == 200
+    assert ack == {"status": "ok", "event_id": payload["feedback"]["event_id"], "digest": digest}
+
+
+def test_feedback_replays_are_idempotent_and_new_events_do_not_replace_prior_entries(receiver):
+    first = feedback_event(note="缺少对端能力判断")
+    second = feedback_event(verdict="accurate", event_id="feedback:two",
+                            occurred_at=first["feedback"]["occurred_at"])
+    submit(receiver, first)
+    submit(receiver, first)
+    submit(receiver, second)
+    for conflict in [feedback_event(note="another"), feedback_event(card_id="other")]:
+        assert request(receiver, "/api/feedback", conflict)[0] == 409
+    data = request(receiver, "/api/feedback")[1]
+    assert data["totals"] == {"total": 2, "accurate": 1, "issue": 1}
+    assert len(data["cards"]) == 1
+    assert sorted(item["note"] for item in data["cards"][0]["entries"]) == ["", "缺少对端能力判断"]
+    assert request(receiver, "/api/summary")[1]["sources"] == []
+    assert request(receiver, "/api/ingest", snapshot())[0] == 200
+    assert request(receiver, "/api/summary")[1]["totals"] == snapshot()["totals"]
+
+
+def test_feedback_dashboard_scope_and_event_window(receiver):
+    day = datetime.now(timezone(timedelta(hours=8))).replace(hour=0, minute=0, second=0, microsecond=0)
+    old = day - timedelta(days=10)
+    submit(receiver, feedback_event(occurred_at=int(old.timestamp() * 1000), event_id="early"))
+    submit(receiver, feedback_event(occurred_at=int((old + timedelta(days=1)).timestamp() * 1000) - 1,
+                                    event_id="late", verdict="accurate"))
+    submit(receiver, feedback_event(occurred_at=int((old + timedelta(days=1)).timestamp() * 1000), event_id="later"))
+    first = feedback_event()
+    submit(receiver, first)
+    submit(receiver, dict(first, environment="test"))
+    submit(receiver, dict(first, knowledge_base_id="core", knowledge_base_name="core"))
+    submit(receiver, dict(first, source={"store_id": "a" * 32, "root_key": "e" * 64}))
+    data = request(receiver, "/api/feedback?knowledge_base_id=wifi")[1]
+    assert data["totals"] == {"total": 2, "issue": 2, "accurate": 0}
+    assert len(data["cards"]) == 1
+    assert data["cards"][0]["issue"] == 2
+    assert request(receiver, "/api/feedback?days=30&environment=all")[1]["totals"]["total"] == 7
+    assert request(receiver, "/api/feedback?environment=test")[1]["totals"]["issue"] == 1
+    assert len(request(receiver, "/api/feedback.csv?environment=test")[1].splitlines()) == 2
+    selected = f"?start={old.date()}&end={old.date()}"
+    assert request(receiver, "/api/feedback" + selected)[1]["totals"] == {"total": 2, "issue": 1, "accurate": 1}
+    assert len(request(receiver, "/api/feedback.csv" + selected)[1].splitlines()) == 3
+    assert request(receiver, "/api/summary" + selected)[1]["daily"][0]["date"] == str(old.date())
+    for bad in ["?days=42", selected + "&days=7", "?start=2026-01-01", "?start=2026-04-01&end=2026-02-03",
+                "?start=2020-01-01&end=2026-12-31", "?start=2026-02-30&end=2026-03-01"]:
+        assert request(receiver, "/api/feedback" + bad)[0] == 400
+
+
+def test_feedback_auth_and_exact_wire_shape(receiver):
+    event = feedback_event
+    assert request(receiver, "/api/feedback", event(), token=False)[0] == 401
+    assert request(receiver, "/api/feedback", event(), headers={"Origin": "https://attacker.invalid"})[0] == 403
+    for path in ("/api/feedback", "/api/feedback.csv"):
+        assert request(receiver, path, headers={"Host": "attacker.invalid"})[0] == 403
+    for invalid in [dict(event(), query="user text"), event(note="x"*121), event(revision=True),
+                    event(reason=[]), event(reason=""), event(verdict="accurate", note="comment"),
+                    event(verdict="withdrawn"), event(occurred_at=0), event(occurred_at=2**53-1),
+                    event(content_revision="../x"), event(event_id="!"), event(card_id="a\nb"),
+                    event(note="a\x00b"), event(card_body="private"), event(event_id="a"*161)]:
+        code, error, _ = request(receiver, "/api/feedback", invalid)
+        assert code == 400 and error["code"] == "INVALID_FEEDBACK"
+    assert request(receiver, "/api/feedback")[1]["totals"]["total"] == 0
+    submit(receiver, event(note="字"*120))
+
+
+def test_feedback_concurrent_duplicated_events(receiver):
+    events = [feedback_event(event_id=f"feedback:{i}") for i in range(6)]
+    with ThreadPoolExecutor(max_workers=5) as pool:
+        list(pool.map(lambda value: submit(receiver, value), events * 3))
+    data = request(receiver, "/api/feedback")[1]
+    assert data["totals"]["total"] == 6
+    assert len(data["cards"][0]["entries"]) == 6
+
+
+def wait_until(check, seconds=8):
+    deadline = time.monotonic() + seconds
+    while not check():
+        assert time.monotonic() < deadline, "Timed out waiting for feedback CSV"
+        time.sleep(.05)
+
+
+def test_feedback_csv_preserves_old_file_when_locked_and_retries(receiver, collector, monkeypatch):
+    path = receiver["directory"] / "knowledge-feedback.csv"
+    path.write_bytes(b"previous")
+    blocked = threading.Event()
+    original = collector.feedback.CsvMirror._replace
+    def locked(self):
+        blocked.set()
+        raise PermissionError("Excel")
+    monkeypatch.setattr(collector.feedback.CsvMirror, "_replace", locked)
+    note = '=公式,"说明"\n下一行'
+    submit(receiver, feedback_event(note=note, title="<img onerror=x>"))
+    assert blocked.wait(timeout=3)
+    assert path.read_bytes() == b"previous"
+    assert request(receiver, "/api/feedback")[1]["csv_pending"]
+    csv_body = request(receiver, "/api/feedback.csv")[1]
+    rows = list(csv.reader(io.StringIO(csv_body)))
+    assert rows[1][6:9] == ["有问题", "缺少条件", "'" + note]
+    monkeypatch.setattr(collector.feedback.CsvMirror, "_replace", original)
+    wait_until(lambda: not receiver["server"].mirror.pending)
+    assert path.read_bytes() == csv_body.encode("utf-8")
+    submit(receiver, feedback_event(event_id="feedback:new", verdict="accurate"))
+    wait_until(lambda: not receiver["server"].mirror.pending)
+    with path.open(encoding="utf-8-sig", newline="") as stream:
+        assert len(list(csv.reader(stream))) == 3
+
+
+def test_feedback_csv_rebuilt_on_restart_and_dashboard_controls(receiver, collector):
+    submit(receiver, feedback_event())
+    wait_until(lambda: not receiver["server"].mirror.pending)
+    path = receiver["directory"] / "knowledge-feedback.csv"
+    path.unlink()
+    with collector.create_server(receiver["directory"], port=0) as restarted:
+        wait_until(lambda: not restarted.mirror.pending)
+        assert "发送条件" in path.read_text(encoding="utf-8-sig")
+    page = request(receiver, "/", token=False)[1]
+    assert "知识卡反馈" in page and "使用统计" in page and "/api/feedback.csv" in page
+
+
+def folder_snapshot(name="WiFi 协议", *, previous=None, **kwargs):
+    payload = dict(snapshot(**kwargs), schema_version="2.0", knowledge_base_id=name, knowledge_base_name=name)
+    if previous is not None:
+        payload["previous_knowledge_base_id"] = previous
+    return payload
+
+
+def test_daily_snapshots_combine_copies_but_not_folders_or_environments(receiver):
+    first = folder_snapshot(reads=10)
+    other = folder_snapshot(reads=6)
+    other["source"]["root_key"] = "c" * 64
+    for item in [first, deepcopy(first), other, folder_snapshot(reads=12, revision=2),
+                 folder_snapshot("WiFi 协议二", reads=3, store="e" * 32),
+                 dict(first, environment="test")]:
+        assert request(receiver, "/api/ingest", item)[0] == 200
+    usage = request(receiver, "/api/summary")[1]
+    assert usage["totals"]["reads"] == 21
+    assert len(usage["sources"]) == 3
+    assert [(v["knowledge_base_id"], v["reads"]) for v in usage["rankings"]["reads"]] == [
+        ("WiFi 协议", 18), ("WiFi 协议二", 3)]
+
+
+def test_only_active_sources_contribute_status_to_selected_days(receiver):
+    old = (datetime.now(timezone(timedelta(hours=8))).date() - timedelta(days=45)).isoformat()
+    archived = snapshot(store="e" * 32, day=old, citations=0)
+    archived["coverage"] = {"incomplete": True, "citations": "unobserved"}
+    assert request(receiver, "/api/ingest", archived)[0] == 200
+    assert request(receiver, "/api/ingest", snapshot())[0] == 200
+    current = request(receiver, "/api/summary?days=7")[1]
+    assert len(current["sources"]) == 1 and current["state"] == "ready"
+    assert len(request(receiver, "/api/summary?days=90")[1]["sources"]) == 2
+
+
+def test_explicit_migration_moves_all_days_atomically_and_late_v1_updates_same_copy(receiver):
+    yesterday = (datetime.now(timezone(timedelta(hours=8))).date() - timedelta(days=1)).isoformat()
+    for payload in (snapshot(day=yesterday), snapshot(), snapshot(store="c" * 32), dict(snapshot(), environment="test")):
+        assert request(receiver, "/api/ingest", payload)[0] == 200
+    # Conflicting counts must roll back the identity move too.
+    assert request(receiver, "/api/ingest", folder_snapshot(previous="wifi", reads=5))[0] == 409
+    assert request(receiver, "/api/summary?knowledge_base_id=wifi")[1]["totals"]["reads"] == 12
+    new = folder_snapshot(previous="wifi")
+    assert request(receiver, "/api/ingest", new)[0] == 200
+    assert request(receiver, "/api/ingest", new)[1]["applied"] is False
+    assert request(receiver, "/api/summary?knowledge_base_id=wifi")[1]["totals"]["reads"] == 4
+    assert request(receiver, "/api/summary?knowledge_base_id=wifi&environment=test")[1]["totals"]["reads"] == 4
+    assert request(receiver, "/api/summary")[1]["totals"]["reads"] == 12
+    ack = request(receiver, "/api/ingest", snapshot(day=yesterday, reads=8, revision=2))[1]
+    assert ack["knowledge_base_id"] == "wifi" and ack["applied"]
+    current = request(receiver, "/api/summary")[1]
+    assert sorted((s["knowledge_base_id"], s["reads"]) for s in current["rankings"]["reads"]) == [
+        ("WiFi 协议", 12), ("wifi", 4)]
+    csv_rows = list(csv.reader(io.StringIO(request(receiver, "/api/export.csv")[1])))
+    assert sum(row[:2] == ["WiFi 协议"] * 2 for row in csv_rows) == 2
+    assert request(receiver, "/api/ingest", folder_snapshot())[0] == 200
+
+
+def test_ambiguous_or_undeclared_migration_fails_closed(receiver):
+    assert request(receiver, "/api/ingest", snapshot())[0] == 200
+    for invalid in (folder_snapshot(), folder_snapshot(previous="other")):
+        assert request(receiver, "/api/ingest", invalid)[0] == 409
+    assert request(receiver, "/api/ingest", dict(snapshot(), knowledge_base_id="manual"))[0] == 200
+    assert request(receiver, "/api/ingest", folder_snapshot(previous="wifi"))[0] == 409
+    assert {x["knowledge_base_id"] for x in request(receiver, "/api/summary")[1]["sources"]} == {"wifi", "manual"}
+
+
+def test_fully_parallel_upgrade_records_one_snapshot_and_gates_old_id(receiver):
+    data = [folder_snapshot(previous="wifi"), snapshot()] * 4
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        responses = list(pool.map(lambda payload: request(receiver, "/api/ingest", payload), data))
+    assert all(result[0] == 200 for result in responses)
+    usage = request(receiver, "/api/summary")[1]
+    assert usage["totals"]["reads"] == 4 and usage["sources"][0]["knowledge_base_id"] == "WiFi 协议"
+    assert request(receiver, "/api/ingest", folder_snapshot("other", previous="wifi"))[0] == 409
+
+
+def test_authorized_connection_check_does_not_write_data(receiver):
+    assert request(receiver, "/api/check", {}, token=False)[0] == 401
+    assert request(receiver, "/api/check", {}, token=False, headers={"Authorization": "Bearer wrong"})[0] == 401
+    assert request(receiver, "/api/check", {"body": "unexpected"})[0] == 400
+    assert request(receiver, "/api/check", {}, headers={"Origin": "https://attacker.invalid"})[0] == 403
+    assert request(receiver, "/api/check", {})[:2] == (200, {"status": "ok"})
+    assert request(receiver, "/api/summary")[1]["knowledge_bases"] == []
+
+
+def test_explicit_dashboard_origin_allows_read_only_access_with_strict_host(receiver, collector):
+    site = "https://knowledge.example:8443"
+    headers = {"Host": "knowledge.example:8443", "Origin": site}
+    assert request(receiver, "/", token=False, headers=headers)[0] == 403
+    with collector.create_server(receiver["directory"], port=0, dashboard_origin=site) as server:
+        worker = threading.Thread(target=server.serve_forever, daemon=True)
+        worker.start()
+        session = {**receiver, "url": "http://127.0.0.1:" + str(server.server_address[1])}
+        try:
+            for path in ("/", "/api/summary", "/api/export.csv", "/api/feedback", "/api/feedback.csv"):
+                code, body, _ = request(session, path, token=False, headers=headers)
+                assert code == 200 and receiver["token"] not in str(body)
+                for override in ({"Host": "localhost"}, {"Origin": "http://knowledge.example:8443"},
+                                 {"Host": "bad.invalid@knowledge.example:8443"}, {"Host": "knowledge.example"}):
+                    assert request(session, path, token=False, headers={**headers, **override})[0] == 403
+            for path in ("/api/check", "/api/ingest", "/api/feedback"):
+                assert request(session, path, {}, token=False, headers=headers)[0] == 401
+            assert request(session, "/api/check", {}, headers=headers)[0] == 200
+            assert request(session, "/", token=False, headers={"Host": headers["Host"]})[0] == 200
+            assert request(session, "/config.json", token=False, headers=headers)[0] == 404
+        finally:
+            server.shutdown()
+            worker.join(timeout=5)
+
+
+@pytest.mark.parametrize("bad", ["*", "knowledge.example", "ftp://server", "http://", "http://*:123",
+                                 "http://u:p@server", "http://a.com:99999", "https://a.com/path",
+                                 "http://server?x=7", "http://host#abc", "http://bad\nname"])
+def test_invalid_dashboard_origin_fails_closed(collector, tmp_path, bad):
+    with pytest.raises(collector.CollectorError):
+        collector.create_server(tmp_path / "invalid", port=0, dashboard_origin=bad)
+    assert not (tmp_path / "invalid").exists()
+
+
+def test_upgrading_existing_collection_reuses_database_token_and_migrates_on_startup(collector, tmp_path):
+    location = tmp_path / "prior"
+    token = collector.initialize(location)["token"]
+    collector._ingest(location, snapshot())
+    with sqlite3.connect(location / "collection.sqlite") as db:
+        db.execute("DROP TABLE IF EXISTS folder_sources")
+        db.execute("DROP TABLE IF EXISTS feedback_events")
+    for _ in range(2):
+        with collector.create_server(location, port=0):
+            assert collector._ingest(location, folder_snapshot(previous="wifi"))["status"] == "ok"
+            assert collector._summary(location, "")["totals"]["reads"] == 4
+    assert json.loads((location / "config.json").read_bytes())["ingest_token"] == token

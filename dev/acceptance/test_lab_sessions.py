@@ -119,7 +119,7 @@ class SessionTests(unittest.TestCase):
         with patch.object(lab.shutil, "rmtree", side_effect=PermissionError("busy")) as remove:
             with self.assertRaises(PermissionError):
                 self.finish(row)
-            self.assertEqual(remove.call_args.args[0], Path(row["work"]))
+            self.assertTrue(Path(row["work"]).samefile(remove.call_args.args[0]))
         self.assertEqual(registration.read_bytes(), original)
         self.assertFalse(Path(row["report"], "cleanup.json").exists())
         self.assertEqual(self.finish(row, evidence=None, reason="cancelled")["outcome"], "abandoned")
@@ -164,10 +164,11 @@ class SessionTests(unittest.TestCase):
     def test_link_to_other_work_does_not_get_counted_or_removed(self):
         a, b = self.start("a"), self.start("b")
         link = Path(a["work"], "other")
-        try:
+        if os.name == "nt":
+            import _winapi
+            _winapi.CreateJunction(b["work"], str(link))
+        else:
             link.symlink_to(b["work"], target_is_directory=True)
-        except OSError as exc:
-            self.skipTest(str(exc))
         self.assertEqual(lab.directory_usage(link.parent), {"logical_bytes": 4, "skipped": 1})
         with self.assertRaises(ValueError):
             self.finish(a)

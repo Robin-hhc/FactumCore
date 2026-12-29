@@ -850,6 +850,72 @@ test('a reviewer read in L cannot substitute for the independent reviewer in P',
     assert.ok(validate(proof, expected).missing.includes('hs-knowledge-setup'));
 });
 
+test('a confirmed Ask suspension keeps the original Skill read and both call ids', async t => {
+    const skill = 'hs-knowledge-capture';
+    const captureBlob = git('rev-parse', 'HEAD:himate/himate-skills/skills/' + skill + '/SKILL.md');
+    const captureText = git('cat-file', 'blob', captureBlob);
+    const suspended = { ...invocation, status: 'cancelled',
+        cancelReason: 'OpenFlow Ask User suspended the current invocation' };
+    const ask = { id: 'ask_1', convId: 'conv_capture', invocationId: suspended.id, aiId: 'coder',
+        status: 'answered', answeredAt: '2026-12-01T12:03:00Z', answerVersion: 1,
+        deliveryStatus: 'delivered', deliveryMessageId: 'openflow_ask_answer:ask_1:v1' };
+    const resumed = { ...invocation, id: 'call2', triggerMessageId: ask.deliveryMessageId,
+        startedAt: '2026-12-01T12:03:02Z', finishedAt: '2026-12-01T12:03:15Z' };
+    const loadSkill = { ...read, toolParams: { command: 'cat ' + skill + '/SKILL.md' } };
+    const messages = [{ id: 'u', senderType: 'user', content: '生成原件' },
+        reply([loadSkill, hit, card], { content: '草稿待确认' }),
+        { id: ask.deliveryMessageId, senderType: 'system', content: '用户已确认' },
+        reply([], { id: 'done', invocationId: resumed.id, content: '原件已保存' })];
+    let records = [resumed, suspended], requests = [ask];
+    const server = http.createServer((req, res) => {
+        const route = new URL(req.url, 'http://localhost').pathname.split('/').pop();
+        const body = {
+            conv_capture: { conversation: { id: 'conv_capture', createdAt: '2026-12-01T12:01:30Z' } },
+            messages: { messagesPage: { total: messages.length }, messages },
+            invocations: { records, pagination: { totalPages: 1 } },
+            'openflow-ask-user': { requests }, ref1: { result: captureText }
+        }[route];
+        res.writeHead(body ? 200 : 404, { 'Content-Type': 'application/json' }).end(JSON.stringify(body));
+    });
+    await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+    t.after(() => server.close());
+    const run = () => collect('http://127.0.0.1:' + server.address().port,
+        { ...manifest, skills: { [skill]: captureBlob } }, { capture: ['conv_capture'] }, current);
+    const report = await run();
+    assert.deepEqual(report.skills, [skill]);
+    assert.equal(report.sessions[0].reads[0].invocation, suspended.id);
+    assert.equal(report.sessions[0].calls, 2);
+    assert.equal(report.sessions[0].invocations.find(c => c.id === suspended.id).resumedBy, resumed.id);
+    assert.deepEqual(report.sessions[0].queries, []);
+    assert.equal(report.sessions[0].searchAttempts, 0);
+    for (const change of [{ status: 'pending' }, { status: 'expired' }, { status: 'cancelled' },
+        { deliveryStatus: 'failed' }, { deliveryMessageId: 'wrong' }, { answerVersion: 2 },
+        { aiId: 'reviewer' }, { convId: 'conv_other' }, { invocationId: 'other' },
+        { answeredAt: '2026-12-01T12:04:01Z' }]) {
+        requests = [{ ...ask, ...change }];
+        await assert.rejects(run, /Pending user action|failed call/, JSON.stringify(change));
+    }
+    requests = [ask];
+    for (const invalid of [[suspended], [suspended, { ...resumed, status: 'failed' }],
+        [suspended, { ...resumed, aiId: 'reviewer' }], [suspended, { ...resumed, triggerMessageId: 'unrelated' }],
+        [suspended, resumed, { ...resumed, id: 'duplicate' }], [{ ...suspended, cancelReason: 'user_cancelled' }, resumed],
+        [{ ...suspended, startedAt: prepared }, resumed]]) {
+        records = invalid;
+        await assert.rejects(run, /failed call/);
+    }
+    // Repeated confirmations may suspend the same turn twice, newest record first.
+    const again = { ...ask, id: 'ask_2', invocationId: 'middle', answeredAt: '2026-12-01T12:03:01Z',
+        deliveryMessageId: 'openflow_ask_answer:ask_2:v1' };
+    requests = [again, ask];
+    records = [{ ...resumed, triggerMessageId: again.deliveryMessageId },
+        { ...suspended, id: 'middle', cancelReason: 'openflow_ask_user_suspended', triggerMessageId: ask.deliveryMessageId,
+            startedAt: ask.answeredAt, finishedAt: again.answeredAt }, suspended];
+    messages[1].blocks = [{ ...loadSkill, mcpIdentity: { serverName: 'ssh', toolName: 'execute' } }];
+    assert.deepEqual((await run()).skills, [skill]);
+    messages[1].blocks = [{ ...loadSkill, status: 'error' }];
+    assert.deepEqual((await run()).skills, []);
+});
+
 test('upgrade requires the current update receipt and excludes older conversations even with a new answer', async t => {
     assert.equal(candidateStart(manifest, current), Date.parse(current.finishedAt));
     assert.throws(() => candidateStart(manifest, { ...current, status: 'FAIL' }));

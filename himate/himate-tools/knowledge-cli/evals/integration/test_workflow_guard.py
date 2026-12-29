@@ -78,6 +78,7 @@ def test_ownership_resists_interleaved_scans_and_stale_responses(knowledge):
 
 def test_anonymous_and_host_runs_cannot_replace_staging(knowledge, monkeypatch):
     card = prepare(knowledge, owner=None)
+    cli(knowledge, "maintain", "reindex", owner=None, request={"initialize_only": True}, error=BUSY)
     cli(knowledge, "ingest", "scan", owner=None, error=BUSY)
     cli(knowledge, "workflow", "claim", error=BUSY)
     assert (knowledge / ".build/cards/first.md").read_bytes() == card

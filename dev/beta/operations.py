@@ -203,6 +203,25 @@ def isolated_environment(work, node):
                 os.unlink('node', dir_fd=directory)
 
 
+def first_search_supported(report):
+    def version(package):
+        return tuple(map(int, report[package + '_version'].split('-', 1)[0].split('.')))
+    return version('cli') >= (0, 26, 43) and version('mcp') >= (0, 4, 21)
+
+
+def validate_first_search(report):
+    if not first_search_supported(report):
+        return
+    proof = report.get('first_search') or {}
+    revisions = proof.get('revisions')
+    if (proof.get('cold_before') != 'missing'
+            or not isinstance(revisions, list) or len(revisions) != 3
+            or not all(isinstance(r, str) and r for r in revisions)
+            or revisions[0] != proof.get('warm_before') or revisions[1] != revisions[2]
+            or proof.get('read_revision') != revisions[1] or proof.get('card_id') != 'shared'):
+        raise ValueError('Missing or inconsistent first search evidence')
+
+
 def validate_multi_root(proof):
     """Require a single live connection, distinct roots and independent evidence."""
     expected = {
@@ -218,6 +237,33 @@ def validate_multi_root(proof):
     if (not isinstance(roots, list) or len(roots) != 2 or roots[0] == roots[1]
             or not all(isinstance(root, str) and re.fullmatch('[0-9a-f]{32}', root) for root in roots)):
         raise ValueError('Invalid multi-root identities')
+
+
+def validate_feedback(report):
+    cli = 'usage settings' in report['advertised_cli']
+    mcp = 'knowledge_usage_settings' in report['advertised_mcp']
+    if cli != mcp:
+        raise ValueError('Mismatched feedback interfaces in the candidate CLI and MCP')
+    if not cli:
+        def version(package):
+            number = report.get(package + '_version', '0.0.0')
+            return tuple(map(int, re.split(r'[-+]', number, 1)[0].split('.')))
+        if version('cli') >= (0, 26, 44) and version('mcp') >= (0, 4, 22):
+            raise ValueError('Missing feedback interfaces in both candidate packages')
+        return  # A matched older pair may omit both settings operations.
+    collector = report['collector']
+    if (collector.get('feedback') != {'total': 2, 'accurate': 1, 'issue': 1}
+            or collector.get('settings_checked') is not True):
+        raise ValueError('Missing feedback recovery, deduplication or reporting settings evidence')
+    expected = {
+        'task': ['08:00', 'needs_setup', 'ready', 'disabled', 'ready'],
+        'local_reads': [17, 6, 3], 'wifi_reads': [16, 16, 18], 'ble_reads': 3,
+        'after_switch': {'old_reads': 18, 'new_reads': 4, 'other_reads': 0, 'test_reads': 0,
+                         'old_feedback': 1, 'new_feedback': 1, 'unconfirmed': 0},
+        'daily': [1, 1, 0],
+    }
+    if collector.get('shared') != expected:
+        raise ValueError('Missing or inconsistent shared reporting, daily repair or destination evidence')
 
 
 class Stdio:
@@ -413,9 +459,9 @@ class Matrix:
         self.cli('doctor', '--environment-only', '--dependencies-only')
         self.seed(self.library, 7, 'seven')
         self.other = self.work / 'alternate' / 'library'
-        self.seed(self.other, 3, 'three')
+        self.seed(self.other, 3, 'three', publish=not first_search_supported(self.report))
 
-    def seed(self, root, count, word):
+    def seed(self, root, count, word, *, publish=True):
         code = root.parent / 'code'
         body = f'# Aster retry\n\nAster retries exactly {word} times.\n'
         write(root / 'config.yml', "schema_version: '2.0'\nworkspace_id: full-operations\ncode_root: ../code\nmodules:\n- path: radio\n")
@@ -441,10 +487,11 @@ class Matrix:
               'doc_ref': [{'doc_id': 'doc-aster', 'line_start': 1, 'line_end': 3}],
               'code_ref': [{'code_id': 'code-retry', 'line_start': 1, 'line_end': 1, 'symbol': 'retries'}]})
               + '\n---\n' + body)
-        self.cli('maintain', 'reindex', root=root)
+        if publish:
+            self.cli('maintain', 'reindex', root=root)
 
     @contextmanager
-    def connected(self, root, *, run_id=None, roots=None):
+    def connected(self, root, *, run_id=None, roots=None, initialize_on_search=False):
         with (self.work / 'mcp.stderr').open('a', encoding='utf-8') as stderr:
             config = self.work / 'host-profile.json'
             declared = self.report['command_map']
@@ -453,6 +500,8 @@ class Matrix:
                                 ('system-info', 'published-search', 'published-read', 'source-resolve')}
                 profile = {'profile': 'model', 'allowed_operations': list(declarations),
                            'knowledge_roots': [{'name': p.parent.name, 'knowledge_root': str(p)} for p in roots]}
+                if initialize_on_search:
+                    profile['initialize_on_search'] = True
             elif run_id is None:
                 # Even if requested, a connection without an assigned run must hide controls.
                 profile = {'profile': 'host', 'allowed_operations': list(declared)}
@@ -518,6 +567,8 @@ class Matrix:
             json.dump({'knowledge_root': str(self.other)}, stream)
         before = digest(old)
         evidence['legacy'] = self.missing_root()
+        if first_search_supported(self.report):
+            self.exercise_first_search()
 
         for root, word in [(self.library, 'seven'), (self.other, 'three'), (self.library, 'seven')]:
             cli = self.cli('read', 'shared', root=root)
@@ -537,6 +588,31 @@ class Matrix:
         assert set(self.report['advertised_mcp']) == set(self.report['command_map'].values())
         assert digest(old) == before, 'Commands changed the old installation state'
         self.report['root_isolation'] = evidence
+
+    def exercise_first_search(self):
+        # B has formal cards but has never been published. Do not open the
+        # workbench or prepare B with a manual refresh before this check.
+        a, b = self.library, self.other
+        before = self.cli('library', 'overview', root=a)['view_revision']
+        cold = self.cli('library', 'overview', root=b, expected='PANEL_VIEW_UNAVAILABLE')
+        assert cold.get('index_state') == 'missing', cold
+        with self.connected(None, roots=(a, b), initialize_on_search=True):
+            info = self.tool('system_info')
+            assert info['capabilities']['search_initialization'] is True
+            hits = [self.tool('search', {'knowledge_root': str(root), 'query': 'Aster'})
+                    for root in (a, b, b)]
+            for root, hit in zip((a, b, b), hits, strict=True):
+                assert hit['knowledge_root'] == str(root) and hit['matches'][0]['card_id'] == 'shared'
+            read = self.tool('read', {'knowledge_root': str(b), 'card_id': 'shared',
+                                      'view_revision': hits[1]['view_revision']})
+            assert read['root_id'] == hits[1]['root_id'] != hits[0]['root_id']
+            assert 'exactly three times' in read['body'] and read['citation_markdown']
+            self.report['first_search'] = {
+                'warm_before': before, 'cold_before': cold['index_state'],
+                'revisions': [hit['view_revision'] for hit in hits],
+                'read_revision': read['view_revision'], 'card_id': read['card_id']}
+            validate_first_search(self.report)
+            self.save()
 
     def exercise_multi_root(self):
         roots = (self.library, self.other)
@@ -680,23 +756,43 @@ class Matrix:
         tool('repo_commit', {'approved': True, 'upload': False, 'message': 'test: isolated comprehensive acceptance fixture'})
         tool('prepare_update')
 
-    def collector(self, tool):
-        data_dir = self.work / 'collector-data'
+    def exercise_feedback(self, tool):
+        """Two actions on the same card survive a replay, without increasing usage totals."""
+        if 'usage settings' not in self.report['advertised_cli'] and 'usage-settings' not in self.report['command_map']:
+            return None  # A matched pair of older packages has no event support.
+        event = {'event_id': 'feedback:issue', 'type': 'feedback', 'card_id': 'shared', 'title': 'Aster retry',
+                 'verdict': 'issue', 'reason': 'missing_condition', 'note': 'Synthetic retry condition',
+                 'occurred_at': int(time.time() * 1000)}
+        events = [event, dict(event, event_id='feedback:accurate', verdict='accurate', reason='', note='')]
+        request = {'events': events}
+        totals = tool('usage_summary', {})['totals']
+        for channel, ack in [('host', tool('usage_sync', request)), ('CLI', self.cli('usage', 'sync', request=request))]:
+            assert (ack.get('acknowledged_event_ids') == [item['event_id'] for item in events]
+                    and ack.get('totals') == totals and not {'note', 'token'}.intersection(ack)), (
+                f'Unexpected {channel} feedback acknowledgement')
+        return events
+
+    @contextmanager
+    def receiver(self, name, offline=None):
+        """Two independent loopback collectors, with no credentials on the command line."""
+        data_dir = self.work / (name + '-data')
         command = [sys.executable, self.args.collector]
         initial = subprocess.check_output([*command, 'init', '--data-dir', str(data_dir), '--json'], text=True,
                                           env=self.env, cwd=self.work, timeout=20)
-        urlopen = build_opener(ProxyHandler({})).open
         token = json.loads(initial)['data']['token']
         with socket.socket() as listener:
             listener.bind(('127.0.0.1', 0))
             port = listener.getsockname()[1]
             address = f'http://127.0.0.1:{port}'
-            self.cli('usage', 'configure', request={'collector_url': address, 'token': token,
-                     'knowledge_base_id': 'isolated-acceptance', 'environment': 'test', 'schedule': True})
-            assert self.cli('usage', 'schedule').get('installed') is True
-            offline = self.cli('usage', 'upload', expected='USAGE_UPLOAD_UNREACHABLE')
-            assert offline.get('error') == 'USAGE_UPLOAD_UNREACHABLE', offline
-        with (self.work / 'collector.log').open('w', encoding='utf-8') as log:
+            if offline:
+                offline(address, token)
+        urlopen = build_opener(ProxyHandler({})).open
+
+        def get(path):
+            with urlopen(address + '/api/' + path, timeout=5) as response:
+                return json.load(response)
+
+        with (self.work / (name + '.log')).open('w', encoding='utf-8') as log:
             process = subprocess.Popen([*command, 'serve', '--data-dir', str(data_dir),
                                         '--host', '127.0.0.1', '--port', str(port), '--json'], stdout=log, stderr=log,
                                         env=self.env, cwd=self.work)
@@ -707,21 +803,139 @@ class Matrix:
                             break
                     except OSError:
                         time.sleep(0.05)
+                else:
+                    raise RuntimeError('Loopback collector unavailable')
                 assert process.poll() is None, 'collector startup failed'
-                first, repeated = tool('usage_upload'), tool('usage_upload')
-                assert first.get('uploaded_days', 0) > 0, first
-                assert repeated.get('uploaded_days') == 0 and repeated.get('skipped_days', 0) > 0, repeated
-                self.cli('usage', 'upload')
-                self.cli('usage', 'run')
-                self.cli('usage', 'run')
-                with urlopen(address + '/api/summary', timeout=5) as response:
-                    summary = json.load(response)
-                self.report['collector'] = {'first_upload': first['uploaded_days'], 'repeated_upload': 0,
-                                            'dashboard_reachable': bool(summary)}
-                self.save()
+                yield address, token, get
             finally:
                 process.terminate()
                 process.wait(timeout=10)
+
+    def collector(self, tool):
+        feedback = None
+
+        def offline(address, token):
+            nonlocal feedback
+            self.cli('usage', 'configure', request={'collector_url': address, 'token': token,
+                     'knowledge_base_id': 'isolated-acceptance', 'environment': 'test', 'schedule': True})
+            assert self.cli('usage', 'schedule').get('installed') is True
+            feedback = self.exercise_feedback(tool)
+            result = self.cli('usage', 'upload', expected='USAGE_UPLOAD_UNREACHABLE')
+            assert result.get('error') == 'USAGE_UPLOAD_UNREACHABLE', result
+            if feedback:
+                assert result['feedback_error'] == 'USAGE_UPLOAD_UNREACHABLE'
+                assert tool('usage_upload_status')['pending_feedback'] == 2
+
+        with self.receiver('collector', offline) as (address, token, get):
+            first, repeated = tool('usage_upload'), tool('usage_upload')
+            assert first.get('uploaded_days', 0) > 0, first
+            assert repeated.get('uploaded_days') == 0 and repeated.get('skipped_days', 0) > 0, repeated
+            self.cli('usage', 'upload')
+            self.cli('usage', 'run')
+            self.cli('usage', 'run')
+            summary = get('summary?environment=test')
+            self.report['collector'] = {'first_upload': first['uploaded_days'],
+                                        'repeated_upload': repeated['uploaded_days'],
+                                        'dashboard_reachable': bool(summary)}
+            if feedback:
+                assert first['uploaded_feedback'] == 2 and repeated['uploaded_feedback'] == 0
+                assert tool('usage_upload_status')['pending_feedback'] == 0
+                result = get('feedback?knowledge_base_id=isolated-acceptance&environment=test')
+                assert result['totals'] == {'total': 2, 'accurate': 1, 'issue': 1}
+                card, = result['cards']
+                assert card['card_id'] == feedback[0]['card_id']
+                expected = [{k: item[k] for k in ('verdict', 'reason', 'note', 'occurred_at')} for item in feedback]
+                assert sorted(card['entries'], key=lambda row: row['verdict']) == expected[::-1]
+                # Stop the legacy per-root task before testing shared task ownership.
+                self.cli('usage', 'configure', request={'enabled': False})
+                proof = self.shared_reporting(tool, address, token, get, feedback)
+                self.report['collector'].update(feedback=result['totals'], settings_checked=True, shared=proof)
+            validate_feedback(self.report)
+            self.save()
+
+    def shared_reporting(self, tool, address, token, get, feedback):
+        def settings(action, **options):
+            return tool('usage_settings', {'action': action, **options})
+
+        configured = self.cli('usage', 'settings', request={
+            'action': 'save', 'mode': 'custom', 'collector_url': address, 'token': token})
+        status = settings('status', check_schedule=True)
+        assert configured == status and status['mode'] == 'custom' and status['token_configured']
+        assert token not in json.dumps(status) and settings('test')['status'] == 'ok'
+
+        # Delete just the owned fixture, never the execution host's real crontab.
+        tab = self.work / 'HOME/acceptance-crontab'
+        original = tab.read_bytes()
+        assert original.count(b'0 8 * * * ') == 1
+        tab.write_bytes(b'')
+        task = [status['time'], settings('status', check_schedule=True)['schedule_status']]
+        assert not tab.read_bytes()
+        task.append(settings('repair')['schedule_status'])
+        assert not settings('repair')['usage_reporting']['changed'] and tab.read_bytes() == original
+
+        roots = [self.work / project / name for project, name in
+                 [('alpha', 'wifi'), ('beta', 'wifi'), ('gamma', 'ble')]]
+        now = feedback[0]['occurred_at']
+        yesterday = now - 86_400_000
+
+        def sync(root, events):
+            return self.cli('usage', 'sync', root=root, request={'events': events})['totals']['reads']
+
+        def reads(root, batch, count, timestamp):
+            return sync(root, [{'event_id': f'{batch}:{i}', 'card_id': 'shared', 'type': 'cache_read',
+                                'title': 'Aster retry', 'occurred_at': timestamp} for i in range(count)])
+
+        for root, count in zip(roots, [10, 6, 3]):
+            self.seed(root, 7, 'seven')
+            assert reads(root, 'first', count, yesterday) == count
+        scope = self.cli('usage', 'settings', root=roots[0], request={'action': 'status'})['report_scope']
+        issue, accurate = [dict(event, report_scope=scope) for event in feedback]
+        assert sync(roots[0], [issue]) == 10
+
+        def aggregate(fetch, name='wifi', environment='production'):
+            return fetch(f'summary?environment={environment}&knowledge_base_id={name}')['totals']['reads']
+
+        wifi = []
+        for attempt in range(3):
+            if attempt == 2:
+                assert reads(roots[0], 'increment', 2, yesterday) == 12
+            assert settings('upload')['failed'] == 0
+            wifi.append(aggregate(get))
+
+        # The confirmed date stays at A. Unsent reads and one feedback event follow
+        # the next upload to B. A read while reporting is disabled stays local.
+        assert reads(roots[0], 'pending', 4, now) == 16
+        assert sync(roots[0], [accurate]) == 16
+        settings('save', mode='disabled')
+        task.append(settings('repair')['schedule_status'])
+        assert not tab.read_bytes()
+        assert reads(roots[0], 'private', 1, now) == 17
+        with self.receiver('collector-next') as (next_address, next_token, get_next):
+            task.append(settings('save', mode='custom', collector_url=next_address,
+                                 token=next_token)['schedule_status'])
+            assert tab.read_bytes() == original
+            assert self.cli('usage', 'settings', root=roots[0], request={'action': 'status'})['report_scope'] == scope
+            assert sync(roots[0], [issue, accurate]) == 17
+            daily = self.cli('usage', 'run')
+            again = self.cli('usage', 'run')
+            assert settings('upload')['failed'] == 0
+            pending = self.cli('usage', 'upload-status', root=roots[0])['pending_feedback']
+            old_votes = get('feedback?knowledge_base_id=wifi')['totals']
+            new_votes = get_next('feedback?knowledge_base_id=wifi')['totals']
+            assert old_votes == {'total': 1, 'issue': 1, 'accurate': 0}
+            assert new_votes == {'total': 1, 'issue': 0, 'accurate': 1}
+            assert settings('save', mode='default')['mode'] == 'default'
+            return {
+                'task': task, 'wifi_reads': wifi, 'ble_reads': aggregate(get, 'ble'),
+                'local_reads': [self.cli('usage', 'summary', root=root)['totals']['reads'] for root in roots],
+                'daily': [daily['uploaded_days'], daily['uploaded_feedback'], again['attempted']],
+                'after_switch': {
+                    'old_reads': aggregate(get), 'new_reads': aggregate(get_next),
+                    'other_reads': aggregate(get_next, 'ble'), 'test_reads': aggregate(get_next, 'wifi', 'test'),
+                    'old_feedback': old_votes['total'], 'new_feedback': new_votes['total'],
+                    'unconfirmed': pending,
+                },
+            }
 
     def direct_cli(self):
         cli = self.cli

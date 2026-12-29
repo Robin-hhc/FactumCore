@@ -10,7 +10,13 @@ const ok = value => value.status === 'ok' && !value.cli_exit_code && !['failed',
 
 async function stamp(paths) {
   const values = await Promise.all([...new Set(paths)].sort().map(async file => {
-    try { const value = await stat(file, { bigint: true }); return [file, value.dev, value.ino, value.size, value.mtimeNs, value.ctimeNs].map(String); }
+    try {
+      const value = await stat(file, { bigint: true });
+      // A different first reader can create artifacts/ while doctor runs.
+      // Track the directory itself and the actual config files independently.
+      if (value.isDirectory()) return [file, value.dev, value.ino, value.birthtimeNs, value.mode].map(String);
+      return [file, value.dev, value.ino, value.size, value.mtimeNs, value.ctimeNs].map(String);
+    }
     catch (error) { return [file, error.code]; }
   }));
   return createHash('sha256').update(JSON.stringify(values)).digest('hex');

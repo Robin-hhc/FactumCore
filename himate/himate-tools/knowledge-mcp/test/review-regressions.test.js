@@ -1,11 +1,37 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { mkdir, writeFile } from 'node:fs/promises';
+import { mkdir, rename, writeFile, utimes } from 'node:fs/promises';
 import path from 'node:path';
 import { UsageQueue } from '../src/usage.js';
 import { ReadCache } from '../src/cache.js';
 import { failure } from '../src/cli.js';
 import { fixture, connect, testRoot } from '../test-support/stdio.js';
+
+test('a parallel first publisher may create artifacts during doctor, but a root or configuration replacement is rejected', async () => {
+  for (const change of ['artifacts', 'replace', 'config']) {
+    const root = path.join(testRoot, 'doctor-first-' + change);
+    const runtime = root + '-tool';
+    await mkdir(root, { recursive: true });
+    await mkdir(path.join(runtime, 'runtime'), { recursive: true });
+    await writeFile(path.join(runtime, 'runtime/manifest.json'), '{"assets":{}}');
+    let checks = 0;
+    const cache = new ReadCache({ root }, {}, async () => {
+      if (++checks === 1) {
+        if (change === 'artifacts') {
+          await mkdir(path.join(root, 'artifacts'));
+          await utimes(root, new Date(1000), new Date(1000));
+        } else if (change === 'replace') {
+          await rename(root, root + '-old');
+          await mkdir(root);
+        } else await writeFile(path.join(root, 'config.yml'), 'workspace_id: replaced');
+      }
+      return { status: 'ok', phase: 'ready', data: { tool_root: runtime, runtime_version: '0.26.43' } };
+    });
+    const result = await cache.health();
+    if (change === 'artifacts') assert.equal(result.status, 'ok', JSON.stringify(result.diagnostics));
+    else assert.equal(result.diagnostics[0].code, 'KNOWLEDGE_CONTEXT_CHANGED');
+  }
+});
 
 test('acknowledging a bounded queue never clears evidence that one of 1001 reads was dropped', async () => {
   const accepted = [];

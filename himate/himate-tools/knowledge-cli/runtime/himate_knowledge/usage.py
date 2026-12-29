@@ -20,6 +20,9 @@ from .protocol import NodeError
 SCHEMA_VERSION = "1.0"
 DAY_ZONE = timezone(timedelta(hours=8))
 WRITE_TIMEOUT = 0.05
+# A host flush may race other hosts creating the same checkout. Bound that
+# contention independently of interactive queries and read-only summaries.
+SYNC_TIMEOUT = 1.0
 # Direct CLI events have no host retry queue. Wait only on lock contention.
 DIRECT_WRITE_TIMEOUT = 0.15
 
@@ -231,14 +234,20 @@ def _increment(db, key, operation, data, timestamp):
         recorded_since=MIN(recorded_since,?) WHERE root_key=?""", (timestamp.isoformat(), key))
 
 
+def _register(root, tool_root, key):
+    from . import usage_settings
+    return usage_settings.register(root, tool_root, key)
+
+
 def record(root, tool_root, operation, data, *, now=None):
     """Commit one successful CLI operation, without query text or card content."""
     if operation not in {"search", "read"}:
         raise ValueError("Unknown usage operation")
     timestamp = (now or datetime.now(timezone.utc)).astimezone(timezone.utc)
     key = root_key(root)
+    bucket = _register(root, tool_root, key)
     with _writer(_store_path(root), tool_root, key, timeout=DIRECT_WRITE_TIMEOUT) as db:
-        _increment(db, key, operation, data, timestamp)
+        _increment(db, bucket, operation, data, timestamp)
 
 
 def _events(value):
@@ -246,7 +255,9 @@ def _events(value):
         raise NodeError("INVALID_USAGE_REQUEST", "events must be an array with at most 500 entries")
     unique = {}
     for event in value:
-        if not isinstance(event, dict) or set(event) - {"event_id", "type", "card_id", "title", "occurred_at"}:
+        if not isinstance(event, dict):
+            raise NodeError("INVALID_USAGE_REQUEST", "Expected an event object")
+        if event.get("type") != "feedback" and set(event) - {"event_id", "type", "card_id", "title", "occurred_at"}:
             raise NodeError("INVALID_USAGE_REQUEST", "Unsupported usage event fields")
         identity, card = event.get("event_id"), event.get("card_id")
         if not isinstance(identity, str) or not re.fullmatch(r"[A-Za-z0-9_.:-]{1,160}", identity):
@@ -254,8 +265,8 @@ def _events(value):
         if (not isinstance(card, str) or not card.strip() or len(card) > 256
                 or any(unicodedata.category(char) == "Cc" for char in card)):
             raise NodeError("INVALID_USAGE_REQUEST", "Invalid usage card_id")
-        if not isinstance(event.get("type"), str) or event["type"] not in {"cache_read", "citation"}:
-            raise NodeError("INVALID_USAGE_REQUEST", "Usage event type must be cache_read or citation")
+        if not isinstance(event.get("type"), str) or event["type"] not in {"cache_read", "citation", "feedback"}:
+            raise NodeError("INVALID_USAGE_REQUEST", "Usage event type must be cache_read, citation or feedback")
         if "title" in event and (not isinstance(event["title"], str) or len(event["title"]) > 512):
             raise NodeError("INVALID_USAGE_REQUEST", "Invalid usage title")
         occurred = event.get("occurred_at")
@@ -265,6 +276,9 @@ def _events(value):
             timestamp = datetime.fromtimestamp(occurred / 1000, timezone.utc)
         except (ValueError, OverflowError, OSError) as error:
             raise NodeError("INVALID_USAGE_REQUEST", "occurred_at is outside the supported date range") from error
+        if event["type"] == "feedback":
+            from .usage_feedback import validate
+            validate(event)
         digest = hashlib.sha256(json.dumps(event, sort_keys=True, ensure_ascii=False,
                                          separators=(",", ":")).encode("utf-8")).hexdigest()
         if identity in unique and unique[identity][1] != digest:
@@ -282,8 +296,9 @@ def sync(root, tool_root, request, *, now=None):
     events = _events(request.get("events"))
     key = root_key(root)
     try:
+        bucket = _register(root, tool_root, key) if events or incomplete else key
         if events:
-            with _writer(_store_path(root), tool_root, key) as db:
+            with _writer(_store_path(root), tool_root, key, timeout=SYNC_TIMEOUT) as db:
                 for identity, (event, digest, timestamp) in events.items():
                     saved = db.execute("SELECT digest FROM usage_receipts WHERE root_key=? AND event_id=?",
                                        (key, identity)).fetchone()
@@ -293,8 +308,12 @@ def sync(root, tool_root, request, *, now=None):
                         continue
                     db.execute("INSERT INTO usage_receipts VALUES(?,?,?,?,?)",
                                (key, identity, digest, event["type"], event["occurred_at"]))
-                    operation = "read" if event["type"] == "cache_read" else "citation"
-                    _increment(db, key, operation, event, timestamp)
+                    if event["type"] == "feedback":
+                        from .usage_feedback import record as feedback
+                        feedback(db, bucket, event)
+                    else:
+                        operation = "read" if event["type"] == "cache_read" else "citation"
+                        _increment(db, bucket, operation, event, timestamp)
         if incomplete:
             # A host can lose an event before it reaches this CLI store. Keep
             # that known gap even after its surviving event queue is empty.
@@ -303,13 +322,13 @@ def sync(root, tool_root, request, *, now=None):
             # zero-count, explicitly incomplete source so it is reportable;
             # this does not manufacture a successful operation or revision.
             timestamp = (now or datetime.now(timezone.utc)).astimezone(timezone.utc)
-            with _writer(_store_path(root), tool_root, key) as db:
+            with _writer(_store_path(root), tool_root, key, timeout=SYNC_TIMEOUT) as db:
                 created = db.execute('INSERT OR IGNORE INTO usage_roots VALUES(?,?,0)',
-                                     (key, timestamp.isoformat())).rowcount
+                                     (bucket, timestamp.isoformat())).rowcount
                 if created:
                     day = timestamp.astimezone(DAY_ZONE).date().isoformat()
-                    db.execute('INSERT OR IGNORE INTO usage_days VALUES(?,?,0,0,0,0)', (key, day))
-        result = summary(root, tool_root, options, now=now)
+                    db.execute('INSERT OR IGNORE INTO usage_days VALUES(?,?,0,0,0,0)', (bucket, day))
+        result = summary(root, tool_root, options, now=now, timeout=SYNC_TIMEOUT)
     except (sqlite3.Error, OSError) as error:
         raise NodeError("USAGE_UNAVAILABLE", "Knowledge-root usage events could not be saved") from error
     result["acknowledged_event_ids"] = list(events)
@@ -332,7 +351,7 @@ def _options(request):
     return days, limit, include
 
 
-def summary(root, tool_root, request, *, now=None):
+def summary(root, tool_root, request, *, now=None, timeout=WRITE_TIMEOUT):
     days, limit, include = _options(request)
     today = (now or datetime.now(timezone.utc)).astimezone(DAY_ZONE).date()
     start = today - timedelta(days=days - 1)
@@ -356,37 +375,41 @@ def summary(root, tool_root, request, *, now=None):
     if path is None:
         return result
     try:
-        with closing(sqlite3.connect(path.as_uri() + "?mode=ro", uri=True, timeout=WRITE_TIMEOUT)) as db:
+        with closing(sqlite3.connect(path.as_uri() + "?mode=ro", uri=True, timeout=timeout)) as db:
             db.execute("BEGIN")
             _read_version(db)
-            source = db.execute("SELECT revision,recorded_since FROM usage_roots WHERE root_key=?", (key,)).fetchone()
-            if source is None:
+            # root_key is fixed-length lowercase hex. Include all the root's
+            # destination partitions in its local view, even offline intervals.
+            pattern = key + "*"
+            source = db.execute("SELECT SUM(revision),MIN(recorded_since) FROM usage_roots WHERE root_key GLOB ?", (pattern,)).fetchone()
+            if source[0] is None:
                 return result
             store = db.execute("SELECT value FROM usage_meta WHERE key='store_id'").fetchone()
             if store is None:
                 raise NodeError("USAGE_UNAVAILABLE", "Usage store identity is missing")
-            bounds = (key, result["window"]["start_date"], result["window"]["end_date"])
+            bounds = (pattern, result["window"]["start_date"], result["window"]["end_date"])
             totals = db.execute("""SELECT COALESCE(SUM(searches),0),COALESCE(SUM(empty_searches),0),
                 COALESCE(SUM(reads),0),COALESCE(SUM(citations),0)
-                FROM usage_days WHERE root_key=? AND day BETWEEN ? AND ?""", bounds).fetchone()
+                FROM usage_days WHERE root_key GLOB ? AND day BETWEEN ? AND ?""", bounds).fetchone()
             recorded_day = datetime.fromisoformat(source[1]).astimezone(DAY_ZONE).date().isoformat()
             observed = db.execute("SELECT 1 FROM usage_receipts WHERE root_key=? AND type='citation' LIMIT 1", (key,)).fetchone()
             day_counts = {day: (searches, empty, reads, citations) for day, searches, empty, reads, citations in db.execute("""
-                SELECT day,searches,empty_searches,reads,citations FROM usage_days WHERE root_key=? AND day BETWEEN ? AND ?
+                SELECT day,SUM(searches),SUM(empty_searches),SUM(reads),SUM(citations) FROM usage_days WHERE root_key GLOB ? AND day BETWEEN ? AND ? GROUP BY day
             """, bounds)}
             for day in result["daily"]:
                 if day["date"] >= recorded_day:
                     day["searches"], day["empty_searches"], day["reads"], day["citations"] = day_counts.get(day["date"], (0, 0, 0, 0))
                     if not observed:
                         day["citations"] = None
-            rows = db.execute("""SELECT card_id,
-                (SELECT title FROM usage_cards label WHERE label.root_key=counts.root_key
-                    AND label.card_id=counts.card_id ORDER BY day DESC LIMIT 1),SUM(reads) AS reads,
-                SUM(citations) AS citations
-                FROM usage_cards counts WHERE root_key=? AND day BETWEEN ? AND ?
+            # SQLite takes the bare title from the row supplying the single MAX.
+            # Break same-day ties by rowid across destinations. A correlated
+            # lookup per card cannot use the card_id index after a root range.
+            rows = db.execute("""SELECT card_id,title,SUM(reads) AS reads,SUM(citations) AS citations,
+                MAX(day || printf('%020d',rowid))
+                FROM usage_cards WHERE root_key GLOB ? AND day BETWEEN ? AND ?
                 GROUP BY card_id ORDER BY reads DESC,card_id""", bounds).fetchall()
             cards = [{"card_id": identity, "title": label, "reads": reads, "citations": citations}
-                     for identity, label, reads, citations in rows]
+                     for identity, label, reads, citations, _ in rows]
             result.update(state="ready", sources=[{
                 "store_id": store[0], "root_key": key, "kind": "cli",
                 "revision": source[0], "recorded_since": source[1],

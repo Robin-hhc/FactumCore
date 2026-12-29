@@ -73,6 +73,127 @@ def publish(tool, data):
     (tool / "runtime/manifest.json").write_text(json.dumps({"assets": {ASSET: {"sha256": hashlib.sha256(content).hexdigest()}}}))
 
 
+def folder_policy(**changes):
+    value = policy(schema_version="2.0", revision=2, **changes)
+    value.pop("knowledge_bases")
+    return value
+
+
+def test_new_default_clock_replaces_prior_release_and_respects_explicit_times(fixture):
+    mod, tool, root, tasks = fixture
+    settings = mod.reporting.usage_settings
+    release = folder_policy()
+    publish(tool, release)
+    assert mod.prepare_reporting(tool)["status"] == "ready"
+    assert tasks.time == "16:00"
+    release["revision"] += 1
+    release["usage_reporting"].pop("time")
+    publish(tool, release)
+    assert mod.inspect_reporting(tool, root)["status"] == "needs_setup"
+    assert tasks.time == "16:00"
+    result = settings.manage(tool, {"action": "repair"}, root)
+    assert result["schedule_status"] == "ready" and result["time"] == tasks.time == "08:00"
+    assert SECRET not in json.dumps(result)
+    assert tasks.calls.count("install") == 2
+    settings.manage(tool, {"action": "save", "mode": "disabled"}, root)
+    release["revision"] += 1
+    release["usage_reporting"]["time"] = "07:15"
+    publish(tool, release)
+    assert settings.manage(tool, {"action": "repair"}, root)["schedule_status"] == "disabled"
+    assert not tasks.installed
+    assert settings.manage(tool, {"action": "enable"}, root)["time"] == tasks.time == "07:15"
+    assert tasks.installed
+
+
+def test_shared_policy_setup_is_not_per_checkout(fixture, tmp_path):
+    mod, tool, _, tasks = fixture
+    publish(tool, folder_policy())
+    assert mod.inspect_reporting(tool)["status"] == "needs_setup"
+    assert mod.prepare_reporting(tool)["status"] == "ready"
+    assert mod.reporting.usage_settings.status(tool)["registered"] == 0
+    for parent, name, workspace in [("one", "无线 MP", "wifi"), ("two", "无线 MP", "bt"), ("three", "ble", "wifi")]:
+        (tmp_path / parent).mkdir()
+        selected = library(tmp_path / parent / name, workspace)
+        assert mod.inspect_reporting(tool, selected)["status"] == "ready"
+        profile = mod.reporting._profile(selected, tool)
+        assert profile["knowledge_base_id"] == profile["knowledge_base_name"] == name
+        assert mod.prepare_reporting(tool, selected)["changed"] is False
+        mod.reporting.usage.record(selected, tool, "search", {"matches":[]})
+    assert mod.reporting.usage_settings.status(tool)["registered"] == 3
+    with mod.reporting._db(tool) as db:
+        assert db.execute("SELECT COUNT(*) FROM profiles").fetchone()[0] == 0
+    assert tasks.calls.count("install") == 1
+
+
+def test_team_switch_uses_only_new_events_and_preserves_overrides(fixture, monkeypatch):
+    mod, tool, root, _ = fixture
+    r = mod.reporting
+    publish(tool, policy())
+    mod.prepare_reporting(tool, root)
+    r.usage.record(root, tool, "read", {"card_id":"legacy"})
+    publish(tool, folder_policy())
+    assert mod.prepare_reporting(tool)["status"] == "ready"
+    assert r.run_due(tool)["attempted"] == 0
+    r.usage.record(root, tool, "read", {"card_id":"new"})
+    sent = []
+    def send(url, token, payload):
+        sent.append(payload)
+        raise OSError("offline")
+    monkeypatch.setattr(r, "send_snapshot", send)
+    r.upload(root, tool)
+    assert sent[0]["schema_version"] == "2.0"
+    assert sent[0]["totals"]["reads"] == 1 and sent[0]["cards"][0]["card_id"] == "new"
+    update = folder_policy()
+    update["revision"] = 3
+    update["usage_reporting"]["environment"] = "test"
+    publish(tool, update)
+    mod.prepare_reporting(tool)
+    r.upload(root, tool)
+    assert len(sent) == 1
+    r.usage.record(root, tool, "read", {"card_id":"test-only"})
+    r.upload(root, tool)
+    assert sent[1]["environment"] == "test" and sent[1]["totals"]["reads"] == 1
+    assert r.usage.summary(root, tool, {})["totals"]["reads"] == 3
+    assert str(root.parent) not in json.dumps(sent)
+    settings = r.usage_settings.manage
+    settings(tool, dict(action="save",mode="custom",collector_url="http://other",token="custom-key"))
+    update["revision"] = 4
+    update["usage_reporting"]["collector_url"] = "https://new-host"
+    publish(tool, update)
+    mod.prepare_reporting(tool)
+    assert settings(tool,dict(action="status"))["collector_url"] == "http://other"
+    assert settings(tool,dict(action="save",mode="default"))["collector_url"] == "https://new-host"
+
+
+def test_team_folder_policy_does_not_reactivate_manual_opt_out(fixture):
+    mod, tool, root, _ = fixture
+    mod.prepare_reporting(tool, root, {**policy()["usage_reporting"], "knowledge_base_id":"manual", "enabled":False})
+    publish(tool, folder_policy())
+    mod.prepare_reporting(tool, root)
+    assert not mod.reporting._profile(root, tool)["enabled"]
+
+
+def test_missing_task_is_diagnosed_and_repaired_once_without_rebinding(fixture):
+    mod, tool, root, tasks = fixture
+    publish(tool, folder_policy())
+    mod.prepare_reporting(tool)
+    tasks.installed = False
+    assert mod.inspect_reporting(tool, root)["status"] == "needs_setup"
+    assert mod.prepare_reporting(tool)["changed"] is True
+    assert mod.prepare_reporting(tool)["changed"] is False
+    assert tasks.calls.count("install") == 2
+
+
+@pytest.mark.parametrize("change", [{"collector_url":"http://<COLLECTOR-HOST>:58980"}, {"token":"<INTERNAL-UPLOAD-TOKEN>"}])
+def test_folder_policy_rejects_placeholder_secrets(fixture, change):
+    mod, tool, root, tasks = fixture
+    data = folder_policy()
+    data["usage_reporting"].update(change)
+    publish(tool, data)
+    result = mod.prepare_reporting(tool, root)
+    assert result["status"] == "blocked" and not tasks.calls and SECRET not in json.dumps(result)
+
+
 def test_first_policy_install_is_read_only_then_idempotent(fixture):
     module, tool, root, tasks = fixture
     publish(tool, policy())

@@ -155,12 +155,24 @@ export async function loadConfiguration(argv) {
   if (config.allowed_operations !== undefined && (!Array.isArray(config.allowed_operations)
       || config.allowed_operations.some(item => typeof item !== 'string'))) throw new Error('allowed_operations must be an array of operation names.');
   const profile = config.profile ?? 'model';
+  // Older servers ignore this separate opt-in, but reject unknown names in
+  // allowed_operations. Only trusted UI connections can request reporting settings.
+  if (config.optional_operations !== undefined) {
+    if (profile !== 'host' || !Array.isArray(config.optional_operations)
+      || config.optional_operations.some(name => name !== 'usage-settings')) {
+      throw new Error('optional_operations accepts only usage-settings from a trusted host.');
+    }
+    if (config.allowed_operations) config.allowed_operations.push(...config.optional_operations);
+  }
   const workflow_run_id = config.workflow_run_id;
   if (workflow_run_id !== undefined && (profile !== 'host' || typeof workflow_run_id !== 'string'
       || !/^[a-zA-Z0-9_.:-]{1,192}$/u.test(workflow_run_id))) {
     throw new Error('workflow_run_id requires an opaque ID from a trusted host profile.');
   }
   if (!['model', 'host'].includes(profile)) throw new Error('profile must be model or host.');
+  if (config.initialize_on_search !== undefined && typeof config.initialize_on_search !== 'boolean') {
+    throw new Error('initialize_on_search requires a trusted boolean.');
+  }
   for (const field of ['conversation_id', 'invocation_id']) {
     if (config[field] !== undefined && (typeof config[field] !== 'string' || !config[field].trim() || config[field].length > 256 || /[\u0000-\u001f\u007f]/u.test(config[field]))) throw new Error(`${field} must be a nonempty trusted identity.`);
   }
@@ -172,6 +184,7 @@ export async function loadConfiguration(argv) {
   const bounds = { max_entries: 4096, max_bytes: 64 * 1024 * 1024, max_entry_bytes: 8 * 1024 * 1024 };
   if (!cache || typeof cache !== 'object' || Array.isArray(cache) || Object.entries(cache).some(([key, value]) => !Object.hasOwn(bounds, key) || !Number.isSafeInteger(value) || value < 0 || value > bounds[key])) throw new Error('cache requires bounded integer entry and byte limits.');
   const shared = { execution_id, workflow_run_id, allowed_operations: config.allowed_operations, profile,
+    initialize_on_search: profile === 'model' && config.initialize_on_search === true,
     usage_origin: usage.origin ?? 'tool', cache, conversation_id: config.conversation_id ?? null, invocation_id: config.invocation_id ?? null,
     config_file: configPath ? path.resolve(configPath) : null, config_digest: configText ? createHash('sha256').update(configText).digest('hex') : null };
   if (!root) {
@@ -180,7 +193,13 @@ export async function loadConfiguration(argv) {
     return { ...shared, knowledge_roots, identities: new Map(),
       bind: grant => bindRoot(shared, grant.knowledge_root, config.cli, knowledge_roots) };
   }
-  return bindRoot(shared, root, config.cli);
+  const fixed = await bindRoot(shared, root, config.cli);
+  if (shared.initialize_on_search) {
+    fixed.identities = new Map();
+    const denied = await checkRoot(fixed, { knowledge_root: root });
+    if (denied) throw new Error(denied.diagnostics[0].message);
+  }
+  return fixed;
 }
 
 async function bindRoot(shared, root, configuredCli, roots) {

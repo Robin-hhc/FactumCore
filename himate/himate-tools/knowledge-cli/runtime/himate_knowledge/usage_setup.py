@@ -112,6 +112,10 @@ def _inspect_policy(tool_root, root, policy):
         owner = owners.get(entry["key"])
         status = "manual_preserved" if entry["saved"] and not owner else (
             "foreign_preserved" if owner and owner["policy_id"] != policy["policy_id"] else None)
+        # A deleted checkout must not block upgrades for other projects. Keep
+        # the original profile and migration evidence if it later returns.
+        if status is None and selected is None and reporting.registered_root_missing(entry["root"], entry["key"]):
+            status = "root_missing"
         if status is None:
             desired, workspace = deployment.target_configuration(policy, Path(entry["root"]))
             status = "not_applicable" if desired is None else "applied"
@@ -166,6 +170,18 @@ def _inspect_policy(tool_root, root, policy):
     return result, entries
 
 
+def _shared(tool_root, request, prepare=False):
+    if request is not None:
+        return None
+    from . import usage_settings
+    policy = deployment.load_policy(tool_root)
+    with reporting._db(tool_root) as db:
+        state = usage_settings.read(db)
+    if policy and policy["schema_version"] == "2.0" or state and policy is None:
+        return usage_settings.deployment(tool_root, policy, prepare)
+    return None
+
+
 def _inspect(tool_root, root, request):
     policy = deployment.load_policy(tool_root) if request is None else None
     return _inspect_policy(tool_root, root, policy) if policy is not None else _inspect_legacy(tool_root, root, request)
@@ -174,7 +190,7 @@ def _inspect(tool_root, root, request):
 def inspect_reporting(tool_root, root=None, request=None):
     """Inspect saved/desired client configuration without writes or network I/O."""
     try:
-        return _inspect(tool_root, root, request)[0]
+        return _shared(tool_root, request) or _inspect(tool_root, root, request)[0]
     except (NodeError, OSError, sqlite3.Error, ValueError, TypeError, KeyError) as error:
         return _blocked(error)
 
@@ -187,8 +203,9 @@ def _initial_upload(tool_root, entries):
             continue
         root = Path(entry["root"])
         try:
-            identity = {key: config[key] for key in ("knowledge_base_id", "knowledge_base_name", "environment")}
-            if not reporting.export_snapshots(root, tool_root, identity)["snapshots"]:
+            identity = reporting._snapshot_request(config)
+            if (not reporting.export_snapshots(root, tool_root, identity)["snapshots"]
+                    and not reporting.upload_status(root, tool_root).get("pending_feedback")):
                 results.append({"knowledge_base_id": config["knowledge_base_id"], "status": "no_data"})
                 continue
             uploaded = reporting.upload(root, tool_root)
@@ -202,9 +219,15 @@ def _initial_upload(tool_root, entries):
     return {"status": status, "results": results}
 
 
-def prepare_reporting(tool_root, root=None, request=None):
+def prepare_reporting(tool_root, root=None, request=None, *, shared_only=False):
     """Configure or repair the single account task, then recheck local readiness."""
     try:
+        shared = _shared(tool_root, request, prepare=True)
+        if shared:
+            return shared
+        if shared_only:
+            return dict(status="not_configured", required=False, configured=False,
+                        changed=False, profiles=[], diagnostics=[])
         before, entries = _inspect(tool_root, root, request)
         if before["status"] != "needs_setup":
             return {**before, "changed": False}

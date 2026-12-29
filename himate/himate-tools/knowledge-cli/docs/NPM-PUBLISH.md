@@ -48,7 +48,7 @@ unset AUTH NPM_TOKEN
 
 ## 内部配套发行
 
-1. 在独立的接收电脑部署 Knowledge 统计接收器。维护者在私有目录准备团队策略，填入执行端可达的接收地址和上传凭据。按知识根 `config.yml` 的 `workspace_id` 匹配，例如 `himate-wifi-v1`。统计凭据和 npm 发布凭据分开管理。
+1. 在独立的接收电脑部署 Knowledge 统计接收器。维护者在私有目录准备团队策略，填入执行端可达的接收地址和上传凭据。团队策略 2.0 按实际知识根的文件夹名归集，不需要维护逐库映射。升级旧策略时沿用原 `policy_id` 并递增 `revision`。统计凭据和 npm 发布凭据分开管理。
 2. 使用受控发行流程打包，在临时副本注入 `runtime/deployment/team-usage-policy.json`，运行策略校验并把摘要写入 `manifest.assets`。MCP 仅声明 CLI 配对，接收地址和凭据只随 CLI 分发。
 3. 核对两个 `.tgz` 及 `knowledge-tools-release.json`。清单记录版本配对、归档摘要和固定内网源，不含上传凭据。归档携带 `private: true` 和内部资料，仅限授权环境保存、分发。任何取得 CLI 归档的人均可能读取部署凭据。
 4. 先预演，确认包、策略摘要及配对无误后，再由受控入口发布同一份归档。该入口只对临时副本解除私有标记并发布到固定源。不要手工发布内部归档，从 tarball 发布会跳过目录发布时的 `prepublishOnly`。若中途失败，先核对源中已存在的版本，再处理剩余包。

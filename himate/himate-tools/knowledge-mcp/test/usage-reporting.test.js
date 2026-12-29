@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import { connect, testRoot } from '../test-support/stdio.js';
+import { connect, testRoot, fixture, invoke } from '../test-support/stdio.js';
 
 async function session(name, version = '0.26.22', extra = {}) {
   await mkdir(testRoot, { recursive: true });
@@ -23,6 +23,55 @@ console.log(JSON.stringify({schema_version:'2.0',record_kind:'result',status:'ok
     return value.trim() ? value.trim().split('\n').map(JSON.parse) : [];
   } };
 }
+
+test('feedback is available only to trusted hosts and requires a new enough CLI', async () => {
+  const model = await session('feedback-model', '0.26.44', { allowed_operations: ['usage-settings'] });
+  const old = await session('feedback-old', '0.26.43', { profile: 'host', allowed_operations: ['usage-settings'] });
+  try {
+    for (const s of [model, old]) {
+      const info = await s.client.callTool({ name: 'knowledge_system_info', arguments: {} });
+      assert.equal(info.structuredContent.data.capabilities.usage_settings, false);
+      assert.equal(info.structuredContent.data.capabilities.usage_schedule_repair, false);
+    }
+    assert.equal((await model.client.listTools()).tools.some(tool => tool.name === 'knowledge_usage_settings'), false);
+    const result = await old.client.callTool({ name: 'knowledge_usage_settings', arguments: { action: 'status' } });
+    assert.equal(result.structuredContent.diagnostics[0].code, 'KNOWLEDGE_CLI_UPDATE_REQUIRED');
+    assert.equal((await old.rows()).some(row => row.words[0] === 'usage'), false);
+  } finally { await model.close(); await old.close(); }
+  await assert.rejects(session('feedback-optional-model', '0.26.44', { optional_operations: ['usage-settings'] }));
+  await assert.rejects(session('feedback-optional-write', '0.26.44', { profile: 'host', optional_operations: ['ingest-commit'] }));
+});
+
+test('trusted UI settings and feedback share real CLI usage receipts', async () => {
+  const root = await fixture('feedback-host');
+  const host = await connect(root, { profile:'host', allowed_operations:['usage-sync'], optional_operations:['usage-settings'] });
+  const call = (name, args) => host.client.callTool({ name:'knowledge_'+name, arguments:args });
+  try {
+    const info = await call('system_info', {});
+    assert.equal(info.structuredContent.data.capabilities.feedback_events, true);
+    assert.equal(info.structuredContent.data.capabilities.usage_settings, true);
+    const status = await call('usage_settings',{ action:'status' });
+    assert.equal(status.structuredContent.data.enabled, false);
+    assert.equal(info.structuredContent.data.capabilities.usage_schedule_repair, true);
+    assert.equal(status.structuredContent.data.schedule_status, undefined);
+    const checked = await call('usage_settings',{ action:'status',check_schedule:true });
+    assert.equal(checked.structuredContent.data.schedule_status, 'not_configured');
+    const repair = await call('usage_settings',{ action:'repair' });
+    assert.equal(repair.structuredContent.data.usage_reporting.changed, false);
+    assert.equal(repair.structuredContent.data.schedule_status, 'not_configured');
+    invoke(root,['usage','configure'],{knowledge_base_id:'fixture', collector_url:'http://127.0.0.1:1',token:'isolated',schedule:false});
+    const event = {event_id:'f'.repeat(32),type:'feedback',card_id:'shared',title:'Aster retry',
+      verdict:'issue',reason:'evidence',note:'请复核来源',occurred_at:Date.now()};
+    assert.equal((await call('usage_sync',{events:[{...event,content:'private'}]})).isError,true);
+    for (const entry of [event,event,{...event,event_id:'another'}]) {
+      const result = await call('usage_sync',{events:[entry]});
+      assert.equal(result.structuredContent.status,'ok');
+      assert.deepEqual(result.structuredContent.data.acknowledged_event_ids,[entry.event_id]);
+      assert.equal(JSON.stringify(result).includes(event.note), false);
+    }
+    assert.equal(invoke(root,['usage','upload-status']).data.pending_feedback,2);
+  } finally {await host.close();}
+});
 
 test('manual reporting tools use the same scoped CLI input and mark uploads as external writes', async () => {
   const connected = await session('reporting-forward');

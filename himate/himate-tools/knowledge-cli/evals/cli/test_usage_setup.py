@@ -35,7 +35,7 @@ def config(**changes):
 class Tasks:
     def __init__(self):
         self.installed = False
-        self.time = "16:00"
+        self.time = "08:00"
         self.valid = True
         self.calls = []
         self.failure = None

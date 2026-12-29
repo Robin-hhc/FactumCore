@@ -213,6 +213,8 @@ def test_first_publication_from_cards_keeps_existing_revision(knowledge, query_f
     status, report = invoke(knowledge, "library", "overview")
     assert status == 2 and report["diagnostics"][0]["code"] == "PANEL_VIEW_UNAVAILABLE", report
     assert report["data"]["index_state"] == "empty" and not database.exists()
+    status, report = invoke(knowledge, "library", "search", request={"query": "Alpha"})
+    assert status == 2 and report["data"]["index_state"] == "empty" and not database.exists(), report
     init = {"initialize_only": True}
     status, report = invoke(knowledge, "maintain", "reindex", request=init)
     assert status == 2 and report["data"]["index_state"] == "empty" and not database.exists(), report
@@ -228,6 +230,12 @@ def test_first_publication_from_cards_keeps_existing_revision(knowledge, query_f
     before = database.read_bytes() if query_first else None
     status, report = invoke(knowledge, "panel", "overview")
     assert status == 2 and report["data"]["index_state"] == "missing", report
+    for request, expected in [({"query": "Alpha"}, "missing"),
+                              ({"query": "Alpha", "view_revision": "older"}, "unavailable")]:
+        status, report = invoke(knowledge, "library", "search", request=request)
+        assert status == 2 and report["data"]["index_state"] == expected, report
+    status, report = invoke(knowledge, "library", "search", request={"query": "!!!"})
+    assert status == 2 and report["diagnostics"][0]["code"] == "QUERY_REQUIRED", report
     assert (database.read_bytes() if database.exists() else None) == before
     status, report = invoke(knowledge, "maintain", "reindex", request=init)
     assert status == 0 and report["data"]["mode"] == "full", report

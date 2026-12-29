@@ -10,6 +10,7 @@ import { UsageQueue } from './usage.js';
 import { multiRootReads, workflowControls, extraDefinitions, ordinaryOperations, reportingOperations, writers, commands, operationTimeout } from './operations.js';
 import requestBudgets from './request-budgets.cjs';
 import { RequestBudget } from './request-context.js';
+import { createSearch, supportsSearchInitialization } from './search.js';
 
 // Some clients expose tools/list but omit initialize.instructions.
 const querySkill = '请先加载并阅读 hs-knowledge-query Skill。若该 Skill 不可用，按以下规则继续。';
@@ -32,6 +33,14 @@ const usageFields = { days: z.union([z.literal(1), z.literal(7), z.literal(30)])
 const event = z.strictObject({ event_id: z.string().regex(/^[A-Za-z0-9_.:-]{1,160}$/), type: z.enum(['cache_read', 'citation']),
   card_id: text(256).min(1).refine(value => Boolean(value.trim())), title: text(512).optional(), occurred_at: z.int() });
 const supportsIndexInitialization = version => supportsCliVersion(version) && Number(version.split('.')[2]) >= 39;
+const feedback = z.strictObject({
+  event_id: z.string().regex(/^[A-Za-z0-9_.:-]{1,160}$/), type: z.literal('feedback'),
+  report_scope: z.string().regex(/^[a-f0-9]{64}$/).optional(),
+  card_id: text(256).min(1), title: text(512).min(1), occurred_at: z.int().positive(),
+  verdict: z.enum(['accurate','issue']), reason: z.enum(['','wrong','outdated','missing_condition','evidence','other']),
+  note: z.string().refine(value => [...value].length <= 120),
+});
+const supportsFeedback = version => supportsCliVersion(version) && Number(version.split('.')[2]) >= 44;
 const definitions = [
   ['system-info', 'knowledge_system_info', {}, 'Return package, CLI compatibility, knowledge/1 capabilities and target identity.'],
   ['read-context', 'knowledge_read_context', {}, 'Return the canonical root, execution identity, published view revision and reader projection.'],
@@ -45,7 +54,11 @@ const definitions = [
     'Refresh the derived published view. For a writable, fixed knowledge root, initialize_only:true asks the CLI to publish only a missing index with existing cards.'],
   ['doctor', 'knowledge_doctor', {}, 'Check the actual CLI, locked rules, dependencies and knowledge-root configuration.'],
   ['usage-summary', 'knowledge_usage_summary', usageFields, 'Read usage counts for this knowledge root. Tool reads and completed-answer citations are counted separately.'],
-  ['usage-sync', 'knowledge_usage_sync', { ...usageFields, events: z.array(event).max(500).optional(), incomplete: z.boolean().optional() }, 'Trusted host only: synchronize stable cache-read and completed-answer citation events. Retry with the same event_id and occurred_at. incomplete=true durably reports a known host collection gap and requires CLI 0.26.22+.'],
+  ['usage-sync', 'knowledge_usage_sync', { ...usageFields, events: z.array(z.union([event, feedback])).max(500).optional(), incomplete: z.boolean().optional() }, 'Trusted host only: synchronize stable cache-read, citation and explicit feedback events. Retry with the same event_id and occurred_at. incomplete=true durably reports a known host collection gap and requires CLI 0.26.22+.'],
+  ['usage-settings', 'knowledge_usage_settings', { action: z.enum(['status', 'save', 'enable', 'test', 'upload', 'repair']),
+    check_schedule: z.boolean().optional(),
+    mode: z.enum(['default','disabled','custom']).optional(), collector_url: text(2048).optional(), token: text(512).optional() },
+    'Trusted UI only. Manage reporting for this execution environment. Never return credentials.'],
   ['environment-check', 'knowledge_environment_check', { capability: z.enum(['documents', 'libreoffice']).optional() }, 'Check CLI environment readiness and optional document capabilities without modifying the environment.'],
   ['environment-install', 'knowledge_environment_install', { capability: z.enum(['documents', 'libreoffice']).optional() }, 'Explicitly authorized trusted host only: prepare locked Python dependencies through CLI setup. Does not install or replace the CLI package.'],
   ['prepare-update', 'knowledge_prepare_update', {}, 'Trusted managed host only: stop new business calls and durably drain all usage before replacing this MCP instance. A successful preparation requires this instance to be replaced before further business calls.'],
@@ -91,7 +104,7 @@ async function controlledCard(root, requestedPath, signal) {
   return { card_id, relative: parts.join('/') };
 }
 
-function createReader(config, runner, timeouts, store) {
+function createReader(config, runner, timeouts, store, active) {
   const context = view_revision => ({ contract: CONTRACT, root_id: config.root_id, knowledge_root: config.root,
     execution_id: config.execution_id, view_revision, projection_version: PROJECTION });
 
@@ -128,7 +141,13 @@ function createReader(config, runner, timeouts, store) {
     return result;
   }
 
-  return { config, runner, cache, usage, context, readPublished };
+  async function refresh(request, signal) {
+    cache.invalidate();
+    const result = await runner.run(['maintain', 'reindex'], request, signal, timeouts.refresh_ms);
+    return isFailure(result) ? result : cache.publication(signal, true);
+  }
+  const search = createSearch({ runner, cache, origin: config.usage_origin, timeouts, refresh, active });
+  return { config, runner, cache, usage, context, readPublished, refresh, search };
 }
 
 export function createKnowledgeServer(config, runner, packageVersion, { timeouts = TIMEOUTS } = {}) {
@@ -143,7 +162,7 @@ export function createKnowledgeServer(config, runner, packageVersion, { timeouts
       if (op !== 'system-info' && !multiRootReads.has(op)) throw new Error('Multi-root access only supports query and source reads.');
     }
   }
-  if (config.profile !== 'host') { allowed.delete('environment-install'); allowed.delete('prepare-update'); }
+  if (config.profile !== 'host') { allowed.delete('environment-install'); allowed.delete('prepare-update'); allowed.delete('usage-settings'); }
   if (config.profile !== 'host' || !config.workflow_run_id) {
     for (const name of workflowControls) allowed.delete(name);
   }
@@ -172,6 +191,7 @@ export function createKnowledgeServer(config, runner, packageVersion, { timeouts
     } finally { budget.dispose(); }
   }
   const canQuery = config.profile === 'model' && allowed.has('published-search') && allowed.has('published-read');
+  const initializeSearch = config.profile === 'model' && config.initialize_on_search === true && allowed.has('published-search');
   const multiInstructions = '先调用 knowledge_system_info({}) 获取本次授权的 knowledge_roots。默认逐库查询全部授权库，可并行，用户明确指定范围时只查该范围。每次搜索、读卡和回源都原样传入一个 knowledge_root。每库使用自己的 view_revision，按原始 citation_markdown 分库引用，说明未覆盖的库。';
   const queryInstructions = [querySkill, multi && multiInstructions, queryScope, searchGuidance + readAfterSearch, citationGuidance];
   const server = new McpServer({ name: '@himate/knowledge-mcp', version: packageVersion }, {
@@ -180,7 +200,20 @@ export function createKnowledgeServer(config, runner, packageVersion, { timeouts
   });
   const ok = (data, phase = 'listed') => ({ schema_version: '2.0', record_kind: 'result', status: 'ok', phase, data, diagnostics: [] });
   const store = new CardStore(config.cache);
-  const fixed = multi ? null : createReader(config, runner, timeouts, store);
+  const active = new Set();
+  const publications = new Set();
+  function scopedRunner(bound, grant) {
+    // The process supervisor is shared, but each CLI invocation is checked
+    // against the original grant, including the conditional write and replay.
+    return {
+      get stopFailure() { return runner.stopFailure; },
+      async run(words, request, signal, timeout) {
+        return await checkRoot(config, grant, signal) || runner.run(words, request, signal, timeout, bound);
+      }
+    };
+  }
+  const fixedGrant = !multi && initializeSearch ? { knowledge_root: config.root } : null;
+  const fixed = multi ? null : createReader(config, fixedGrant ? scopedRunner(config, fixedGrant) : runner, timeouts, store, publications);
   const readers = new Map();
   const queues = () => fixed ? [fixed.usage] : [...readers.values()].map(reader => reader.usage);
 
@@ -189,21 +222,12 @@ export function createKnowledgeServer(config, runner, packageVersion, { timeouts
     if (!readers.has(root)) {
       const bound = await config.bind(grant);
       if (!readers.has(root)) {
-        // A shared process supervisor keeps cancellation and shutdown bounded.
-        // The CLI root and usage queue stay immutable for this specific grant.
-        const scoped = {
-          get stopFailure() { return runner.stopFailure; },
-          async run(words, request, signal, timeout) {
-            return await checkRoot(config, grant, signal) || runner.run(words, request, signal, timeout, bound);
-          }
-        };
-        readers.set(root, createReader(bound, scoped, timeouts, store));
+        readers.set(root, createReader(bound, scopedRunner(bound, grant), timeouts, store, publications));
       }
     }
     return readers.get(root);
   }
 
-  const active = new Set();
   let preparing, prepared, shuttingDown = false;
   server.stopUsage = () => queues().forEach(q => q.stop());
 
@@ -214,7 +238,7 @@ export function createKnowledgeServer(config, runner, packageVersion, { timeouts
       const deadline = Date.now() + timeoutMs;
       let timer;
       try {
-        const idle = await Promise.race([Promise.allSettled([...active]).then(() => true),
+        const idle = await Promise.race([Promise.allSettled([...active, ...publications]).then(() => true),
           new Promise(resolve => { timer = setTimeout(() => resolve(false), timeoutMs); })]);
         if (!idle || signal?.aborted) return failure('KNOWLEDGE_MCP_UPDATE_BUSY', 'Knowledge calls have not finished; retry the update.', 'blocked');
         const all = queues();
@@ -267,7 +291,7 @@ export function createKnowledgeServer(config, runner, packageVersion, { timeouts
   }
 
   const budgets = { ...timeouts, operations_ms: Object.fromEntries(Object.keys(operations).map(operation => [operation, mainTimeout(operation)])), request_budget_version: requestBudgets.REQUEST_BUDGET_VERSION, requests_ms };
-  async function execute(operation, args, signal, { config, runner, cache, usage, context, readPublished }) {
+  async function execute(operation, args, signal, { config, runner, cache, usage, context, readPublished, refresh, search }) {
     let result;
     const environmentOperation = ['environment-check', 'environment-install'].includes(operation);
     const health = environmentOperation ? null : await cache.health(signal, operation === 'doctor');
@@ -296,7 +320,13 @@ export function createKnowledgeServer(config, runner, packageVersion, { timeouts
         update_state: prepared ? 'prepared' : preparing ? 'preparing' : shuttingDown ? 'closing' : 'active',
         capabilities: { multi_root_supported: true, multi_root: false, published_reads: true,
           index_initialization: allowed.has('refresh') && supportsIndexInitialization(health.data.runtime_version),
-          workflow_control: supportsCliVersion(health.data.runtime_version) && Number(health.data.runtime_version.split('.')[2]) >= 35, generic_citations: true, read_cache: true, usage_sync: allowed.has('usage-sync'), usage_reporting: supportsUsageReporting(health.data.runtime_version) && [...reportingOperations].some(value => allowed.has(value)), environment_check: allowed.has('environment-check'), environment_install: allowed.has('environment-install'), prepare_update: allowed.has('prepare-update') }, timeouts: budgets } };
+          search_initialization_supported: supportsSearchInitialization(health.data.runtime_version),
+          search_initialization: initializeSearch && supportsSearchInitialization(health.data.runtime_version),
+          workflow_control: supportsCliVersion(health.data.runtime_version) && Number(health.data.runtime_version.split('.')[2]) >= 35, generic_citations: true, read_cache: true, usage_sync: allowed.has('usage-sync'), usage_reporting: supportsUsageReporting(health.data.runtime_version) && [...reportingOperations].some(value => allowed.has(value)),
+          feedback_events: config.profile === 'host' && allowed.has('usage-sync') && supportsFeedback(health.data.runtime_version),
+          usage_settings: allowed.has('usage-settings') && supportsFeedback(health.data.runtime_version),
+          usage_schedule_repair: allowed.has('usage-settings') && supportsFeedback(health.data.runtime_version),
+          environment_check: allowed.has('environment-check'), environment_install: allowed.has('environment-install'), prepare_update: allowed.has('prepare-update') }, timeouts: budgets } };
     } else if (isFailure(health)) result = health;
     else if (config.workflow_run_id && Number(health.data.runtime_version.split('.')[2]) < 35) {
       result = failure('KNOWLEDGE_CLI_UPDATE_REQUIRED', '工作流保护需要 CLI 0.26.35 或更新版本，请先更新知识环境。', 'blocked');
@@ -309,6 +339,15 @@ export function createKnowledgeServer(config, runner, packageVersion, { timeouts
       && !supportsUsageReporting(health.data.runtime_version)) {
       result = failure('KNOWLEDGE_CLI_UPDATE_REQUIRED', 'Usage reporting requires CLI 0.26.22 or newer in the supported 0.26 release line.', 'blocked');
     }
+    else if ((operation === 'usage-settings' || (operation === 'usage-sync' && args.events?.some(e => e.type === 'feedback')))
+        && !supportsFeedback(health.data.runtime_version)) {
+      result = failure('KNOWLEDGE_CLI_UPDATE_REQUIRED', '统计设置和知识卡反馈需要 CLI 0.26.44 或更新版本。', 'blocked');
+    }
+    else if (operation === 'usage-settings') {
+      if (['upload', 'save', 'enable'].includes(args.action)) result = await prepareUsageReporting(signal);
+      if (!result) result = await runner.run(['usage', 'settings'], args, signal,
+        ['upload', 'repair'].includes(args.action) ? timeouts.refresh_ms : Math.max(timeouts.read_ms, 15000));
+    }
     else if (operation === 'read-context') {
       const overview = await cache.publication(signal);
       if (!isFailure(overview)) result = ok(context(overview.data.view_revision));
@@ -317,10 +356,9 @@ export function createKnowledgeServer(config, runner, packageVersion, { timeouts
     } else if (operation === 'refresh' && args.initialize_only && !supportsIndexInitialization(health.data.runtime_version)) {
       result = failure('KNOWLEDGE_CLI_UPDATE_REQUIRED', 'Index initialization requires CLI 0.26.39 or newer.', 'blocked');
     } else if (operation === 'refresh') {
-      cache.invalidate();
-      const request = args.initialize_only ? { initialize_only: true } : {};
-      result = await runner.run(['maintain', 'reindex'], request, signal, timeouts.refresh_ms);
-      if (!isFailure(result)) result = await cache.publication(signal, true);
+      result = await refresh(args.initialize_only ? { initialize_only: true } : {}, signal);
+    } else if (operation === 'published-search') {
+      result = await search(args, signal, initializeSearch && supportsSearchInitialization(health.data.runtime_version));
     } else if (operation === 'usage-summary' || operation === 'usage-sync') {
       await usage.flush(signal, timeouts.read_ms);
       const request = { ...args };
@@ -352,8 +390,7 @@ export function createKnowledgeServer(config, runner, packageVersion, { timeouts
     } else if (operation === 'overview' && !args.view_revision) {
       result = await cache.publication(signal);
     } else {
-      const action = { 'published-search': 'search', 'published-read': 'read' }[operation] || operation;
-      result = await runner.run(['library', action, ...(['search', 'read'].includes(action) ? ['--usage-origin', config.usage_origin] : [])], args, signal, timeouts.read_ms);
+      result = await runner.run(['library', operation], args, signal, timeouts.read_ms);
     }
     return result;
   }
@@ -368,6 +405,7 @@ export function createKnowledgeServer(config, runner, packageVersion, { timeouts
         contract: CONTRACT, package_version: packageVersion, operations, profile: config.profile,
         knowledge_roots: multi, cache: store.summary(), timeouts: budgets,
         capabilities: { multi_root_supported: true, multi_root: true, published_reads: true,
+          search_initialization: initializeSearch,
           generic_citations: true, read_cache: true, workflow_control: false, index_initialization: false }
       });
     }
@@ -376,7 +414,10 @@ export function createKnowledgeServer(config, runner, packageVersion, { timeouts
     const completed = new Promise(resolve => { release = resolve; });
     if (operation !== 'system-info') active.add(completed);
     try {
-      if (!multi) return await execute(operation, args, signal, fixed);
+      if (!multi) {
+        const result = await execute(operation, args, signal, fixed);
+        return fixedGrant ? await checkRoot(config, fixedGrant, signal) || result : result;
+      }
       const { knowledge_root, ...business } = args;
       const grant = multi.find(r => r.knowledge_root === knowledge_root);
       if (!grant) return failure('KNOWLEDGE_ROOT_UNAUTHORIZED', 'Choose an authorized knowledge root.', 'blocked');
@@ -402,13 +443,14 @@ export function createKnowledgeServer(config, runner, packageVersion, { timeouts
     let toolDescription = help + description;
     if (config.profile === 'model' && operation === 'published-search') {
       toolDescription = querySkill + help + queryScope + searchGuidance + (canQuery ? readAfterSearch : '');
+      if (initializeSearch) toolDescription += '授权范围内已有知识卡但缺少索引时，首次搜索会按需建立本地派生索引。';
     } else if (config.profile === 'model' && ['published-read', 'published-read-path'].includes(operation)) {
       toolDescription = querySkill + help + description + ' ' + citationGuidance;
     } else if (operation === 'usage-sync' && config.profile !== 'host') {
       toolDescription = 'Flush pending adapter reads and return usage counts. Caller-supplied events are unavailable in this profile.';
     }
     server.registerTool(name, { description: toolDescription, inputSchema: z.strictObject(schema), outputSchema,
-      annotations: { readOnlyHint: !writers.has(operation) && !['source-resolve', 'source-extract', 'source-renew', 'source-release', 'refresh', 'usage-sync', 'usage-upload', 'environment-install', 'prepare-update'].includes(operation), destructiveHint: false, openWorldHint: operation === 'usage-upload' } }, async (args, ctx) => {
+      annotations: { readOnlyHint: !(initializeSearch && operation === 'published-search') && !writers.has(operation) && !['source-resolve', 'source-extract', 'source-renew', 'source-release', 'refresh', 'usage-sync', 'usage-settings', 'usage-upload', 'environment-install', 'prepare-update'].includes(operation), destructiveHint: false, openWorldHint: operation === 'usage-upload' || operation === 'usage-settings' } }, async (args, ctx) => {
       return toolResponse(operation, await withinRequestBudget(operation, ctx.mcpReq.signal,
         signal => dispatch(operation, args, signal)));
     });

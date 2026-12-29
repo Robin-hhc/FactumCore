@@ -17,7 +17,13 @@ node --test himate/himate-skills/evals/setup/setup.test.cjs
 
 ## 内部配套发行
 
-维护者先部署[独立统计接收端](../himate/himate-tools/knowledge-collector/README.md)，将[策略模板](../himate/himate-tools/knowledge-cli/distribution/release/team-usage-policy.example.json)复制到所有 Git 工作树之外的私有目录，填写执行端可达的接收地址及上传凭据。模板的 `himate-wifi-v1` 匹配知识根 `config.yml` 的 `workspace_id`；其他知识库需增加自己的映射。上传凭据与 npm 登录凭据用途不同。
+涉及统计和反馈的版本，先用候选组合完成[周版验收](acceptance/weekly-beta.md)。四组均需核对 B14 的宿主界面记录及 B15 的命令回执。按旧版发布清单准备升级组，测试接收端和上报凭据独立于生产。通过后按以下顺序部署。
+
+1. 升级独立接收端，保留原数据目录，核对历史看板和反馈接口。迁移地址时先搬数据，已确认且没变的日期不会由客户端自动重传。
+2. 发布配套 CLI、MCP 和 Setup Skill。确认实际执行端只有一个每日任务。Windows 通过 Samba 访问 Linux 知识库时，在 SSH 对端检查。
+3. 升级 OpenFlow。在知识环境核对上报地址和调度状态。使用自定义地址的执行端需单独核对覆盖项。反馈去重在隔离验收环境验证，不向生产看板提交测试反馈。
+
+维护者先部署[独立统计接收端](../himate/himate-tools/knowledge-collector/README.md)，将[策略模板](../himate/himate-tools/knowledge-cli/distribution/release/team-usage-policy.example.json)复制到所有 Git 工作树之外的私有目录，填写执行端可达的接收地址及上传凭据。模板使用 2.0 策略，无需逐库映射。每日任务默认按执行端当地时间 08:00 运行。沿用旧策略文件时请同步修改 `usage_reporting.time` 或移除此字段，显式时间优先。先升级接收器并保留数据目录，沿用 `policy_id` 并递增 `revision`。同名知识根将汇总，独立库应使用不同的目录名。测试发行使用 `environment: test`。上传凭据与 npm 登录凭据用途不同。
 
 在 FactumCore 仓库根执行以下命令，路径占位符替换为本机绝对路径。输出目录须位于 Git 外且为空；不在源码中放置实际策略。
 

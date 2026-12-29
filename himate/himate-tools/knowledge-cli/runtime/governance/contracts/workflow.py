@@ -198,6 +198,11 @@ def guard(root, command, action, run_id, request=None):
     owner = _owner(run_id)
     with _locked(root) as (db, _):
         current = _check(root, db, owner)
+        # An implicit first publication has no authority to resume a legacy
+        # anonymous draft, even though both commands lack a named owner.
+        if (command == "maintain" and action == "reindex" and (request or {}).get("initialize_only") is True
+                and current["state"] != "idle"):
+            _fail(BUSY, "Finish or recover the current workflow before initializing the index.", current)
         preparing = (command, action) in {("ingest", "scan"), ("maintain", "prepare")}
         # A deferred task remains retryable. An empty patrol sync is a no-op,
         # and rebuilding the published index never reads the staging area.

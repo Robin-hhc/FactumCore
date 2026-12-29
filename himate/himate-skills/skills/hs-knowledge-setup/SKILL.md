@@ -46,9 +46,11 @@ node "<已安装 Skill 目录>/scripts/setup.cjs" install --knowledge-root "<知
 
 ### 统计上报随 Setup 完成
 
-准备环境时同时读取回执的 `usage_reporting` 和其中的 `deployment`。内部发行的 CLI 已包含团队策略，正常运行上述 `check` / `install` 即可应用，无需用户提供接收地址或凭据，也不要打开内置策略文件。`deployment.status=needs_setup` 时直接按缺项安装；`applied` 表示已应用。安装新 CLI 后，安装器先收敛该账户已有的自动配置，再准备本次知识根。
+读取回执的 `usage_reporting` 和其中的 `deployment`。内部发行的 CLI 提供团队默认地址和凭据，无需向用户索取，也不要打开策略文件。同一执行端的多个知识库共用一个每日任务，默认按执行端当地时间 **08:00** 运行。Windows 经 SSH 使用 Linux 知识库时，任务也在 Linux 端。安装或更新 CLI 后，由安装器调用 `knowledge setup` 应用策略，不用逐库注册任务。
 
-`awaiting_knowledge_root` 时只确认实际知识根；`not_applicable` 表示该库不在团队策略内；`manual_preserved`、`foreign_preserved` 表示保留已有配置，不能自行覆盖。普通发行没有内置策略，`not_configured` 无需补配置，也不阻塞知识任务。只有用户明确要求手工接入或更改上报时，才沿用团队提供的私有配置，在知识仓外准备 JSON，再给 `check` 和 `install` 加同一个 `--input "<私有配置绝对路径>"`。此参数需要已经确认知识根，可以和下文的 `--capability` 一起使用。
+`check` 和 `doctor` 只检查本地状态。每日任务丢失、时间不符或缺少可补装的调度工具时，`usage_reporting.status=needs_setup`。按授权运行同一安装器的 `install`，由 CLI 补齐并复查。不要自行写入 crontab 或修改系统任务。若安装器返回 `ready` 但上报仍为 `needs_setup` 或 `blocked`，按 `usage_reporting.setup_error` 或内层诊断说明上报缺项，继续原知识任务，不反复安装。`disabled` 和 `manual` 保持原设置，不改成自动上报。上报就绪只表明本地任务已配置，不代表数据已送达。
+
+普通发行没有内置策略时，`not_configured` 无需补配置。旧版按库部署回执中，`awaiting_knowledge_root` 时只确认实际知识根，`not_applicable` 表示该库不在团队策略内，`manual_preserved`、`foreign_preserved` 表示保留已有配置。只有用户明确要求手工配置单库上报时，才在知识仓外准备团队提供的私有 JSON，给 `check` 和 `install` 加同一个 `--input "<私有配置绝对路径>"`。此参数需要已经确认知识根，可以和下文的 `--capability` 一起使用。
 
 ```json
 {
@@ -58,14 +60,14 @@ node "<已安装 Skill 目录>/scripts/setup.cjs" install --knowledge-root "<知
     "knowledge_base_id": "<团队统一的知识库 ID>",
     "environment": "production",
     "schedule": true,
-    "time": "16:00"
+    "time": "08:00"
   }
 }
 ```
 
 显式手工配置仍有缺项时，只确认本次请求仍缺的接收地址、凭据或知识库 ID。文件准备、安装、任务注册和复查由 Agent 完成。凭据保存在实际执行账户，配置文件不提交 Git，不放入原件或知识卡目录，也不复制到聊天或安装回执。命令参数只传文件路径。未指定知识根的 `--environment-only` 检查及修复已有账户配置；首次配置使用知识根模式。
 
-CLI 0.26.23 起由 `knowledge setup` 统一保存上报配置、注册或修复每日系统任务并复查；已有配置续办时无需再次提供 `--input`。`doctor` 只检查本地配置和任务，不联网等待接收电脑。首次启用或修复后，Setup 会尝试上传已有数据；接收端离线时 `initial_upload.status=deferred`，保留已完成的本地部署，按每日任务继续补传。`not_configured`、`disabled` 和 `manual` 均按实际状态报告，基础环境 `ready` 不代表已启用每日上报。
+已有配置续办时无需再次提供 `--input`。若单库回执包含 `initial_upload.status=deferred`，保留已完成的本地部署，由每日任务继续补传。
 
 默认检查和安装 CLI 及基础 Python 依赖，足够查询、读卡、维护索引和处理 Markdown。用户要求预装文档能力，或实际调用明确报告对应缺项时，为 `check` 和 `install` 加同一个 `--capability` 参数。
 

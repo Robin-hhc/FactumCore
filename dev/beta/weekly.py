@@ -1212,6 +1212,7 @@ def audit_cell(folder, data, used, digests, totals):
     if commands.get("root_isolation") != {"clean": refusal, "legacy": refusal, "cli": expected, "mcp": expected}:
         raise ValueError("Missing isolation evidence for explicit roots and ignored legacy state")
     operations.validate_multi_root(commands.get("multi_root_isolation"))
+    operations.validate_first_search(commands)
     exits = commands.get("mcp_exits")
     # Three fixed-root reads, one multi-root session and one business session.
     if (not isinstance(exits, list) or len(exits) < 5
@@ -1227,13 +1228,17 @@ def audit_cell(folder, data, used, digests, totals):
             negatives.add((item["channel"], item["name"], item["expected_error"]))
         elif item["status"] != "ok" or item.get("exit_code", 0) or item.get("is_error", False):
             raise ValueError("Command returned an error")
-    if negatives != {("mcp", "knowledge_usage_upload", "USAGE_REPORTING_NOT_CONFIGURED"),
-                     ("cli", "usage upload", "USAGE_UPLOAD_UNREACHABLE"),
-                     ("cli", "usage collector", "USAGE_COLLECTOR_MOVED")}:
+    expected_negatives = {("mcp", "knowledge_usage_upload", "USAGE_REPORTING_NOT_CONFIGURED"),
+                          ("cli", "usage upload", "USAGE_UPLOAD_UNREACHABLE"),
+                          ("cli", "usage collector", "USAGE_COLLECTOR_MOVED")}
+    if operations.first_search_supported(commands):
+        expected_negatives.add(("cli", "library overview", "PANEL_VIEW_UNAVAILABLE"))
+    if negatives != expected_negatives:
         raise ValueError("Missing expected refusal or offline recovery scenario")
     collector = commands["collector"]
     if collector["first_upload"] < 1 or collector["repeated_upload"] != 0 or not collector["dashboard_reachable"]:
         raise ValueError("Missing usage recovery and deduplication evidence")
+    operations.validate_feedback(commands)
     for key in ("cli", "mcp"):
         items = commands[key]
         successful = {s["name"] for s in commands["steps"] if s["channel"] == key and s["outcome"] == "PASS"}

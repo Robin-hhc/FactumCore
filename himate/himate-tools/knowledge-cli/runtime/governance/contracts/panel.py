@@ -467,7 +467,7 @@ def unavailable(index_state="unavailable"):
 
 
 @contextmanager
-def _published(root, expected=None, *, classify=False):
+def _published(root, expected=None, *, classify=False, first_search=False):
     path = safe_path(root, "artifacts/knowledge.sqlite", ["artifacts"])
     try:
         with ExitStack() as connections:
@@ -495,7 +495,8 @@ def _published(root, expected=None, *, classify=False):
     except (sqlite3.Error, json.JSONDecodeError) as error:
         if isinstance(error, sqlite3.OperationalError) and _is_sqlite_contention(error):
             raise ContractError("PANEL_VIEW_BUSY", "The published knowledge view is temporarily busy. Retry shortly.") from error
-        if classify and isinstance(error, sqlite3.OperationalError):
+        # A healthy search must not pay for overview's full schema probe.
+        if (classify or first_search) and isinstance(error, sqlite3.OperationalError):
             from .library import initial_index
             if initial_index(root) is None:
                 raise unavailable("missing") from error
@@ -582,7 +583,7 @@ def _cards(db, revision, request):
             "next_cursor": _next(rows, limit, scope, lambda row: [row["id"]])}
 
 
-def _search(db, revision, request):
+def _search_parameters(request):
     _check(request, ("query", "tags", "top_k", "view_revision"))
     query = _text(request, "query", 160).strip()
     groups = indexing.term_groups(query)
@@ -595,6 +596,10 @@ def _search(db, revision, request):
     top_k = request.get("top_k", 10)
     if type(top_k) is not int or not 1 <= top_k <= 100:
         raise ContractError("INVALID_TOP_K", "top_k must be 1..100")
+    return groups, tags, top_k
+
+
+def _search(db, revision, groups, tags, top_k):
     terms = sorted(set().union(*groups))
     marks = ",".join("?" for _ in terms)
     predicates, params = ["c.lifecycle != 'deprecated'"], list(terms)
@@ -753,7 +758,11 @@ def run(root, action, request):
         return read_card(root, validate_id(request.get("card_id")), request.get("view_revision")), "read"
     if action not in {"overview", "cards", "graph", "search"}:
         raise ContractError("INVALID_ACTION", "Unknown knowledge panel action")
-    with _published(root, request.get("view_revision"), classify=action == "overview") as (db, overview):
+    if action == "search":
+        # Invalid input must never authorize first publication in a caller.
+        parameters = _search_parameters(request)
+    with _published(root, request.get("view_revision"), classify=action == "overview",
+                    first_search=action == "search" and "view_revision" not in request) as (db, overview):
         if action == "overview":
             _check(request, ("view_revision",))
             if any("updated_at" not in card for card in overview["recent_cards"]):
@@ -763,7 +772,7 @@ def run(root, action, request):
         if action == "cards":
             return _cards(db, revision, request), "listed"
         if action == "search":
-            return _search(db, revision, request), "searched"
+            return _search(db, revision, *parameters), "searched"
         if "scope" not in request:
             return _graph(db, revision, request), "listed"
         graph_scope = request["scope"]

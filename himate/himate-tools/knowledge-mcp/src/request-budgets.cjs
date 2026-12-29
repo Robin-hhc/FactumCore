@@ -32,7 +32,7 @@ function executionBudgetMs(operation, mainStageMs, timeouts = TIMEOUTS) {
   if (operation === 'published-read' || operation === 'published-read-path' || operation === 'refresh') prerequisite = read;
   // A flush may await an existing background batch before sending its own.
   if (operation === 'usage-summary' || operation === 'usage-sync') prerequisite = 2 * read;
-  if (operation === 'usage-export' || operation === 'usage-upload') prerequisite = USAGE_REPORT_BATCHES * 2 * read + read;
+  if (operation === 'usage-export' || operation === 'usage-upload' || operation === 'usage-settings') prerequisite = USAGE_REPORT_BATCHES * 2 * read + read;
   // Compatibility lookup precedes the main scan only for selected reprocesses.
   if (operation === 'ingest-scan') prerequisite = timeouts.refresh_ms;
   return nativeFiles + health + prerequisite + mainStageMs;

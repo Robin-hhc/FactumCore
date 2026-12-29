@@ -47,7 +47,9 @@ knowledge doctor --knowledge-root "/absolute/path/to/library" --json
 
 npm 注册全局 `knowledge` 命令。安装脚本将运行代码、依赖锁、治理规则和本说明复制到 `~/.himate/knowledge/`。其中 `~` 指执行账户的主目录。CLI 和模型包都依赖安装脚本，请勿使用 `--ignore-scripts`。允许脚本的参数按包授权，已默认执行安装脚本且不支持此参数的旧版 npm 可省略该参数。
 
-`knowledge setup` 使用选定的 Python 安装和复查基础依赖，供绑定、原件浏览与上传、检索、索引和 Markdown/TXT 入库使用。尚未选库时可先执行 `knowledge setup` 和 `knowledge doctor --environment-only --json`。团队统计策略 2.0 在 setup 时部署执行端共享任务，实际使用时自动登记知识仓。检查结果中的 `usage_reporting` 单独显示统计问题，不阻塞常规业务。
+`knowledge setup` 使用选定的 Python 安装和复查基础依赖，供绑定、原件浏览与上传、检索、索引、知识地图和 Markdown/TXT 入库使用。尚未选库时可先执行 `knowledge setup` 和 `knowledge doctor --environment-only --json`。团队统计策略 2.0 在 setup 时部署执行端共享任务，实际使用时自动登记知识仓。检查结果中的 `usage_reporting` 单独显示统计问题，不阻塞常规业务。
+
+从 CLI 0.26.45 起，知识地图使用基础依赖 NetworkX 3.4.2。OpenFlow 的标准更新会自动检查并补齐基础依赖。若只手动更新 npm 包，执行端缺失该依赖或版本不匹配时，环境检查会拦截常规 MCP 读写。运行 `knowledge setup` 修复基础依赖并重新检查。无需安装文档解析套件。
 
 宿主需要自行注册 MCP 时，在同一执行端安装与 CLI 兼容的版本，按宿主的 stdio 配置方式填写命令及参数。
 

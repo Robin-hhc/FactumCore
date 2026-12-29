@@ -1,7 +1,7 @@
 {
   "assets": {
     "runtime/governance/framework.lock.yaml": {
-      "sha256": "6baebdbb68b44c96728e73c59f2e00e7b89ae0bec023e5bff310df609b640aa7"
+      "sha256": "0868a28529edb041da64820639384d8ecb5df555ce1f944c07a47dde60226ca3"
     }
   },
   "entrypoints": {
@@ -59,12 +59,12 @@
       "sha256": "5901e0c0406a9df0f2d47cdfd3c8377dbc8794360c66f260f486c92c68d1cbd9"
     },
     "requirements-base.lock.txt": {
-      "sha256": "8fcdb14f32da1b1c6c8d5a5dcdee329887f121deba587c1e2335645611ca49a2"
+      "sha256": "35e1d8b1f8f8af7d0a31452cf7eaebed0ab5127a7951edb7c0890dfe847ac996"
     },
     "requirements.lock.txt": {
       "sha256": "4caac915df8bc54083c7cfb9169eec0f10eb0eafef96ba0851267739b21d2832"
     }
   },
   "schema_version": "1.1",
-  "version": "0.26.44"
+  "version": "0.26.46"
 }

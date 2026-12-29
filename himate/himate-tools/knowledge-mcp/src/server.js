@@ -27,8 +27,14 @@ const citationGuidance = [
 const revision = z.string().min(1).max(128).optional();
 const id = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._:-]{0,159}$/);
 const text = length => z.string().max(length).regex(/^[^\u0000]*$/u);
-const graphFields = { scope: z.enum(['global', 'neighbors']).optional(), card_id: id.optional(), node_id: text(170).optional(),
+const graphScopes = ['global', 'neighbors'];
+const graphFields = { scope: z.enum(graphScopes).optional(), card_id: id.optional(), node_id: text(170).optional(),
   view_revision: revision, kinds: z.array(z.enum(['card', 'document', 'code'])).optional(), cursor: text(4096).optional(), limit: z.int().min(1).max(50).optional() };
+const topicFilter = z.strictObject({
+  mode: z.enum(['any', 'none']),
+  tags: z.array(z.string().regex(/^[^\u0000]{1,160}$/u).refine(value => Boolean(value.trim())))
+    .max(10000).refine(tags => Buffer.byteLength(JSON.stringify(tags)) <= 256 * 1024),
+}).refine(({ mode, tags }) => mode === 'none' || tags.length > 0);
 const usageFields = { days: z.union([z.literal(1), z.literal(7), z.literal(30)]).optional(), limit: z.int().min(1).max(100).optional(), include_card_counts: z.boolean().optional() };
 const event = z.strictObject({ event_id: z.string().regex(/^[A-Za-z0-9_.:-]{1,160}$/), type: z.enum(['cache_read', 'citation']),
   card_id: text(256).min(1).refine(value => Boolean(value.trim())), title: text(512).optional(), occurred_at: z.int() });
@@ -41,6 +47,7 @@ const feedback = z.strictObject({
   note: z.string().refine(value => [...value].length <= 120),
 });
 const supportsFeedback = version => supportsCliVersion(version) && Number(version.split('.')[2]) >= 44;
+const supportsTopicMap = version => supportsCliVersion(version) && Number(version.split('.')[2]) >= 45;
 const definitions = [
   ['system-info', 'knowledge_system_info', {}, 'Return package, CLI compatibility, knowledge/1 capabilities and target identity.'],
   ['read-context', 'knowledge_read_context', {}, 'Return the canonical root, execution identity, published view revision and reader projection.'],
@@ -192,6 +199,7 @@ export function createKnowledgeServer(config, runner, packageVersion, { timeouts
   }
   const canQuery = config.profile === 'model' && allowed.has('published-search') && allowed.has('published-read');
   const initializeSearch = config.profile === 'model' && config.initialize_on_search === true && allowed.has('published-search');
+  const mapGranted = config.profile === 'host' && allowed.has('graph') && allowed.has('cards');
   const multiInstructions = '先调用 knowledge_system_info({}) 获取本次授权的 knowledge_roots。默认逐库查询全部授权库，可并行，用户明确指定范围时只查该范围。每次搜索、读卡和回源都原样传入一个 knowledge_root。每库使用自己的 view_revision，按原始 citation_markdown 分库引用，说明未覆盖的库。';
   const queryInstructions = [querySkill, multi && multiInstructions, queryScope, searchGuidance + readAfterSearch, citationGuidance];
   const server = new McpServer({ name: '@himate/knowledge-mcp', version: packageVersion }, {
@@ -320,6 +328,7 @@ export function createKnowledgeServer(config, runner, packageVersion, { timeouts
         update_state: prepared ? 'prepared' : preparing ? 'preparing' : shuttingDown ? 'closing' : 'active',
         capabilities: { multi_root_supported: true, multi_root: false, published_reads: true,
           index_initialization: allowed.has('refresh') && supportsIndexInitialization(health.data.runtime_version),
+          topic_map: mapGranted && supportsTopicMap(health.data.runtime_version),
           search_initialization_supported: supportsSearchInitialization(health.data.runtime_version),
           search_initialization: initializeSearch && supportsSearchInitialization(health.data.runtime_version),
           workflow_control: supportsCliVersion(health.data.runtime_version) && Number(health.data.runtime_version.split('.')[2]) >= 35, generic_citations: true, read_cache: true, usage_sync: allowed.has('usage-sync'), usage_reporting: supportsUsageReporting(health.data.runtime_version) && [...reportingOperations].some(value => allowed.has(value)),
@@ -330,6 +339,10 @@ export function createKnowledgeServer(config, runner, packageVersion, { timeouts
     } else if (isFailure(health)) result = health;
     else if (config.workflow_run_id && Number(health.data.runtime_version.split('.')[2]) < 35) {
       result = failure('KNOWLEDGE_CLI_UPDATE_REQUIRED', '工作流保护需要 CLI 0.26.35 或更新版本，请先更新知识环境。', 'blocked');
+    }
+    else if (((operation === 'graph' && args.scope === 'topics') || (operation === 'cards' && args.topic_filter))
+        && !supportsTopicMap(health.data.runtime_version)) {
+      result = failure('KNOWLEDGE_CLI_UPDATE_REQUIRED', '知识地图需要 CLI 0.26.45 或更新版本，请先更新知识环境。', 'blocked');
     }
     else if (operation === 'intake-preflight' && args.files?.some(file => file.sample === false)
       && Number(health.data.runtime_version.split('.')[2]) < 30) {
@@ -435,12 +448,16 @@ export function createKnowledgeServer(config, runner, packageVersion, { timeouts
 
   for (const [operation, name, fields, description] of allDefinitions) {
     if (!allowed.has(operation)) continue;
-    const visibleFields = operation === 'usage-sync' && config.profile !== 'host' ? usageFields : fields;
+    let visibleFields = operation === 'usage-sync' && config.profile !== 'host' ? usageFields : fields;
+    if (mapGranted && operation === 'graph') visibleFields = { ...fields, scope: z.enum([...graphScopes, 'topics']).optional() };
+    if (mapGranted && operation === 'cards') visibleFields = { ...fields, topic_filter: topicFilter.optional() };
     const schema = multi && operation !== 'system-info'
       ? { ...visibleFields, knowledge_root: z.enum(multi.map(r => r.knowledge_root)).describe('Choose one exact path from this enum. Keep the same root for follow-up reads.') } : visibleFields;
     const help = multi ? (operation === 'system-info' ? 'List all authorized knowledge_roots before querying. ' :
       'Choose one knowledge_root from this tool’s enum or knowledge_system_info. Query all authorized roots separately unless scoped. ') : '';
     let toolDescription = help + description;
+    if (mapGranted && operation === 'graph') toolDescription += ' With topic_map capability, scope=topics reads the tag map for this revision.';
+    if (mapGranted && operation === 'cards') toolDescription += ' With topic_map capability, topic_filter matches any or none of the supplied tags. Omit tag.';
     if (config.profile === 'model' && operation === 'published-search') {
       toolDescription = querySkill + help + queryScope + searchGuidance + (canQuery ? readAfterSearch : '');
       if (initializeSearch) toolDescription += '授权范围内已有知识卡但缺少索引时，首次搜索会按需建立本地派生索引。';

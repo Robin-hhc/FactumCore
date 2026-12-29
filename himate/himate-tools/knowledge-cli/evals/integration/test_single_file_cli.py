@@ -68,6 +68,43 @@ def _panel_card(root, identity, references, body, *, tags=None):
     return target
 
 
+def test_library_topics_and_members_share_a_published_revision(knowledge):
+    raw = knowledge / "docs-raw/specs/original.md"
+    raw.write_text("# Original\n", encoding="utf-8")
+    assert invoke(knowledge, "source", "register",
+                  request={"path": "docs-raw/specs/original.md", "source_id": "doc-a"})[0] == 0
+    refs = [{"doc_id": "doc-a", "line_start": 1, "line_end": 1}]
+    for identity, tags in (("a", ["DSCP", "DiffServ"]), ("b", ["dscp", "diffserv"]),
+                           ("c", ["ＤＳＣＰ"]), ("d", ["snap"])):
+        _panel_card(knowledge, identity, refs, "# A rule\n", tags=tags)
+    assert invoke(knowledge, "maintain", "reindex")[0] == 0
+    revision = _panel(knowledge, "overview")["view_revision"]
+    request = {"scope": "topics", "view_revision": revision}
+    status, report = invoke(knowledge, "library", "graph", request=request)
+    assert status == 0, report
+    data = report["data"]
+    assert (data["view_revision"], data["scope"], data["total"], data["ungrouped"]) == (revision, "topics", 4, 1)
+    topic, = data["topics"]
+    assert (topic["name"], topic["count"]) == ("dscp", 3)
+    tags = [data["tags"][i]["name"] for i in topic["tags"]]
+    assert set(tags) == {"dscp", "diffserv"}
+    members = {"topic_filter": {"mode": "any", "tags": tags}, "view_revision": revision, "limit": 2}
+    status, report = invoke(knowledge, "library", "cards", request=members)
+    assert status == 0 and [row["id"] for row in report["data"]["items"]] == ["a", "b"]
+    cursor = report["data"]["next_cursor"]
+    assert cursor and _panel(knowledge, "cards", {**members, "cursor": cursor})["items"][0]["id"] == "c"
+    other = {"topic_filter": {"mode": "none", "tags": tags}}
+    assert [row["id"] for row in _panel(knowledge, "cards", other)["items"]] == ["d"]
+    for changed in ({"limit": 1}, other):
+        status, report = invoke(knowledge, "library", "cards", request={**members, **changed, "cursor": cursor})
+        assert status == 2 and report["diagnostics"][0]["code"] == "PANEL_CURSOR_INVALID"
+    _panel_card(knowledge, "d", refs, "# Changed\n", tags=["dscp"])
+    assert _panel(knowledge, "graph", request) == data  # Unpublished edits stay invisible.
+    assert invoke(knowledge, "maintain", "reindex")[0] == 0
+    status, report = invoke(knowledge, "library", "graph", request=request)
+    assert status == 2 and report["diagnostics"][0]["code"] == "PANEL_REVISION_MISMATCH"
+
+
 def test_library_operations_do_not_import_document_parsers(knowledge):
     program = """
 import runpy
@@ -75,7 +112,7 @@ import sys
 
 class RejectDocumentImports:
     def find_spec(self, fullname, path=None, target=None):
-        if fullname.split('.', 1)[0] in {'docling', 'docling_core', 'docx', 'PIL', 'torch', 'transformers'}:
+        if fullname.split('.', 1)[0] in {'docling', 'docling_core', 'docx', 'PIL', 'torch', 'transformers', 'networkx'}:
             raise RuntimeError('Unexpected document dependency: ' + fullname)
 
 sys.meta_path.insert(0, RejectDocumentImports())
@@ -640,6 +677,55 @@ def test_panel_raw_saves_once_and_lists_without_registering(knowledge, tmp_path)
     assert not (knowledge / "docs-raw/specs/mismatch.md").exists()
 
 
+@pytest.mark.parametrize("encoding,codec", [(None, "utf-8-sig"), ("gb18030", "gb18030")])
+def test_source_resolve_reports_actual_code_encoding_without_changing_bytes(knowledge, encoding, codec):
+    config = knowledge / "config.yml"
+    config.write_text(yaml.safe_dump({**yaml.safe_load(config.read_bytes()), "modules": [{"path": "wifi"}]}),
+                      encoding="utf-8")
+    path = "main/wifi/radio.c"
+    code = knowledge.parents[1] / path
+    code.parent.mkdir(parents=True)
+    text = "// 发送重试𠀀\n"
+    original = text.encode(codec)
+    code.write_bytes(original)
+    args = {"source_id": "code-radio"}
+    registration = {**args, "kind": "code", "path": path}
+    if encoding:
+        registration["encoding"] = encoding
+    status, report = invoke(knowledge, "source", "register", request=registration)
+    assert status == 0, report
+
+    def check(request, raw, expected):
+        status, report = invoke(knowledge, "source", "resolve", request=request)
+        assert status == 0, report
+        result = report["data"]
+        assert result["hash"] == hashlib.sha256(raw).hexdigest()
+        assert (knowledge / result["original_ref"]).read_bytes() == raw
+        if expected:
+            assert (knowledge / result["text_ref"]).read_text(encoding="utf-8") == text
+            assert result.get("encoding") == expected
+        else:
+            assert result["gap"] and "text_ref" not in result and "encoding" not in result
+
+    check(args, original, encoding or "utf-8")
+    # A retained revision can use a different adapter from today's checkout.
+    previous = "utf-8" if encoding else "gb18030"
+    frozen = knowledge / "logs/evidence/objects/retained.bin"
+    frozen.parent.mkdir(parents=True)
+    raw = text.encode(previous)
+    frozen.write_bytes(raw)
+    registry = knowledge / "governance/sources.lock.yaml"
+    lock = yaml.safe_load(registry.read_bytes())
+    snapshot = {**args, "snapshot_id": "prev", "sha256": hashlib.sha256(raw).hexdigest(), "bytes": len(raw),
+                "extraction": {"extractor": "code-utf8:1" if encoding else "code-gb18030:1"},
+                "recovery": {"method": "evidence_object", "path": frozen.relative_to(knowledge).as_posix()}}
+    lock["snapshots"].append(snapshot)
+    registry.write_text(yaml.safe_dump(lock), encoding="utf-8")
+    check({**args, "snapshot_id": "prev"}, raw, previous)
+    code.write_bytes(b"\xff")
+    check(args, b"\xff", None)
+
+
 def test_source_resolve_binds_snapshot_to_source_and_hash(knowledge):
     original = b"# Original\n\nHistorical evidence.\n"
     frozen = knowledge / "logs/evidence/objects/retained.bin"
@@ -662,6 +748,7 @@ def test_source_resolve_binds_snapshot_to_source_and_hash(knowledge):
     args = {"source_id": "doc-a", "snapshot_id": "snap-a", "hash": digest}
     status, report = invoke(knowledge, "source", "resolve", request=args)
     assert status == 0 and report["data"]["hash"] == digest, report
+    assert "encoding" not in report["data"]
     assert (knowledge / report["data"]["original_ref"]).read_bytes() == original
     status, report = invoke(knowledge, "source", "resolve", request={**args, "hash": "0" * 64})
     assert status == 2 and report["diagnostics"][0]["code"] == "SOURCE_HASH_MISMATCH"

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { writeFile, readFile, lstat, rename } from 'node:fs/promises';
 import { spawnSync } from 'node:child_process';
 import path from 'node:path';
-import { fixture, connect, environment, actualCliVersion } from '../test-support/stdio.js';
+import { fixture, connect, environment, actualCliVersion, invoke } from '../test-support/stdio.js';
 
 test('model tools carry query guidance without requiring handshake text or an installed Skill', async () => {
   const root = await fixture('query-instructions');
@@ -100,6 +100,8 @@ test('ordinary discovery exposes read-only source audit and native source-materi
     const resolved = await call('source_resolve', { source_id: 'code-retry' }); assert.equal(resolved.status, 'ok');
     assert.equal(resolved.data.context.knowledge_root, root); assert.equal(resolved.data.source_receipt, undefined);
     assert.match(await readFile(path.join(root, resolved.data.text_ref), 'utf8'), /retry_limit/);
+    assert.equal(resolved.data.encoding, 'utf-8');
+    assert.equal((await call('source_resolve', { source_id: 'doc-aster' })).data.encoding, undefined);
     const extracted = await call('source_extract', { source_id: 'doc-aster' }); assert.equal(extracted.status, 'ok');
     assert.match(await readFile(path.join(root, extracted.data.original_ref), 'utf8'), /aster/);
     assert.equal((await call('source_renew', { read_id: extracted.data.read_id })).status, 'ok');
@@ -108,6 +110,23 @@ test('ordinary discovery exposes read-only source audit and native source-materi
     assert.equal((await session.client.callTool({ name: 'knowledge_usage_sync', arguments: { events: [] } })).isError, true);
     assert.equal((await call('usage_sync')).status, 'ok');
   } finally { await session.close(); }
+});
+
+test('host source resolution passes through the registered GB18030 encoding and exact bytes', async t => {
+  const root = await fixture('host-code-encoding');
+  const raw = Buffer.from('2f2f20d6d0cec40a', 'hex'); // GB18030 for "// 中文\n"
+  await writeFile(path.join(root, '../../main/radio/legacy.c'), raw);
+  const source_id = 'legacy';
+  invoke(root, ['source', 'register'], { source_id, kind: 'code', path: 'main/radio/legacy.c', encoding: 'gb18030' });
+  const session = await connect(root, { profile: 'host', allowed_operations: ['source-resolve'] });
+  t.after(() => session.close());
+  const result = await session.client.callTool({ name: 'knowledge_source_resolve', arguments: { source_id } });
+  const { data, status } = result.structuredContent;
+  assert.equal(status, 'ok');
+  assert.equal(data.encoding, 'gb18030');
+  assert.equal(JSON.parse(result.content[0].text).data.encoding, data.encoding);
+  assert.deepEqual(await readFile(path.join(root, data.original_ref)), raw);
+  assert.equal((await readFile(path.join(root, data.text_ref), 'utf8')).trim(), '// 中文');
 });
 
 test('a fixed model connection reports missing sources and their cards without changing business files', async t => {

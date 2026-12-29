@@ -11,7 +11,7 @@ import sqlite3
 from urllib.parse import unquote, urlsplit
 from uuid import uuid4
 
-from . import citation_versions, indexing, intake, raw_materials
+from . import citation_versions, indexing, intake, raw_materials, topics
 from .validation import ContractError, canonical_bytes, markdown_structure, safe_path, sha256_bytes, validate_id
 
 
@@ -559,12 +559,33 @@ def _has_terms(groups, params):
     return predicates
 
 
+_MAP_VISIBLE = "c.lifecycle NOT IN ('draft','deprecated')"
+
+
+def _topic_filter(request):
+    value = request["topic_filter"]
+    if "tag" in request or not isinstance(value, dict) or set(value) != {"mode", "tags"}:
+        raise ContractError("PANEL_INVALID_REQUEST", "Use topic_filter with mode and tags instead of tag")
+    mode, tags = value["mode"], value["tags"]
+    if (mode not in ("any", "none") or not isinstance(tags, list) or (not tags and mode == "any")
+            or len(tags) > topics.MAX_TAGS
+            or any(not isinstance(tag, str) or not tag.strip() or "\x00" in tag or len(tag) > topics.MAX_TAG_LENGTH
+                   for tag in tags)
+            or len(canonical_bytes(tags)) > topics.MAX_FILTER_BYTES):
+        raise ContractError("PANEL_INVALID_REQUEST", "Invalid topic_filter mode or tags")
+    return mode, sorted({indexing.normalize_tag(tag) for tag in tags})
+
+
 def _cards(db, revision, request):
-    _check(request, ("view_revision", "query", "type", "tag", "cursor", "limit"))
+    _check(request, ("view_revision", "query", "type", "tag", "cursor", "limit", "topic_filter"))
     query = _text(request, "query", 160).strip()
     category = _text(request, "type", 40)
     tag = _text(request, "tag", 160)
-    limit, (after,), scope = _page(request, ["cards", revision, query, category, tag], 100)
+    filters = ["cards", revision, query, category, tag]
+    if "topic_filter" in request:
+        mode, labels = _topic_filter(request)
+        filters.extend([mode, labels, request.get("limit", 30)])
+    limit, (after,), scope = _page(request, filters, 100)
     predicates, params = ["c.id > ?"], [after]
     if category:
         predicates.append("c.type = ?")
@@ -572,6 +593,13 @@ def _cards(db, revision, request):
     if tag:
         predicates.append("EXISTS(SELECT 1 FROM panel_tags t WHERE t.card_id=c.id AND t.tag=?)")
         params.append(indexing.normalize_tag(tag))
+    if "topic_filter" in request:
+        # Materialize matching IDs once. A correlated query would probe every
+        # tag for each card. Bind one JSON value, even for thousands of tags.
+        ids = """(SELECT card_id FROM panel_tags WHERE card_id IS NOT NULL
+                  AND tag IN (SELECT value FROM json_each(?)))"""
+        predicates.extend([_MAP_VISIBLE, ("c.id IN " if mode == "any" else "c.id NOT IN ") + ids])
+        params.append(json.dumps(labels, ensure_ascii=False))
     if query:
         groups = indexing.term_groups(query)
         if not groups:
@@ -656,6 +684,28 @@ def _graph(db, revision, request):
         edges.append({"source": row["source"], "target": row["target"], "kind": row["edge_kind"]})
     return {"view_revision": revision, "nodes": list(nodes.values()), "edges": edges,
             "next_cursor": _next(rows, limit, scope, lambda row: [row[column] for column in key])}
+
+
+def _graph_topics(root, request):
+    _check(request, ("scope", "view_revision"))
+    with _published(root, request.get("view_revision")) as (db, overview):
+        revision = overview["view_revision"]
+        cards = defaultdict(list)
+        for card, tag in db.execute(f"""
+            SELECT c.id,t.tag FROM panel_cards c LEFT JOIN panel_tags t ON c.id=t.card_id
+            WHERE {_MAP_VISIBLE}
+        """):
+            labels = cards[card]
+            if tag:
+                labels.append(tag)
+    # Release the read transaction before clustering. Never serve a map from an
+    # older publication alongside newer card pages.
+    data = topics.build(cards)
+    data["view_revision"] = revision
+    if len(canonical_bytes(data)) > GRAPH_MAX_BYTES - 1024:
+        raise topics.too_large()
+    with _published(root, revision):
+        return data
 
 
 def _graph_global(db, revision, request):
@@ -758,6 +808,8 @@ def run(root, action, request):
         return read_card(root, validate_id(request.get("card_id")), request.get("view_revision")), "read"
     if action not in {"overview", "cards", "graph", "search"}:
         raise ContractError("INVALID_ACTION", "Unknown knowledge panel action")
+    if action == "graph" and request.get("scope") == "topics":
+        return _graph_topics(root, request), "listed"
     if action == "search":
         # Invalid input must never authorize first publication in a caller.
         parameters = _search_parameters(request)
@@ -777,7 +829,7 @@ def run(root, action, request):
             return _graph(db, revision, request), "listed"
         graph_scope = request["scope"]
         if graph_scope not in ("global", "neighbors"):
-            raise ContractError("PANEL_INVALID_REQUEST", "scope must be global or neighbors")
+            raise ContractError("PANEL_INVALID_REQUEST", "scope must be global, neighbors or topics")
         if db.execute("""SELECT COUNT(*) FROM sqlite_master WHERE type='table'
                         AND name IN ('panel_graph_nodes','panel_graph_edges')""").fetchone()[0] != 2:
             raise ContractError("PANEL_VIEW_UNAVAILABLE", "Build the graph view with maintain reindex")

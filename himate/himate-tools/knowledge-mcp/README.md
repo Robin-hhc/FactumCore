@@ -121,7 +121,8 @@ CLI 0.26.38 与 MCP 0.4.15 配套使用时，读卡结果的 `card_ref` 列出�
 
 ### 发布视图与页面
 
-- `knowledge_read_context` 返回阅读上下文。尚无视图时可返回 `view_revision: null`。用 `knowledge_overview` 试读概览，随后调用 `knowledge_cards` 和 `knowledge_graph` 时沿用该版本。卡片列表每页最多 100 项，图谱每页最多 50 项。
+- `knowledge_read_context` 返回阅读上下文。尚无视图时可返回 `view_revision: null`。用 `knowledge_overview` 试读概览，随后调用 `knowledge_cards` 和 `knowledge_graph` 时沿用该版本。卡片列表每页最多 100 项，局部图谱每页最多 50 项。
+- MCP 0.4.23 和 CLI 0.26.45 起，单库宿主同时开放 `graph` 和 `cards` 时，先确认 `knowledge_system_info` 的 `data.capabilities.topic_map` 为真。用 `knowledge_graph` 的 `scope=topics` 读取当前库的知识地图，沿用同一 `view_revision` 将主题的标签名传给 `knowledge_cards` 的 `topic_filter`。示例为 `{"mode":"any","tags":["dscp","diffserv"]}`，任意标签匹配即入选。用 `none` 排除给定标签，只有该模式允许空数组。最多 10,000 个标签，每个不超过 160 个字符，标签数组序列化后不超过 256 KiB，不与旧 `tag` 同传。切库或索引更新后重新读取地图和列表，旧版本仍可使用原有图谱与卡片列表。
 - `knowledge_read_path` 只接受本库 `knowledge/` 内不经过目录链接的普通 Markdown 卡片，大小不超过 2 MiB。工具先取得卡 ID，再按发布视图读取并核对路径。
 - `PANEL_VIEW_UNAVAILABLE` 表示视图不可用。已获授权的宿主可调用无参数的 `knowledge_refresh`，由 CLI 执行 `maintain reindex` 后重读概览。首次建立完整索引，后续默认增量刷新。普通 CLI 的 `knowledge search` 有结果也不能证明发布视图已建立。刷新不触发入库。
 - 遇到 `PANEL_REVISION_MISMATCH` 或 `KNOWLEDGE_CONTEXT_CHANGED` 时，重新确认绑定和版本并重查。遇到 `PANEL_VIEW_BUSY` 时稍后再试。权限被拒或缺少工具时，按诊断处理，不切换到独立 CLI 绕过限制。

@@ -4,6 +4,7 @@ from io import StringIO
 import json
 import os
 from pathlib import Path
+import shutil
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -39,6 +40,35 @@ class StorageTest(unittest.TestCase):
 
     def finish(self, **kwargs):
         return storage.finish(self.root, "test", self.preflight, **kwargs)
+
+    @unittest.skipUnless(os.name == "nt", "Windows MAX_PATH")
+    def test_extended_names_preserve_unc_share_and_existing_prefix(self):
+        for plain, extended in [(r"\\host\share\目录", r"\\?\UNC\host\share\目录"),
+                                (r"C:\work", r"\\?\C:\work")]:
+            self.assertEqual(lab.traversal_path(Path(plain)), Path(extended))
+            self.assertEqual(lab.traversal_path(Path(extended)), Path(extended))
+
+    @unittest.skipUnless(os.name == "nt", "Windows MAX_PATH")
+    def test_deep_plugin_tree_is_counted_and_reclaimed_without_changing_run_identity(self):
+        # Build the fixture even when Windows long paths are disabled.
+        plugin = self.work / "plugins"
+        extended = Path("\\\\?\\" + str(plugin))
+        self.addCleanup(shutil.rmtree, extended, ignore_errors=True)
+        deep = extended.joinpath(*(["工具模板-connector-preview"] * 12))
+        deep.mkdir(parents=True)
+        file = deep / "connector-preview-session.mjs"
+        self.assertGreater(len(str(file)), 300)
+        file.write_bytes(b"export default 123")
+        other = storage.begin(self.root, "other", self.side, self.sources)
+        run = self.work.parent
+        preview = self.finish(stopped=True)
+        self.assertEqual(preview["path"], str(run))
+        self.assertEqual(preview["bytes"], (run / "run.json").stat().st_size + 6 + file.stat().st_size)
+        self.assertEqual(lab.directory_usage(run), {"logical_bytes": preview["bytes"], "skipped": 0})
+        receipt = self.finish(stopped=True, apply=True)
+        self.assertEqual(receipt["logicalBytes"], preview["bytes"])
+        self.assertFalse(run.exists())
+        self.assertTrue(Path(other["work"]).exists())
 
     def abort(self, **kwargs):
         return storage.abort(self.root, "test", **{"token": self.token, "stopped": True,

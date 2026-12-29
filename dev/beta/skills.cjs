@@ -314,8 +314,8 @@ async function inspectTurn(messages, resultFor, candidate, calls, maintain) {
     for (const msg of messages) {
         if (msg.senderType !== 'ai') continue;
         const call = calls.get(msg.invocationId);
-        if (!call || call.aiId !== msg.senderId || call.status !== 'succeeded') continue;
-        if (msg === answer && (!question || call.triggerMessageId === question.id)) {
+        if (!call || call.aiId !== msg.senderId || (call.status !== 'succeeded' && !call.resumedBy)) continue;
+        if (!call.resumedBy && msg === answer && (!question || call.triggerMessageId === question.id)) {
             evidence = await delivery(msg);
             for (const link of evidence.links) {
                 if (link.block >= evidence.finalStart) citations.push({ invocation: call.id, message: msg.id, ...link });
@@ -328,6 +328,9 @@ async function inspectTurn(messages, resultFor, candidate, calls, maintain) {
             const server = block.mcpIdentity?.serverName || tool.split('/')[0];
             const knowledge = Boolean(host) || (block.mcpIdentityStatus !== 'ambiguous'
                 && ['openflow-knowledge', 'knowledge-mcp'].includes(server));
+            // Only a completed Skill load (local or SSH) survives an Ask pause.
+            // Never borrow query results or an audit for the resumed invocation.
+            if (call.resumedBy && (knowledge || queryName(block))) continue;
             if ((knowledge && name === 'knowledge_search') || queryName(block) === 'knowledge_search') searchAttempts++;
             if ((knowledge && name === 'knowledge_read') || queryName(block) === 'knowledge_read') {
                 const position = msg === answer ? (msg.contentBlocks || msg.blocks).indexOf(block) : -1;
@@ -357,9 +360,9 @@ async function inspectTurn(messages, resultFor, candidate, calls, maintain) {
             const checking = maintain && knowledge && call.aiId === 'coder' && users.length === 1
                 && call.triggerMessageId === question.id && name === 'knowledge_maintain_audit';
             if (block.status !== 'success' && !(checking && block.status === 'error')) continue;
-            tools.add(name);
             const input = JSON.stringify(block.toolParams || block.arguments || {});
             const requested = [...input.matchAll(/(hs-knowledge-[a-z0-9-]+)[/\\]+SKILL\.md/gu)];
+            if (!call.resumedBy) tools.add(name);
             const query = knowledge && name === 'knowledge_search';
             const listing = knowledge && name === 'knowledge_source_list' && audit?.sourceId
                 && audit.invocation === call.id && toolParams(block)?.source_id === audit.sourceId;
@@ -714,6 +717,45 @@ function candidateStart(manifest, upgrade) {
     return stamp(upgrade.finishedAt);
 }
 
+function verifiedInvocations(id, records, requests, earliest) {
+    const failure = 'Stale, unfinished or failed call in ' + id;
+    assert.ok(records.length && records.every(v => stamp(v.startedAt) >= earliest
+        && stamp(v.finishedAt) >= stamp(v.startedAt)), failure);
+    const calls = records.map(({ id, aiId, triggerMessageId, status, startedAt, finishedAt, cancelReason }) =>
+        ({ id, aiId, triggerMessageId, status, startedAt, finishedAt, cancelReason }));
+    const parents = new Map();
+    for (const call of calls) {
+        if (call.status === 'succeeded') continue;
+        assert.ok(call.status === 'cancelled' && call.aiId && (!call.cancelReason
+            || call.cancelReason === 'openflow_ask_user_suspended'
+            || call.cancelReason === 'OpenFlow Ask User suspended the current invocation'), failure);
+        const matches = requests.filter(q => q.invocationId === call.id);
+        const [ask] = matches;
+        assert.ok(matches.length === 1 && ask.id && ask.convId === id && ask.aiId === call.aiId
+            && ask.status === 'answered' && ask.deliveryStatus === 'delivered'
+            && Number.isSafeInteger(ask.answerVersion) && ask.answerVersion > 0, failure);
+        const trigger = 'openflow_ask_answer:' + ask.id + ':v' + ask.answerVersion;
+        const next = calls.filter(v => v.triggerMessageId === trigger);
+        const [resume] = next;
+        assert.ok(ask.deliveryMessageId === trigger && next.length === 1 && resume.aiId === call.aiId
+            && !parents.has(resume.id) && stamp(call.startedAt) <= stamp(ask.answeredAt)
+            && stamp(ask.answeredAt) <= stamp(resume.startedAt)
+            && stamp(call.finishedAt) <= stamp(resume.startedAt)
+            && stamp(call.startedAt) < stamp(resume.startedAt), failure);
+        parents.set(resume.id, call);
+        call.resumedBy = resume.id;
+        call.askId = ask.id;
+    }
+    // Each link advances in time, so every chain must end in a successful
+    // invocation. Match its answer to the user question without pooling calls.
+    for (const call of calls) {
+        let origin = call;
+        while (parents.has(origin.id)) origin = parents.get(origin.id);
+        call.triggerMessageId = origin.triggerMessageId;
+    }
+    return calls;
+}
+
 async function collect(base, manifest, sessions, upgrade, verification, smoke, receipts = []) {
     const u = new URL(base);
     assert.ok(u.protocol === 'http:' && ['localhost', '127.0.0.1', '[::1]'].includes(u.hostname)
@@ -749,15 +791,13 @@ async function collect(base, manifest, sessions, upgrade, verification, smoke, r
             const { conversation } = await get(base, prefix + '?messageLimit=1');
             assert.ok(conversation.id === id && stamp(conversation.createdAt) >= earliest,
                 'Use a fresh candidate conversation, not an older compatibility session: ' + id);
-            const [{ messages: original }, invocations, asks] = await Promise.all([
+            const [{ messages: original }, records, asks] = await Promise.all([
                 allMessages(ctx, id), allInvocations(ctx, id), get(base, prefix + '/openflow-ask-user')
             ]);
             const messages = withReceipts(original, id, receipts);
-            assert.ok(invocations.length && invocations.every(v => v.status === 'succeeded'
-                && stamp(v.startedAt) >= earliest && stamp(v.finishedAt) >= stamp(v.startedAt)),
-                'Stale, unfinished or failed call in ' + id);
             assert.ok(Array.isArray(asks.requests) && asks.requests.every(v => ['answered', 'cancelled', 'expired'].includes(v.status)),
                 'Pending user action in ' + id);
+            const invocations = verifiedInvocations(id, records, asks.requests, earliest);
             const resultFor = async ref => (await get(base, prefix + '/tool-results/' + encodeURIComponent(ref))).result;
             if (linked && group === 'query') assert.equal(conversation.workspacePath, smoke.projects.R.workspacePath);
             const projectQuery = group === 'multiQuery' || group === 'partialQuery';
@@ -774,8 +814,9 @@ async function collect(base, manifest, sessions, upgrade, verification, smoke, r
                 for (const { node, exitId } of rt.pathHistory) exits.push({ node, exitId });
             }
             proof.push({ id, group, createdAt: isoTime(conversation.createdAt), calls: invocations.length,
-                invocations: invocations.map(({ id, aiId, startedAt, finishedAt }) =>
-                    ({ id, aiId, startedAt: isoTime(startedAt), finishedAt: isoTime(finishedAt) })),
+                invocations: invocations.map(({ id, aiId, startedAt, finishedAt, status, askId, resumedBy }) =>
+                    ({ id, aiId, startedAt: isoTime(startedAt), finishedAt: isoTime(finishedAt),
+                        ...(resumedBy && { status, askId, resumedBy }) })),
                 exits, ...evidence });
         }
     }

@@ -543,6 +543,16 @@ def runner_cleanup(manifest, run, report):
     return partial(cleanup, work, report, manifest["work_identity"], storage["owner_sha256"])
 
 
+def traversal_path(path):
+    """Use extended names only for Windows tree I/O, never for run identity or receipts."""
+    if os.name != "nt" or not path.is_absolute():
+        return path
+    name = str(path)
+    if name.startswith(("\\\\?\\", "\\\\.\\")):
+        return path
+    return Path("\\\\?\\UNC\\" + name[2:] if name.startswith("\\\\") else "\\\\?\\" + name)
+
+
 def clean_owned_run(root, identity, apply, *, stopped_weekly=None, completed_receipt=None,
                     stopped_session=None, receipt=None):
     data = load_lab(root)
@@ -588,7 +598,7 @@ def clean_owned_run(root, identity, apply, *, stopped_weekly=None, completed_rec
     todo, total = [run], 0
     while todo:
         directory = todo.pop()
-        with os.scandir(directory) as entries:
+        with os.scandir(traversal_path(directory)) as entries:
             for entry in entries:
                 if cleanup is not None and directory == run and entry.name == "work":
                     total += cleanup(apply=False)
@@ -629,7 +639,7 @@ def clean_owned_run(root, identity, apply, *, stopped_weekly=None, completed_rec
         if cleanup is not None:
             cleanup(apply=True)
         elif completed_receipt is None and (run / "work").exists():
-            shutil.rmtree(run / "work", onerror=remove_readonly_file)
+            shutil.rmtree(traversal_path(run / "work"), onerror=remove_readonly_file)
         if any(child.name != "run.json" for child in run.iterdir()):
             raise ValueError("Unexpected files appeared. Registration retained")
         (run / "run.json").unlink()
@@ -640,7 +650,7 @@ def clean_owned_run(root, identity, apply, *, stopped_weekly=None, completed_rec
 
 def directory_usage(directory):
     """Read-only, logical bytes. Do not follow links, take a registry lock or change retention."""
-    pending = [directory]
+    pending = [traversal_path(directory)]
     size = skipped = 0
     while pending:
         path = pending.pop()

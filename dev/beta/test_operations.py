@@ -18,6 +18,20 @@ else:
 
 
 class CommandsTest(unittest.TestCase):
+    def test_first_search_requires_only_the_cold_library_to_publish_and_pin_the_read(self):
+        report = {'cli_version': '0.26.43', 'mcp_version': '0.4.21'}
+        for old in [{'cli_version': '0.26.42'}, {'mcp_version': '0.4.20'}]:
+            operations.validate_first_search({**report, **old})
+        with self.assertRaises(ValueError):
+            operations.validate_first_search(report)
+        proof = {'warm_before': 'a', 'cold_before': 'missing',
+                 'revisions': ['a', 'b', 'b'], 'read_revision': 'b', 'card_id': 'shared'}
+        operations.validate_first_search({**report, 'first_search': proof})
+        for key, bad in [('cold_before', 'empty'), ('cold_before', 'unavailable'),
+                         ('revisions', ['a', 'b', 'c']), ('warm_before', 'x'), ('read_revision', 'a')]:
+            with self.subTest(key=key), self.assertRaises(ValueError):
+                operations.validate_first_search({**report, 'first_search': {**proof, key: bad}})
+
     def test_batch_preserves_request_identity_in_reverse_order(self):
         client = object.__new__(operations.Stdio)
         replies = iter([{'method': 'notifications/progress'}, {'id': 9, 'result': 'A'},

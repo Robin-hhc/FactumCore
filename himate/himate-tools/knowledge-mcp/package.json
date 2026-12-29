@@ -1,6 +1,6 @@
 {
   "name": "@himate/knowledge-mcp",
-  "version": "0.4.20",
+  "version": "0.4.21",
   "description": "Independent stdio MCP adapter for the HiMate Knowledge CLI",
   "license": "MIT",
   "type": "module",
@@ -13,14 +13,14 @@
   "knowledgeCompatibility": {
     "contract": "knowledge/1",
     "multiRoot": 1,
-    "cli": { "version": "0.26.42", "range": ">=0.26.21 <0.27.0" },
+    "cli": { "version": "0.26.43", "range": ">=0.26.21 <0.27.0" },
     "managedUpdates": 1,
     "requestBudgets": 1
   },
   "files": ["bin/", "src/", "README.md"],
   "scripts": {
     "test": "node --test --test-concurrency=1",
-    "check": "node --check bin/knowledge-mcp.js && node --check src/server.js && node --check src/cli.js && node --check src/references.js && node --check src/cache.js && node --check src/usage.js && node --check src/operations.js && node --check src/request-context.js && node --check src/request-budgets.cjs && node --check src/installation-policy.cjs && npm run check:policy",
+    "check": "node --check bin/knowledge-mcp.js && node --check src/server.js && node --check src/search.js && node --check src/cli.js && node --check src/references.js && node --check src/cache.js && node --check src/usage.js && node --check src/operations.js && node --check src/request-context.js && node --check src/request-budgets.cjs && node --check src/installation-policy.cjs && npm run check:policy",
     "check:policy": "node ../../../dev/sync_knowledge_installation_policy.cjs --check"
   },
   "engines": { "node": ">=20" },

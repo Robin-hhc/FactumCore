@@ -154,7 +154,12 @@ OpenFlow 的绑定响应使用 `ETag` 标识所选知识库。浏览器后续以
 
 卡路径沿用入库扫描规则，递归检查 `knowledge/` 下的 Markdown 文件，忽略 `AGENTS.md`、`index.md`、`README.md` 和暂存区。初步检查不逐卡解析，实际发布仍要通过卡片与来源校验。其他错误如 `PANEL_VIEW_BUSY` 和权限错误不能触发自动发布。
 
-同一项目关联多个库时，分别判断每个库的索引状态。多库检索连接与候选库预览均为只读。宿主须核实当前项目对目标库的写入授权仍有效，并使用固定到该库的 MCP 连接。仅在该连接声明 `capabilities.index_initialization` 且索引状态为 `missing` 时，才可自动调用 `knowledge_refresh` 并传 `{"initialize_only":true}`。直接调用的等价命令如下。
+从 CLI 0.26.43 起，未指定 `view_revision` 的有效 `library search` 请求在缺少视图时也返回上述状态。搜索命令本身不建索引。候选库预览保持只读。每个库独立判断，宿主须核实对目标库的授权。
+
+- 会话检索默认只读。MCP 0.4.21 起，宿主可为单库或多库模型连接在可信启动配置中设置 `initialize_on_search` 为 `true`。只有首次搜索确认 `missing` 时，MCP 才可请求该库条件首建，成功后按原参数重查一次。不要把手动刷新权限交给模型。
+- 工作台沿用固定到目标库的连接。仅在该连接声明 `capabilities.index_initialization` 且索引状态为 `missing` 时，才可自动调用 `knowledge_refresh` 并传 `{"initialize_only":true}`。
+
+两条路径复用同一个条件首建命令。
 
 ```sh
 printf '%s' '{"initialize_only":true}' | knowledge maintain reindex --knowledge-root /absolute/knowledge/root --input - --json

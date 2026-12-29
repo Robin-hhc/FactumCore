@@ -16,8 +16,9 @@ from urllib.parse import urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 from uuid import uuid4
 
-from . import usage
+from . import usage, usage_feedback, usage_settings
 from .protocol import NodeError
+from .usage_schedule import DEFAULT_TIME
 
 
 def _now(now=None):
@@ -58,13 +59,16 @@ def _db(tool_root, *, write=False):
                     policy_id TEXT NOT NULL,revision INTEGER NOT NULL,digest TEXT NOT NULL,workspace_id TEXT NOT NULL)''')
                 db.execute('''CREATE TABLE IF NOT EXISTS deployment_policies(policy_id TEXT PRIMARY KEY,
                     revision INTEGER NOT NULL,digest TEXT NOT NULL)''')
+                db.execute('CREATE TABLE IF NOT EXISTS usage_sources(root_key TEXT PRIMARY KEY,root TEXT NOT NULL)')
+                db.execute('CREATE TABLE IF NOT EXISTS reporting_settings(id INTEGER PRIMARY KEY,preferences TEXT NOT NULL)')
                 yield db
                 db.execute('COMMIT')
             except Exception:
                 db.execute('ROLLBACK')
                 raise
         else:
-            yield db
+            # The file can appear before a concurrent first writer commits the schema.
+            yield db if db.execute("SELECT 1 FROM sqlite_master WHERE name='profiles'").fetchone() else None
 
 
 @contextmanager
@@ -87,7 +91,7 @@ def _profile(root, tool_root):
         if db is None:
             return None
         row = db.execute('SELECT config FROM profiles WHERE root_key=?', (usage.root_key(root),)).fetchone()
-        return json.loads(row['config']) if row else None
+        return json.loads(row['config']) if row else usage_settings.for_root(usage_settings.read(db), root)
 
 
 def _deployment_state(tool_root):
@@ -116,7 +120,11 @@ def _identity(request):
     identity = request.get('knowledge_base_id')
     name = request.get('knowledge_base_name', identity)
     environment = request.get('environment', 'production')
-    if not isinstance(identity, str) or not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}', identity):
+    if request.get('identity_mode') == 'folder':
+        from .usage_collection_protocol import folder_name
+        if folder_name(identity) != name:
+            raise NodeError('INVALID_USAGE_REQUEST', 'Expected the actual knowledge folder name')
+    elif not isinstance(identity, str) or not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}', identity):
         raise NodeError('INVALID_USAGE_REQUEST', 'knowledge_base_id must be a stable identifier')
     if not isinstance(name, str) or not name.strip() or len(name) > 256 or any(ord(c) < 32 for c in name):
         raise NodeError('INVALID_USAGE_REQUEST', 'knowledge_base_name must be a nonempty label')
@@ -125,12 +133,28 @@ def _identity(request):
     return {'knowledge_base_id': identity, 'knowledge_base_name': name, 'environment': environment}
 
 
-def export_snapshots(root, tool_root, request):
+def _snapshot_request(config):
+    return {key: config[key] for key in ('knowledge_base_id', 'knowledge_base_name', 'environment',
+                                         'identity_mode', 'previous_knowledge_base_id') if key in config}
+
+
+def export_snapshots(root, tool_root, request, *, config=None):
     """Read every recorded day and its complete card list in one SQLite snapshot."""
-    if not isinstance(request, dict) or set(request) - {'knowledge_base_id', 'knowledge_base_name', 'environment'}:
+    if not isinstance(request, dict) or request != _snapshot_request(request):
         raise NodeError('INVALID_USAGE_REQUEST', 'Unsupported export options')
     root = _root(root)
+    if config is None:
+        config = _profile(root, tool_root)
     identity = _identity(request)
+    version = '1.0'
+    if request.get('identity_mode') == 'folder':
+        if identity['knowledge_base_id'] != root.name:
+            raise NodeError('INVALID_USAGE_REQUEST', 'Knowledge folder changed. Run setup on this root.')
+        version = '2.0'
+        if 'previous_knowledge_base_id' in request:
+            identity['previous_knowledge_base_id'] = request['previous_knowledge_base_id']
+    elif 'identity_mode' in request or 'previous_knowledge_base_id' in request:
+        raise NodeError('INVALID_USAGE_REQUEST', 'Invalid reporting identity')
     path, key, incomplete = usage.readable_store(root, tool_root)
     if path is None:
         return {'snapshots': [], 'state': 'not_recorded'}
@@ -149,16 +173,18 @@ def export_snapshots(root, tool_root, request):
                 live.backup(db, pages=64, progress=progress, sleep=0.005)
             db.execute('BEGIN')
             usage._read_version(db)
-            source = db.execute('SELECT revision,recorded_since FROM usage_roots WHERE root_key=?', (key,)).fetchone()
+            bucket = usage_settings.ledger(key, config)
+            source = db.execute('SELECT revision,recorded_since FROM usage_roots WHERE root_key=?', (bucket,)).fetchone()
             if not source:
                 return {'snapshots': [], 'state': 'not_recorded'}
             store = db.execute("SELECT value FROM usage_meta WHERE key='store_id'").fetchone()[0]
+            store = usage_settings.store_identity(store, bucket)
             observed = bool(db.execute("SELECT 1 FROM usage_receipts WHERE root_key=? AND type='citation' LIMIT 1", (key,)).fetchone())
-            rows = db.execute('SELECT day,searches,empty_searches,reads,citations FROM usage_days WHERE root_key=? ORDER BY day', (key,)).fetchall()
+            rows = db.execute('SELECT day,searches,empty_searches,reads,citations FROM usage_days WHERE root_key=? ORDER BY day', (bucket,)).fetchall()
             for day, searches, empty, reads, citations in rows:
                 cards = [dict(zip(('card_id', 'title', 'reads', 'citations'), row)) for row in db.execute(
-                    'SELECT card_id,title,reads,citations FROM usage_cards WHERE root_key=? AND day=? ORDER BY card_id', (key, day))]
-                payload = {'schema_version': '1.0', **identity,
+                    'SELECT card_id,title,reads,citations FROM usage_cards WHERE root_key=? AND day=? ORDER BY card_id', (bucket, day))]
+                payload = {'schema_version': version, **identity,
                            'source': {'store_id': store, 'root_key': key, 'revision': source[0], 'recorded_since': source[1]},
                            'coverage': {'citations': 'observed' if observed else 'unobserved',
                                         'incomplete': incomplete},
@@ -175,6 +201,9 @@ def _configuration(request, previous):
     if not isinstance(request, dict) or set(request) - allowed:
         raise NodeError('INVALID_USAGE_REQUEST', 'Unsupported reporting configuration')
     config = {**(previous or {}), **request}
+    if 'knowledge_base_id' in request and request['knowledge_base_id'] != (previous or {}).get('knowledge_base_id'):
+        config.pop('identity_mode', None)
+        config.pop('previous_knowledge_base_id', None)
     identity = _identity(config)
     address, token = config.get('collector_url'), config.get('token')
     if not isinstance(address, str) or any(ord(c) < 33 for c in address):
@@ -193,29 +222,40 @@ def _configuration(request, previous):
     for name in ('enabled', 'schedule'):
         if name in config and type(config[name]) is not bool:
             raise NodeError('INVALID_USAGE_REQUEST', name + ' must be boolean')
-    clock = config.get('time', '16:00')
+    clock = config.get('time', DEFAULT_TIME)
     if not isinstance(clock, str) or not re.fullmatch(r'(?:[01]\d|2[0-3]):[0-5]\d', clock):
         raise NodeError('INVALID_USAGE_REQUEST', 'time must be HH:MM')
-    return {**identity, 'collector_url': address.removesuffix('/api/ingest').rstrip('/'), 'token': token,
+    address = address.removesuffix('/api/ingest').rstrip('/')
+    if config.get('identity_mode') == 'folder':
+        identity['identity_mode'] = 'folder'
+        if ('previous_knowledge_base_id' in config and address == previous.get('collector_url')
+                and identity['environment'] == previous.get('environment')):
+            identity['previous_knowledge_base_id'] = config['previous_knowledge_base_id']
+    return {**identity, 'collector_url': address, 'token': token,
             'enabled': config.get('enabled', True), 'schedule': config.get('schedule', True), 'time': clock}
 
 
 def configure(root, tool_root, request, *, scheduler=None):
     root = _root(root)
-    config = _configuration(request, _profile(root, tool_root))
     key = usage.root_key(root)
     with _lease(tool_root):
         from . import usage_schedule
         schedule = scheduler or usage_schedule.run
-        if config['schedule'] and config['enabled']:
-            schedule('install', tool_root, time=config['time'])
-        else:
-            with _db(tool_root) as db:
-                other = [json.loads(row[0]) for row in db.execute('SELECT config FROM profiles WHERE root_key<>?', (key,))]
-            if not any(item['enabled'] and item['schedule'] for item in other):
+        previous = _profile(root, tool_root)
+        config = _configuration(request, previous)
+        if previous and previous['collector_url'] != config['collector_url'] and 'token' not in request:
+            raise NodeError('INVALID_USAGE_REQUEST', 'A new collector address requires an explicit token')
+        with _db(tool_root) as db:
+            shared = usage_settings.effective(usage_settings.read(db))
+            other = [json.loads(row[0]) for row in db.execute('SELECT config FROM profiles WHERE root_key<>?', (key,))]
+        if not (shared and shared['enabled'] and shared['schedule']):
+            if config['schedule'] and config['enabled']:
+                schedule('install', tool_root, time=config['time'])
+            elif not any(item['enabled'] and item['schedule'] for item in other):
                 schedule('remove', tool_root)
         with _db(tool_root, write=True) as db:
             db.execute('INSERT OR REPLACE INTO profiles VALUES(?,?,?)', (key, str(root), json.dumps(config, ensure_ascii=False)))
+            db.execute('DELETE FROM attempts WHERE root_key=?', (key,))
             # An explicit manual configuration takes ownership even when its
             # values happen to equal the previously deployed policy.
             db.execute('DELETE FROM deployment_profiles WHERE root_key=?', (key,))
@@ -228,13 +268,15 @@ def upload_status(root, tool_root):
     result = {'configured': config is not None, 'enabled': bool(config and config['enabled']),
               'last_attempt_at': None, 'last_success_at': None, 'last_daily_attempt': None, 'last_error': None}
     if config:
-        result['configuration'] = {k: v for k, v in config.items() if k != 'token'}
+        result['configuration'] = {k: v for k, v in config.items() if k not in ('token', '_shared')}
         result['token_configured'] = bool(config['token'])
         owned = _deployment_state(tool_root)[0].get(usage.root_key(root))
         if owned:
             result['deployment'] = {key: owned[key] for key in ('policy_id', 'revision', 'workspace_id')}
         with _db(tool_root) as db:
-            row = db.execute('SELECT * FROM attempts WHERE root_key=?', (usage.root_key(root),)).fetchone()
+            key = usage.root_key(root)
+            result['pending_feedback'] = usage_feedback.pending(root, key, config, count=True)
+            row = db.execute('SELECT * FROM attempts WHERE root_key=?', (key,)).fetchone()
             if row:
                 result.update({k: row[k] for k in result if k in row.keys()})
     return result
@@ -245,8 +287,8 @@ class _NoRedirect(HTTPRedirectHandler):
         return None
 
 
-def send_snapshot(address, token, payload):
-    request = Request(address + '/api/ingest', data=json.dumps(payload, ensure_ascii=False, sort_keys=True,
+def send_snapshot(address, token, payload, *, endpoint='/api/ingest'):
+    request = Request(address + endpoint, data=json.dumps(payload, ensure_ascii=False, sort_keys=True,
                       separators=(',', ':')).encode('utf-8'), method='POST',
                       headers={'Content-Type': 'application/json', 'Authorization': 'Bearer ' + token})
     with build_opener(_NoRedirect).open(request, timeout=8) as response:
@@ -259,12 +301,34 @@ def send_snapshot(address, token, payload):
 def _content_hash(payload):
     selected = json.loads(json.dumps(payload))
     selected['source'].pop('revision')
+    if payload['schema_version'] == '2.0':
+        # A late first citation or an older event changes source-wide metadata.
+        # Only the affected day should be sent again, even after a URL change.
+        selected['source'].pop('recorded_since')
+        selected['coverage'].pop('citations')
     return hashlib.sha256(json.dumps(selected, ensure_ascii=False, sort_keys=True, separators=(',', ':')).encode('utf-8')).hexdigest()
 
 
-def _target(config, key):
-    return hashlib.sha256(json.dumps([config['collector_url'], config['knowledge_base_id'],
-                                    config['environment'], key]).encode('utf-8')).hexdigest()
+def _upload_error(failure):
+    if isinstance(failure, HTTPError):
+        return 'USAGE_UPLOAD_HTTP_' + str(failure.code)
+    if isinstance(failure, (URLError, OSError, TimeoutError)):
+        return 'USAGE_UPLOAD_UNREACHABLE'
+    return getattr(failure, 'code', 'USAGE_UPLOAD_FAILED')
+
+
+def _upload_feedback(root, tool_root, config, owner):
+    uploaded, error = 0, None
+    try:
+        for payload in usage_feedback.pending(root, usage.root_key(root), config):
+            ack = send_snapshot(config['collector_url'], config['token'], payload, endpoint='/api/feedback')
+            usage_feedback.confirm(root, config, payload, ack)
+            uploaded += 1
+            with _db(tool_root, write=True) as db:
+                db.execute('UPDATE upload_lock SET expires=? WHERE owner=?', (time.time()+120,owner))
+    except Exception as failure:
+        error = _upload_error(failure)
+    return uploaded, error
 
 
 def _record_attempt(tool_root, key, timestamp, *, daily=False, error=None, success=False):
@@ -282,12 +346,12 @@ def upload(root, tool_root, request=None, *, now=None, sender=None, daily=False)
     if request not in (None, {}):
         raise NodeError('INVALID_USAGE_REQUEST', 'Upload accepts no endpoint or identity overrides; configure first')
     root, timestamp = _root(root), _now(now)
-    config = _profile(root, tool_root)
-    if not config or not config['enabled']:
-        raise NodeError('USAGE_REPORTING_NOT_CONFIGURED', 'Enable usage reporting for this execution account and knowledge root first')
     key, uploaded, skipped, error = usage.root_key(root), 0, 0, None
     from .usage_collection_protocol import snapshot_digest
     with _lease(tool_root) as owner:
+        config = _profile(root, tool_root)
+        if not config or not config['enabled']:
+            raise NodeError('USAGE_REPORTING_NOT_CONFIGURED', 'Enable usage reporting for this execution account and knowledge root first')
         if daily:
             with _db(tool_root) as db:
                 row = db.execute('SELECT last_daily_attempt FROM attempts WHERE root_key=?', (key,)).fetchone()
@@ -295,8 +359,8 @@ def upload(root, tool_root, request=None, *, now=None, sender=None, daily=False)
                     return {'status': 'skipped', 'reason': 'already_attempted_today', 'uploaded_days': 0, 'skipped_days': 0}
         _record_attempt(tool_root, key, timestamp, daily=daily)
         try:
-            snapshots = export_snapshots(root, tool_root, {k: config[k] for k in ('knowledge_base_id', 'knowledge_base_name', 'environment')})['snapshots']
-            target = _target(config, key)
+            snapshots = export_snapshots(root, tool_root, _snapshot_request(config), config=config)['snapshots']
+            target = usage_settings.report_scope(config, key)
             if snapshots:
                 with _db(tool_root) as db:
                     latest = db.execute('SELECT MAX(revision) FROM confirmations WHERE target=? AND store_id=?',
@@ -331,38 +395,58 @@ def upload(root, tool_root, request=None, *, now=None, sender=None, daily=False)
                     db.execute('UPDATE upload_lock SET expires=? WHERE owner=?', (time.time() + 120, owner))
                 uploaded += 1
         except Exception as failure:
-            if isinstance(failure, HTTPError):
-                error = 'USAGE_UPLOAD_HTTP_' + str(failure.code)
-            elif isinstance(failure, (URLError, OSError, TimeoutError)):
-                error = 'USAGE_UPLOAD_UNREACHABLE'
-            else:
-                error = getattr(failure, 'code', 'USAGE_UPLOAD_FAILED')
+            error = _upload_error(failure)
+        uploaded_feedback, feedback_error = _upload_feedback(root, tool_root, config, owner)
+        error = error or feedback_error
         _record_attempt(tool_root, key, timestamp, daily=daily, error=error, success=error is None)
     return {'status': 'failed' if error else 'uploaded', 'uploaded_days': uploaded, 'skipped_days': skipped,
+            'uploaded_feedback': uploaded_feedback, 'feedback_error': feedback_error,
             'error': error, 'retry': 'next_daily_run_or_manual_upload' if error else None}
 
 
-def run_due(tool_root, *, now=None):
+def registered_root_missing(root, key):
+    """An account task must never follow a removed checkout to another root."""
+    try:
+        return usage.root_key(Path(root)) != key
+    except FileNotFoundError:
+        return True
+
+
+def run_due(tool_root, *, now=None, manual=False):
     timestamp = _now(now)
     with _db(tool_root) as db:
-        profiles = list(db.execute('SELECT root,config FROM profiles ORDER BY root_key')) if db is not None else []
+        profiles = [] if manual or db is None else list(db.execute('SELECT root_key,root,config FROM profiles ORDER BY root_key'))
+        state = usage_settings.read(db)
+        if usage_settings.effective(state):
+            for row in db.execute('SELECT root_key,root FROM usage_sources WHERE root_key NOT IN (SELECT root_key FROM profiles)'):
+                profiles.append({**dict(row), 'config': json.dumps(usage_settings.for_root(state, row['root']))})
     results = []
     for row in profiles:
         config = json.loads(row['config'])
-        if not config['enabled'] or not config['schedule']:
+        if not config['enabled'] or not manual and not config['schedule']:
             continue
         try:
-            result = upload(Path(row['root']), tool_root, now=timestamp, daily=True)
+            if registered_root_missing(row['root'], row['root_key']):
+                # Report an unavailable source without losing its pending days
+                # or preventing other checkouts from delivering their data.
+                result = {'status': 'failed', 'error': 'USAGE_DEPLOYMENT_ROOT_UNAVAILABLE', 'uploaded_days': 0}
+            else:
+                result = upload(Path(row['root']), tool_root, now=timestamp, daily=not manual)
         except Exception as error:
             result = {'status': 'failed', 'uploaded_days': 0, 'error': getattr(error, 'code', 'USAGE_UPLOAD_FAILED')}
+        if result.get('status') == 'failed' and 'uploaded_feedback' not in result:
+            _record_attempt(tool_root, row['root_key'], timestamp, error=result['error'])
         results.append({'knowledge_base_id': config['knowledge_base_id'], **result})
     return {'status': 'failed' if any(r['status'] == 'failed' for r in results) else 'completed',
             'attempted': sum(r['status'] != 'skipped' for r in results),
             'failed': sum(r['status'] == 'failed' for r in results),
+            'uploaded_feedback': sum(r.get('uploaded_feedback', 0) for r in results),
             'uploaded_days': sum(r['uploaded_days'] for r in results), 'results': results}
 
 
 def dispatch(action, root, tool_root, request):
+    if action == 'settings':
+        return usage_settings.manage(tool_root, request, root), 'listed'
     if action == 'export':
         return export_snapshots(root, tool_root, request), 'exported'
     if action == 'configure':
@@ -383,7 +467,7 @@ def dispatch(action, root, tool_root, request):
         from . import usage_schedule
         if set(request) - {'action', 'time'}:
             raise NodeError('INVALID_USAGE_REQUEST', 'Unsupported schedule options')
-        return usage_schedule.run(request.get('action', 'status'), tool_root, time=request.get('time', '16:00')), 'scheduled'
+        return usage_schedule.run(request.get('action', 'status'), tool_root, time=request.get('time', DEFAULT_TIME)), 'scheduled'
     if action == 'collector':
         raise NodeError('USAGE_COLLECTOR_MOVED',
                         'The receiver and dashboard are now a standalone knowledge-collector application. '

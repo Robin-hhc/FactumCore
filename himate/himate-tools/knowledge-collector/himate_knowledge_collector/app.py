@@ -12,7 +12,7 @@ from .errors import CollectorError
 
 
 ACTIONS = ("init", "status", "serve")
-OPTIONS = {"action", "data_dir", "host", "port"}
+OPTIONS = {"action", "data_dir", "host", "port", "dashboard_origin"}
 
 
 class Parser(argparse.ArgumentParser):
@@ -46,17 +46,18 @@ def _input(filename):
     except (OSError, ValueError, UnicodeError) as error:
         raise CollectorError("COLLECTOR_INPUT_INVALID", "Input must be a readable JSON object file (at most 64 KiB)") from error
     if not isinstance(value, dict) or set(value) - OPTIONS:
-        raise CollectorError("COLLECTOR_INPUT_INVALID", "Input accepts only action, data_dir, host and port")
+        raise CollectorError("COLLECTOR_INPUT_INVALID", "Input accepts only action, data_dir, host, port and dashboard_origin")
     return value
 
 
 def _options(argv):
-    parser = Parser(description="Independent Knowledge usage receiver and local dashboard.")
+    parser = Parser(description="Independent Knowledge usage receiver and read-only dashboard.")
     parser.add_argument("action", nargs="?", choices=ACTIONS)
     parser.add_argument("--input", metavar="FILE", help="Read receiver configuration, including an optional action")
     parser.add_argument("--data-dir", metavar="ABSOLUTE_PATH", help="Receiver database and private configuration directory")
     parser.add_argument("--host", help="Listen address for serve (default: 127.0.0.1)")
     parser.add_argument("--port", type=int, help="Listen port for serve (default: 58980)")
+    parser.add_argument("--dashboard-origin", help="Allow LAN dashboard reads on one HTTP(S) origin (default local only)")
     parser.add_argument("--json", action="store_true", help="Write a machine-readable result")
     parser.add_argument("--version", action="version", version="knowledge-collector " + __version__)
     args = parser.parse_args(argv)
@@ -73,19 +74,21 @@ def _options(argv):
     port = args.port if args.port is not None else value.get("port", 58980)
     if not isinstance(host, str) or not host.strip() or type(port) is not int or not 0 <= port <= 65535:
         raise CollectorError("COLLECTOR_ARGUMENTS_INVALID", "host must be a listen address and port must be between 0 and 65535")
-    return action, Path(directory).expanduser(), host, port
+    origin = args.dashboard_origin if args.dashboard_origin is not None else value.get("dashboard_origin")
+    return action, Path(directory).expanduser(), host, port, origin
 
 
-def _dispatch(action, directory, host, port):
+def _dispatch(action, directory, host, port, origin):
     from . import server
 
     if action == "init":
         return server.initialize(directory)
     if action == "status":
         return server.status(directory)
-    receiver = server.create_server(directory, host=host, port=port)
+    receiver = server.create_server(directory, host=host, port=port, dashboard_origin=origin)
     try:
-        print("Knowledge usage collector is listening; dashboard is local-only.", file=sys.stderr, flush=True)
+        scope = "LAN dashboard enabled" if origin else "local dashboard only"
+        print(f"Knowledge usage collector is listening ({scope}).", file=sys.stderr, flush=True)
         receiver.serve_forever()
     except KeyboardInterrupt:
         pass
@@ -97,9 +100,9 @@ def _dispatch(action, directory, host, port):
 def main(argv=None):
     action = None
     try:
-        action, directory, host, port = _options(sys.argv[1:] if argv is None else argv)
+        action, directory, host, port, origin = _options(sys.argv[1:] if argv is None else argv)
         value = {"schema_version": "1.0", "status": "ok", "action": action,
-                 "data": _dispatch(action, directory, host, port)}
+                 "data": _dispatch(action, directory, host, port, origin)}
     except CollectorError as error:
         value = {"schema_version": "1.0", "status": "error", "action": action,
                  "code": error.code, "message": error.message}

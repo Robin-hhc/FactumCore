@@ -47,7 +47,7 @@ knowledge doctor --knowledge-root "/absolute/path/to/library" --json
 
 npm 注册全局 `knowledge` 命令。安装脚本将运行代码、依赖锁、治理规则和本说明复制到 `~/.himate/knowledge/`。其中 `~` 指执行账户的主目录。CLI 和模型包都依赖安装脚本，请勿使用 `--ignore-scripts`。允许脚本的参数按包授权，已默认执行安装脚本且不支持此参数的旧版 npm 可省略该参数。
 
-`knowledge setup` 使用选定的 Python 安装和复查基础依赖，供绑定、原件浏览与上传、检索、索引和 Markdown/TXT 入库使用。尚未选库时可先执行 `knowledge setup` 和 `knowledge doctor --environment-only --json`。有内部统计策略时，选库后执行带根目录的 setup，才可匹配本库策略并配置每日任务。
+`knowledge setup` 使用选定的 Python 安装和复查基础依赖，供绑定、原件浏览与上传、检索、索引和 Markdown/TXT 入库使用。尚未选库时可先执行 `knowledge setup` 和 `knowledge doctor --environment-only --json`。团队统计策略 2.0 在 setup 时部署执行端共享任务，实际使用时自动登记知识仓。检查结果中的 `usage_reporting` 单独显示统计问题，不阻塞常规业务。
 
 宿主需要自行注册 MCP 时，在同一执行端安装与 CLI 兼容的版本，按宿主的 stdio 配置方式填写命令及参数。
 
@@ -111,7 +111,7 @@ CLI 更新保留 `logs/`、`state/` 和模型。依赖缺失、内部统计策�
 
 | 情况 | 操作 |
 |---|---|
-| 只检查执行环境 | `knowledge doctor --environment-only --json` 核对基础依赖、启动入口和账户的统计部署。看顶层 `status`。出现 `needs_cli` 时核对命令注册和 PATH。出现 `needs_install` 时先看 `environment_status` 和 `usage_reporting`，区分依赖问题和统计任务缺项 |
+| 只检查执行环境 | `knowledge doctor --environment-only --json` 核对基础依赖、启动入口和账户的统计部署。看顶层 `status`。出现 `needs_cli` 时核对命令注册和 PATH。出现 `needs_install` 时先检查基础依赖，统计部署由 `usage_reporting` 单独提示 |
 | 核对指定知识库 | `knowledge doctor --knowledge-root "/absolute/path/to/library" --json` 核对依赖、治理规则、配置和本库统计部署。成功时 `status: ok`、`phase: ready`，核对 `data.hostname`、`data.knowledge_root`、`data.python` 与 `data.runtime_version`。受阻时查看 `diagnostics`。本检查不验证卡片内容或宿主的 MCP 连接 |
 | 安装会话就绪，宿主仍提示缺工具 | 对照[受管安装回执](#核对受管安装)和宿主的主机、账户、知识根及 MCP 入口。确认工具已启用，再点「重新检查」。Windows 访问 Linux 共享目录时在同一 SSH 账户复查，勿在 Windows 端重复安装 |
 | 检查解析能力 | 在 doctor 命令增加 `--capability documents` 或 `--capability libreoffice`。检查默认 OCR 模型时使用 Skill 安装器的 `--capability ocr`。若用了自定义模型目录，核对原配置和实际读取权限 |

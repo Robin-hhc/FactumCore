@@ -109,7 +109,7 @@ def test_status_of_unconfigured_account_is_read_only(schedule, tool):
 def test_windows_registers_daily_task_with_quoted_stable_argv(schedule, tool):
     tasks, command = WindowsTasks(), argv(tool)
     result = schedule.run("install", tool, argv=command, runner=tasks, platform="win32")
-    assert result["installed"] is True and result["time"] == "16:00"
+    assert result["installed"] is True and result["time"] == "08:00"
     assert len(tasks.tasks) == 1
     xml = ET.fromstring(tasks.tasks[result["task_name"]])
     namespace = {"t": "http://schemas.microsoft.com/windows/2004/02/mit/task"}
@@ -118,13 +118,15 @@ def test_windows_registers_daily_task_with_quoted_stable_argv(schedule, tool):
     assert arguments == subprocess.list2cmdline(command[1:])
     assert "--json" in arguments and "usage run" in arguments
     assert xml.find(".//t:DaysInterval", namespace).text == "1"
-    assert xml.find(".//t:StartBoundary", namespace).text.endswith("T16:00:00")
+    assert xml.find(".//t:StartBoundary", namespace).text.endswith("T08:00:00")
     assert xml.find(".//t:StartWhenAvailable", namespace).text == "true"
     assert xml.find(".//t:Hidden", namespace).text == "true"
     assert xml.find(".//t:MultipleInstancesPolicy", namespace).text == "IgnoreNew"
-    status = schedule.run("status", tool, runner=tasks, platform="win32")
-    assert status["installed"] is True and status["time"] == "16:00"
+    # Use the same synthetic Windows launcher for both calls on POSIX hosts.
+    status = schedule.run("status", tool, argv=command, runner=tasks, platform="win32")
+    assert status["installed"] is True and status["time"] == "08:00"
     assert status["argv"] == command
+    assert status["current_entry"] is True
 
 
 def test_default_windows_action_uses_pythonw_when_available(schedule, tool, monkeypatch):
@@ -243,6 +245,25 @@ def test_linux_cron_keeps_other_entries_and_quotes_paths(schedule, tool):
     assert "30 18 * * * " in tasks.current
     schedule.run("remove", tool, runner=tasks, platform="linux")
     assert tasks.current == current
+
+
+def test_linux_restores_deleted_line_without_changing_other_entries(schedule, tool):
+    other = "5 1 * * * /srv/other-job\n"
+    tasks = CronTasks(other)
+    def invoke(action):
+        return schedule.run(action, tool, argv=argv(tool), runner=tasks, platform="linux")
+    invoke("install")
+    expected = tasks.current
+    assert "0 8 * * * " in expected
+    tasks.current = "".join(line for line in expected.splitlines(keepends=True) if not line.startswith("0 8 "))
+    assert not invoke("status")["installed"]
+    invoke("install")
+    assert tasks.current == expected
+    tasks.current = expected.replace("0 8 *", "0 7 *")
+    with pytest.raises(ValueError) as conflict:
+        invoke("install")
+    assert conflict.value.code == "USAGE_SCHEDULE_CONFLICT"
+    assert tasks.current.startswith(other + "# BEGIN ") and "0 7 *" in tasks.current
 
 
 def test_linux_cron_escapes_percent_before_cron_shell_processing(schedule, tool):

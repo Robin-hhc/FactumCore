@@ -19,7 +19,8 @@ CLI 在实际执行端自动统计成功的检索和读卡。`search`、`read`�
 | 动作 | 请求 | 成功结果 |
 | --- | --- | --- |
 | `usage summary` | `{days?,limit?,include_card_counts?}` | `phase: "listed"`。只读本地统计 |
-| `usage sync` | `{days?,limit?,include_card_counts?,events:[event],incomplete?}` | `phase: "synced"`。原子补记缓存读取/最终引用并返回统计及 `acknowledged_event_ids` |
+| `usage sync` | `{days?,limit?,include_card_counts?,events:[event],incomplete?}` | `phase: "synced"`。原子补记缓存读取、最终引用或用户反馈，返回统计及 `acknowledged_event_ids` |
+| `usage settings` | `{action:status\|save\|enable\|test\|upload}` | 可信宿主管理执行端统一配置。保存时传 `mode`，自定义地址需同时填写 `collector_url` 和 `token`。响应包含当前配置和运行状态，凭据只返回是否已配置。 |
 
 `days` 可选 1、7、30，默认 7，按北京时间自然日计算，包含今日。`limit` 为 1 至 100，默认 5。`include_card_counts` 为布尔值，默认 `false`。统计结果 `data` 包含下列字段。
 
@@ -35,7 +36,11 @@ CLI 在实际执行端自动统计成功的检索和读卡。`search`、`read`�
 
 概览按当前知识根读取 `artifacts/usage.sqlite`，与检索索引 `artifacts/knowledge.sqlite` 分开。多个项目访问同一路径时共享计数，不同库中同名卡的计数和事件去重相互独立。旧版历史按根[首次访问时迁移](USAGE-COLLECTION.md)。Windows 绑定 Samba 时，通过既有 SSH 链路在 Linux 执行并读写统计，不从 Windows 打开 Samba 上的统计库。统计未启用过时 `summary` 不创建目录或索引。存储不可用时显式报 `USAGE_UNAVAILABLE`，不返回伪零。直接检索和读卡记账的 SQLite 锁等待超时设置为 150 毫秒。自动计数写入失败仅向 stderr 给出 `USAGE_RECORD_FAILED`，不影响知识查询结果。可保存时会留下保守的缺口标记。
 
-`usage sync` 仅向当前本机或SSH执行端保存补充事件。两个命令均不连接汇总平台、不创建上传任务，不保存查询文本、回答正文或源码内容。
+`usage sync` 可接收可信宿主提交的 `type=feedback` 事件。字段为 `event_id`、`card_id`、`title`、`occurred_at`（毫秒）、`verdict`、`reason` 和 `note`。使用统一上报设置的宿主应带上 `usage settings` 在当前根返回的 `report_scope`，该标识只区分知识根和上报环境。同一环境内换址时，延迟送达的反馈仍可同步，上传时使用当前地址和凭据。`issue` 要求原因 `wrong`、`outdated`、`missing_condition`、`evidence` 或 `other`，可带 120 字以内的说明。`accurate` 的原因和说明都传空串。用户每次主动提交使用独立 ID，重试保持原 ID 和内容。详见[知识卡反馈](USAGE-COLLECTION.md#知识卡反馈)。
+
+`usage summary` 和 `usage sync` 只在本机或 SSH 执行端读写统计，不连接汇总平台，不保存查询文本、回答正文或源码内容。`usage settings` 在 `test` 和 `upload` 时连接接收服务，变更配置时可调整系统任务。
+
+`usage settings` 的普通 `status` 返回配置和 `schedule` 开关。设置面板可传 `{"action":"status","check_schedule":true}` 读取任务实际状态 `schedule_status` 和首个错误码 `schedule_error`。当环境诊断返回 `usage_reporting.status=needs_setup` 时，可信宿主可用 `{"action":"repair"}` 修复共享配置和每日任务，结果带有更新后的 `usage_reporting`。已关闭或仅手动上报的设置保持原状。调度失败时保留诊断，基础环境状态独立。
 
 ### 显式团队上报（CLI 0.26.22）
 
@@ -43,7 +48,7 @@ CLI 在实际执行端自动统计成功的检索和读卡。`search`、`read`�
 
 如果尚未留存任何成功操作，首次缺口通知会创建零计数、`revision: 0` 且 `incomplete: true` 的来源/当日快照，使中心能展示“未完整采集”。这不增加检索、读取或引用次数。此时 `recorded_since` 为最早已收到的缺口通知时间，后续真实操作或历史事件仍可将它前移。
 
-`usage configure/export/upload/upload-status` 使用同一实际知识根。`usage run/schedule` 为账户级命令，不接受知识根。新能力默认关闭，启用后由系统每日任务上传，summary/sync 的本地职责保持不变。接收服务与看板由独立的 `knowledge-collector` 提供。旧 `usage collector` 仅返回 `USAGE_COLLECTOR_MOVED` 迁移指引。完整请求、部署和离线/幂等语义见[每日统计上报](USAGE-COLLECTION.md)。
+`usage configure/export/upload/upload-status` 使用同一实际知识根。`usage run/schedule` 为账户级命令，不接受知识根。普通包默认关闭上报。含团队策略的版本通过 `setup` 配置执行端每日任务。接收服务与看板由独立的 `knowledge-collector` 提供。旧 `usage collector` 仅返回 `USAGE_COLLECTOR_MOVED` 迁移指引。完整请求、部署和离线/幂等语义见[每日统计上报](USAGE-COLLECTION.md)。
 
 导出请求为 `{knowledge_base_id,knowledge_base_name?,environment?}`，返回所有已记录日期的完整累计快照。不会仅返回前几张卡。配置请求支持 `{collector_url,token,knowledge_base_id,knowledge_base_name?,environment?,enabled?,schedule?,time?}`。首次必须给地址、token 和稳定库 ID，之后可只传变更字段。`upload` 和 `upload-status` 接受空请求。上传失败返回非零退出及 `failed` 回执，已确认日期保留，未确认日期下次补传。`run` 遵守每库每日尝试一次，手动 upload 可立即补传。
 

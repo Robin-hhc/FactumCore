@@ -30,9 +30,9 @@ def test_reporting_only_check_preserves_environment_contract_and_never_installs(
     monkeypatch.setattr(reporting, 'prepare_reporting', lambda *a: pytest.fail('check mutated deployment'))
     assert environment.run_environment(SOURCE, {'version': 'test'}, 'check', output='json') == 0
     result = json.loads(capsys.readouterr().out)
-    assert result['status'] == 'needs_install'
+    assert result['status'] == 'ready'
     assert result['environment_status'] == 'ready'
-    assert result['diagnostics'] == [gap]
+    assert result['diagnostics'] == []
     assert result['usage_reporting'] == expected
 
 
@@ -49,6 +49,47 @@ def test_reporting_only_setup_skips_pip_and_keeps_offline_upload_deferred(module
     assert result['status'] == 'ready'
     assert result['usage_reporting'] == expected
     assert calls == [(SOURCE, Path('/library'), {'enabled': True})]
+
+
+@pytest.mark.parametrize("case", ["install", "no_sudo", "denied", "conflict", "windows", "already_installed", "off"])
+def test_cron_provisioning_only_when_setup_needs_it(case, modules, monkeypatch, capsys):
+    env, reporting, _ = modules
+    calls, attempts = [], []
+    def ensure(*args):
+        attempts.append(args)
+        if case == "off":
+            return dict(status="disabled", diagnostics=[])
+        if len(attempts) == 2:
+            return dict(status="ready", diagnostics=[])
+        code = "USAGE_SCHEDULE_CONFLICT" if case == "conflict" else "USAGE_SCHEDULE_UNAVAILABLE"
+        return dict(status="blocked", diagnostics=[dict(code=code)])
+
+    def install(argv, **kw):
+        calls.append(argv)
+        assert argv == [env.SUDO, "-n", "--", env.APT_GET, "install", "-y", "--no-install-recommends", "--no-remove", "cron"]
+        assert kw["stdin"] == env.subprocess.DEVNULL and kw["check"]
+        if case == "denied":
+            raise env.subprocess.CalledProcessError(1, argv)
+
+    monkeypatch.setattr(env, "sys", SimpleNamespace(platform="win32" if case == "windows" else "linux"))
+    monkeypatch.setattr(env, "os", SimpleNamespace(geteuid=lambda: 1000, X_OK=1,
+                        access=lambda p, x: not (case == "no_sudo" and p == env.SUDO),
+                        path=SimpleNamespace(isfile=lambda path: False)))
+    monkeypatch.setattr(env, "shutil", SimpleNamespace(which=lambda _: case == "already_installed"))
+    monkeypatch.setattr(env, "child_environment", lambda: {})
+    monkeypatch.setattr(env.subprocess, "run", install)
+    monkeypatch.setattr(reporting, "prepare_reporting", ensure)
+    monkeypatch.setattr(reporting, "inspect_reporting", ensure)
+    output = []
+    monkeypatch.setattr(env, "_emit", lambda data, *a, **kw: output.append(data))
+    assert env.run_environment(SOURCE, {"version": "test"}, "check", output="json") == 0
+    assert not calls
+    attempts.clear()
+    assert env.run_environment(SOURCE, {"version": "test"}, "install", output="json") == 0
+    assert len(calls) == int(case in ("install", "denied"))
+    assert len(attempts) == (2 if case == "install" else 1)
+    assert output[-1]["status"] == "ready"
+    assert output[-1]["usage_reporting"]["status"] == {"install": "ready", "off": "disabled"}.get(case, "blocked")
 
 
 def test_missing_runtime_does_not_start_reporting_deployment(modules, monkeypatch, capsys):

@@ -367,7 +367,7 @@ function reportingSummary(value) {
 }
 
 function deploymentSummary(value) {
-  const statuses = ["applied", "needs_setup", "not_applicable", "awaiting_knowledge_root", "manual_preserved", "foreign_preserved"];
+  const statuses = ["applied", "needs_setup", "not_applicable", "awaiting_knowledge_root", "manual_preserved", "foreign_preserved", "root_missing"];
   if (!value || !statuses.includes(value.status)) return null;
   const result = { status: value.status };
   if (typeof value.policy_id === "string" && /^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$/u.test(value.policy_id)) result.policy_id = value.policy_id;
@@ -445,6 +445,13 @@ function checkInstalled(knowledge, root, flags, input, find, execute, receipt) {
     fail("USAGE_REPORTING_CHECK_FAILED", "CLI 未返回统计上报检查结果，请检查实际安装版本。");
   }
   if (probe.status === 0 && (root ? report.status === "ok" && report.phase === "ready" : report.status === "ready")) {
+    if (!input && ["needs_setup", "blocked"].includes(reporting?.status)) {
+      // A shared uploader is optional for knowledge operations. Try setup
+      // once, then retain its diagnosis even if the OS scheduler is missing.
+      if (reporting.status === "needs_setup" && !receipt.performed.includes("setup_reporting")
+          && !receipt.performed.includes("setup_reporting_account")) receipt.planned.push("setup_reporting");
+      return true;
+    }
     if (["needs_setup", "blocked"].includes(reporting?.status)) {
       receipt.diagnostics.push(...reporting.diagnostics);
       return false;
@@ -775,15 +782,18 @@ function runSetup(args, { home = os.homedir(), toolRoot = path.join(home, ".hima
           fail("USAGE_REPORTING_SETUP_FAILED", "新 CLI 已安装，但账户统计部署未完成，请检查 knowledge setup 的执行端回执。");
         }
         receipt.account_reporting = reportingSummary(result.usage_reporting);
-        if (!receipt.account_reporting || ["needs_setup", "blocked"].includes(receipt.account_reporting.status)) {
+        if (!receipt.account_reporting || (privateInput && ["needs_setup", "blocked"].includes(receipt.account_reporting.status))) {
           fail("USAGE_REPORTING_SETUP_FAILED", "CLI 未确认账户统计部署完成，请检查执行端回执。");
         }
         receipt.performed.push("setup_reporting_account");
         state = inspect();
         if (!state) return receipt;
       }
-      const setupSteps = ["setup_python", "setup_reporting"].filter((step) => receipt.planned.includes(step));
-      if (setupSteps.length) {
+      // On a clean host doctor may only discover the selected root's policy
+      // once Python dependencies are available. Run each setup step at most once.
+      const pendingSetup = () => ["setup_python", "setup_reporting"].filter(
+        step => receipt.planned.includes(step) && !receipt.performed.includes(step));
+      for (let setupSteps = pendingSetup(); setupSteps.length; setupSteps = pendingSetup()) {
         // The npm package owns its executable. A dependency-only setup never
         // enters the manual Windows launcher registration or modifies user PATH.
         const reportingRoot = actualRoot && (privateInput || setupSteps.includes("setup_reporting"));
@@ -801,7 +811,7 @@ function runSetup(args, { home = os.homedir(), toolRoot = path.join(home, ".hima
             "执行端安装或复查失败，请检查 knowledge setup 的执行端回执。");
         }
         preparedReporting = reportingSummary(result.usage_reporting);
-        if (setupSteps.includes("setup_reporting") && (!preparedReporting || ["needs_setup", "blocked"].includes(preparedReporting.status))) {
+        if (setupSteps.includes("setup_reporting") && (!preparedReporting || (privateInput && ["needs_setup", "blocked"].includes(preparedReporting.status)))) {
           fail("USAGE_REPORTING_SETUP_FAILED", "CLI 未确认统计上报本地部署完成，请检查执行端回执。");
         }
         receipt.performed.push(...setupSteps);
@@ -822,6 +832,15 @@ function runSetup(args, { home = os.homedir(), toolRoot = path.join(home, ".hima
     }
     if (preparedReporting && receipt.usage_reporting) {
       for (const key of ["initial_upload", "changed"]) if (Object.hasOwn(preparedReporting, key)) receipt.usage_reporting[key] = preparedReporting[key];
+    }
+    // Doctor only sees the missing task. Preserve the reason the attempted
+    // repair failed without forwarding installer output or stale errors.
+    const attempted = preparedReporting ?? receipt.account_reporting;
+    if (attempted?.status === "blocked" && receipt.usage_reporting?.status === "needs_setup") {
+      const failure = attempted.diagnostics.find(({ code }) => [
+        "USAGE_SCHEDULE_UNAVAILABLE", "USAGE_SCHEDULE_FAILED", "USAGE_SCHEDULE_BUSY", "USAGE_SCHEDULE_CONFLICT"
+      ].includes(code));
+      if (failure) receipt.usage_reporting.setup_error = failure.code;
     }
     receipt.status = receipt.planned.length ? "needs_setup" : "ready";
     return receipt;

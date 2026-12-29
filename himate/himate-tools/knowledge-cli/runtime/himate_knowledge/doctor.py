@@ -212,7 +212,8 @@ def doctor(tool_root, knowledge_root, manifest, *, capability=None, reporting_re
     from .usage_setup import inspect_reporting
     reporting = inspect_reporting(tool_root, knowledge_root, reporting_request) if configuration["status"] == "verified" else {
         "status": "not_checked", "required": reporting_request is not None, "diagnostics": []}
-    gaps.extend(reporting["diagnostics"])
+    if reporting_request is not None:
+        gaps.extend(reporting["diagnostics"])
     data = {"executor": "knowledge-cli", "knowledge_root": str(knowledge_root), "tool_root": str(tool_root),
             "hostname": socket.gethostname(),
             "platform": platform.system(), "python": sys.executable, "python_version": platform.python_version(),

@@ -104,3 +104,20 @@ def test_cli_http_sender_receives_exact_ack_deduplication_and_partial_coverage(p
         server.shutdown()
         server.server_close()
         thread.join(timeout=5)
+
+
+def test_folder_snapshot_and_optional_previous_id_have_identical_wire_contract(peers):
+    for implementation in peers[:2]:
+        body = dict(GOLDEN, schema_version="2.0", knowledge_base_id="WiFi 协议", knowledge_base_name="WiFi 协议")
+        assert implementation.validate_snapshot(deepcopy(body)) == body
+        migrated = dict(body, previous_knowledge_base_id="wifi-collection")
+        assert implementation.validate_snapshot(deepcopy(migrated)) == migrated
+        for name in (" WiFi", "wifi ", "wifi\nA", "a/b", "a\\b", ".", "..", "a" * 161):
+            with pytest.raises(ValueError):
+                implementation.validate_snapshot(dict(body, knowledge_base_id=name, knowledge_base_name=name))
+        for invalid in (dict(GOLDEN, previous_knowledge_base_id="old"), dict(body, previous_knowledge_base_id=None),
+                        dict(body, previous_knowledge_base_id="bad /"), dict(body, previous_knowledge_base_id=""),
+                        dict(body, knowledge_base_name="wrong"),
+                        dict(body, knowledge_base_id="same", knowledge_base_name="same", previous_knowledge_base_id="same")):
+            with pytest.raises(ValueError):
+                implementation.validate_snapshot(deepcopy(invalid))

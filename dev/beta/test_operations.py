@@ -104,14 +104,15 @@ class CommandsTest(unittest.TestCase):
                   'patrol workflow query panel review lint apply status').split()
         full = operations.declared_cli(runtime, groups)
         for action in ('source resolve-source', 'maintain references', 'maintain audit-references',
-                       'panel raw-save', 'panel intake-save', 'raw preflight', 'ingest check'):
+                       'panel raw-save', 'panel intake-save', 'raw preflight', 'ingest check', 'usage settings'):
             self.assertIn(action, full)
         self.assertNotIn('usage collector', full)
 
     def test_only_business_calls_receive_the_explicit_target(self):
         root = self.base / 'library A'
         for call in ('read shared', 'doctor', 'query search Aster', 'maintain reindex',
-                     'usage upload', 'usage summary', 'usage configure', 'repo commit', 'raw save', 'workflow status'):
+                     'usage upload', 'usage summary', 'usage configure', 'usage settings',
+                     'repo commit', 'raw save', 'workflow status'):
             with self.subTest(call=call):
                 self.assertEqual(operations.root_option(tuple(call.split()), root), ['--knowledge-root', str(root)])
         for call in ('--version', 'setup --dependencies-only', 'install-command --bin-dir /bin',
@@ -177,6 +178,78 @@ class CommandsTest(unittest.TestCase):
         commands = operations.cli_commands('  workflow  Control tasks', lambda _:
             'usage: knowledge workflow {status,claim,release,discard,recover} [--run-id ID]')
         self.assertEqual(set(commands), {'--version'} | {'workflow ' + action for action in actions})
+
+    def test_feedback_submission_and_retry_are_scoped_and_receipts_are_minimal(self):
+        source = Path(__file__).resolve().parents[2] / 'himate/himate-tools/knowledge-mcp/src'
+        runner = operations.Matrix(Namespace(run=self.base / 'isolated', deployment='linux'))
+        runner.report.update(advertised_cli=[], command_map={})
+        self.assertIsNone(runner.exercise_feedback(None))
+        runner.report.update(advertised_cli=['usage settings'], command_map=operations.mcp_definitions(source))
+        self.assertEqual(runner.report['command_map']['usage-settings'], 'knowledge_usage_settings')
+        totals = {'searches': 4, 'empty_searches': 0, 'reads': 5, 'citations': 1}
+        for extra in ({}, {'note': 'leaked'}, {'token': 'leaked'}, {'acknowledged_event_ids': []},
+                      {'totals': {**totals, 'reads': 6}}):
+            def host(name, request):
+                if name == 'usage_summary':
+                    return {'totals': totals}
+                self.assertEqual(name, 'usage_sync')
+                return {'totals': totals, 'acknowledged_event_ids': [e['event_id'] for e in request['events']], **extra}
+
+            ack = {'totals': totals, 'acknowledged_event_ids': ['feedback:issue', 'feedback:accurate']}
+            with patch.object(runner, 'cli', return_value=ack) as cli, \
+                    patch.object(runner, 'tool', side_effect=host) as tool:
+                if extra:
+                    with self.assertRaisesRegex(AssertionError, 'host feedback acknowledgement'):
+                        runner.exercise_feedback(tool)
+                    continue
+                events = runner.exercise_feedback(tool)
+                self.assertEqual([e['type'] for e in events], ['feedback', 'feedback'])
+                self.assertEqual([e['verdict'] for e in events], ['issue', 'accurate'])
+                tool.assert_called_with('usage_sync', {'events': events})
+                cli.assert_called_with('usage', 'sync', request={'events': events})
+                self.assertNotIn(events[0]['note'], json.dumps(runner.report))
+
+    def test_new_packages_cannot_hide_both_settings_operations(self):
+        report = {'advertised_cli': [], 'advertised_mcp': [], 'collector': {}}
+        operations.validate_feedback({**report, 'cli_version': '0.26.43', 'mcp_version': '0.4.21'})
+        for cli, mcp in [('0.26.44', '0.4.22'), ('0.26.45-rc.1', '0.4.23'), ('0.27.0', '0.5.0')]:
+            with self.subTest(cli=cli, mcp=mcp), self.assertRaisesRegex(ValueError, 'Missing feedback'):
+                operations.validate_feedback({**report, 'cli_version': cli, 'mcp_version': mcp})
+
+    def test_feedback_gate_keeps_matched_older_pairs_and_requires_fresh_receipts(self):
+        report = {'advertised_cli': [], 'advertised_mcp': [], 'collector': {}}
+        operations.validate_feedback(report)
+        report['advertised_cli'].append('usage settings')
+        with self.assertRaisesRegex(ValueError, 'Mismatched feedback'):
+            operations.validate_feedback(report)
+        report['advertised_mcp'].append('knowledge_usage_settings')
+        with self.assertRaisesRegex(ValueError, 'Missing feedback'):
+            operations.validate_feedback(report)
+        report['collector']['feedback'] = {'total': 2, 'accurate': 1, 'issue': 1}
+        with self.assertRaisesRegex(ValueError, 'Missing feedback'):
+            operations.validate_feedback(report)
+        report['collector']['settings_checked'] = True
+        with self.assertRaisesRegex(ValueError, 'shared reporting'):
+            operations.validate_feedback(report)
+        proof = {'task': ['08:00', 'needs_setup', 'ready', 'disabled', 'ready'],
+                 'local_reads': [17, 6, 3], 'wifi_reads': [16, 16, 18], 'ble_reads': 3,
+                 'after_switch': {'old_reads': 18, 'new_reads': 4, 'other_reads': 0, 'test_reads': 0,
+                                  'old_feedback': 1, 'new_feedback': 1, 'unconfirmed': 0},
+                 'daily': [1, 1, 0]}
+        report['collector']['shared'] = proof
+        operations.validate_feedback(report)
+        for key, bad in [('task', ['16:00', 'needs_setup', 'ready', 'disabled', 'ready']),
+                         ('task', ['08:00', 'needs_setup', 'ready', 'ready', 'ready']),
+                         ('wifi_reads', [16, 32, 34]), ('local_reads', [18, 18, 3]),
+                         ('daily', [2, 1, 0]), ('daily', [1, 1, 1])]:
+            with self.subTest(key=key), self.assertRaisesRegex(ValueError, 'shared reporting'):
+                report['collector']['shared'] = {**proof, key: bad}
+                operations.validate_feedback(report)
+        for key in proof['after_switch']:
+            with self.subTest(key=key), self.assertRaisesRegex(ValueError, 'shared reporting'):
+                changed = {**proof['after_switch'], key: proof['after_switch'][key] + 1}
+                report['collector']['shared'] = {**proof, 'after_switch': changed}
+                operations.validate_feedback(report)
 
     def test_added_tools_and_expected_blocks_cannot_replace_success(self):
         report = {'advertised_cli': ['read'], 'advertised_mcp': ['knowledge_op'], 'steps': [

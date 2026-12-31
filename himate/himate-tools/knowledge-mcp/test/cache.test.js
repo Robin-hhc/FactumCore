@@ -325,7 +325,7 @@ test('background cache reads do not count and a lost cache-event ACK retries the
       await delay(25);
     }
     const info = (await session.client.callTool({ name: 'knowledge_system_info', arguments: {} })).structuredContent;
-    assert.equal(info.data.usage.state, 'incomplete');
+    assert.equal(info.data.usage.state, 'pending');
     assert.equal(info.data.usage.pending_events, 1);
     const summary = (await session.client.callTool({ name: 'knowledge_usage_summary', arguments: { days: 1 } })).structuredContent;
     assert.equal(summary.data.totals.reads, 2);

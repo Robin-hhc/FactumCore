@@ -368,7 +368,7 @@ def test_export_processing_does_not_lock_live_accounting(modules, monkeypatch):
     assert usage.summary(root, SOURCE, {})['totals']['searches'] == 2
 
 
-def test_host_gap_only_sync_reaches_export_and_receiver(modules, receiver):
+def test_legacy_gap_only_sync_does_not_replay_confirmed_history(modules, receiver):
     usage, reporting, root = modules
     configure(reporting, root, receiver)
     usage.record(root, SOURCE, 'search', {'matches': []})
@@ -378,28 +378,29 @@ def test_host_gap_only_sync_reaches_export_and_receiver(modules, receiver):
     assert acknowledgment['acknowledged_incomplete'] is True
     assert acknowledgment['totals'] == before['totals']
     assert acknowledgment['sources'] == before['sources']
-    assert reporting.upload(root, SOURCE)['uploaded_days'] == 1
     assert reporting.upload(root, SOURCE)['uploaded_days'] == 0
     from urllib.request import urlopen
     with urlopen(receiver[1] + '/api/summary?days=7') as response:
         summary = json.load(response)
-    assert summary['state'] == 'partial' and summary['coverage']['incomplete'] is True
-    # false never erases known lost accounting, and old callers keep their
-    # original response shape without an unsolicited ACK field.
+    assert summary['state'] == 'ready' and not summary['coverage']['incomplete']
     second = usage.sync(root, SOURCE, {'events': [], 'incomplete': False})
-    assert second['coverage']['incomplete'] is True
+    assert not second['coverage']['incomplete']
     assert 'acknowledged_incomplete' not in second
 
 
-def test_gap_is_not_acknowledged_when_marker_cannot_persist(modules, monkeypatch):
-    usage, _, root = modules
+def test_confirmations_from_old_flagged_snapshots_survive_upgrade(modules, receiver):
+    usage, reporting, root = modules
+    configure(reporting, root, receiver)
     usage.record(root, SOURCE, 'search', {'matches': []})
-    def cannot_save(*args):
-        raise OSError('controlled disk failure')
-    monkeypatch.setattr(usage, 'mark_incomplete', cannot_save)
-    with pytest.raises(Exception) as error:
-        usage.sync(root, SOURCE, {'events': [], 'incomplete': True})
-    assert error.value.code == 'USAGE_UNAVAILABLE'
+    assert reporting.upload(root, SOURCE)['uploaded_days'] == 1
+    config = reporting._profile(root, SOURCE)
+    old, = reporting.export_snapshots(root, SOURCE, reporting._snapshot_request(config), config=config)['snapshots']
+    old['coverage']['incomplete'] = True
+    with reporting._db(SOURCE, write=True) as db:
+        db.execute('UPDATE confirmations SET digest=?', (reporting._content_hash(old),))
+    assert reporting.upload(root, SOURCE)['skipped_days'] == 1
+    usage.record(root, SOURCE, 'search', {'matches': []})
+    assert reporting.upload(root, SOURCE)['uploaded_days'] == 1
 
 
 @pytest.mark.parametrize('flag', [1, None, 'true'])
@@ -411,22 +412,33 @@ def test_gap_flag_requires_explicit_boolean(modules, flag):
     assert usage.summary(root, SOURCE, {})['coverage']['incomplete'] is False
 
 
-def test_first_gap_without_surviving_events_is_reported_as_incomplete(modules, receiver):
+def test_legacy_empty_sync_neither_registers_nor_creates_statistics(modules):
     usage, reporting, root = modules
-    configure(reporting, root, receiver)
     receipt = usage.sync(root, SOURCE, {'events': [], 'incomplete': True})
-    assert receipt['acknowledged_incomplete'] is True
-    assert receipt['sources'][0]['revision'] == 0
-    assert receipt['totals'] == dict.fromkeys(('searches', 'empty_searches', 'reads', 'citations'), 0)
-    snapshot = reporting.export_snapshots(root, SOURCE, {'knowledge_base_id': 'wifi'})['snapshots']
-    assert len(snapshot) == 1 and snapshot[0]['coverage']['incomplete'] is True
-    assert snapshot[0]['cards'] == []
-    assert reporting.upload(root, SOURCE)['uploaded_days'] == 1
-    from urllib.request import urlopen
-    with urlopen(receiver[1] + '/api/summary?days=7') as response:
-        data = json.load(response)
-    assert data['state'] == 'partial' and data['coverage']['incomplete'] is True
-    assert all(value == 0 for value in data['totals'].values())
+    assert receipt['acknowledged_incomplete'] and receipt['acknowledged_event_ids'] == []
+    assert receipt['sources'] == [] and receipt['state'] == 'not_recorded'
+    assert not (root / 'artifacts/usage.sqlite').exists()
+    with reporting._db(SOURCE) as db:
+        assert db is None or not db.execute('SELECT 1 FROM usage_sources').fetchall()
+
+
+def test_existing_zero_revision_stays_inactive_until_first_real_event(modules):
+    usage, reporting, root = modules
+    key = usage.root_key(root)
+    with usage._writer(usage._store_path(root), SOURCE, key) as db:
+        db.execute("INSERT INTO usage_roots VALUES(?, '2020-01-01T10:00:00+00:00', 0)", (key,))
+        db.execute("INSERT INTO usage_days VALUES(?, '2020-01-01', 0,0,0,0)", (key,))
+    assert usage.summary(root, SOURCE, {})['state'] == 'not_recorded'
+    assert not reporting.export_snapshots(root, SOURCE, {'knowledge_base_id': 'wifi'})['snapshots']
+    now = datetime.now(timezone.utc)
+    event = {'type': 'cache_read', 'event_id': 'read', 'card_id': 'a', 'occurred_at': int(now.timestamp() * 1000)}
+    for _ in range(2):
+        result = usage.sync(root, SOURCE, {'events': [event], 'incomplete': True})
+        assert result['acknowledged_event_ids'] == ['read'] and result['acknowledged_incomplete']
+        assert result['totals']['reads'] == 1
+    snapshot, = reporting.export_snapshots(root, SOURCE, {'knowledge_base_id': 'wifi'})['snapshots']
+    assert snapshot['source']['revision'] == 1 and not snapshot['source']['recorded_since'].startswith('2020')
+    assert snapshot['totals']['reads'] == 1
 
 
 def test_public_cli_gap_only_ack_and_export(modules):
@@ -436,4 +448,4 @@ def test_public_cli_gap_only_ack_and_export(modules):
     assert acknowledgment['data']['acknowledged_event_ids'] == []
     code, exported = cli('export', {'knowledge_base_id': 'wifi'}, root=root)
     assert code == 0
-    assert exported['data']['snapshots'][0]['coverage']['incomplete'] is True
+    assert exported['data']['snapshots'] == []

@@ -160,7 +160,7 @@ CLI 0.26.38 与 MCP 0.4.15 配套使用时，读卡结果的 `card_ref` 列出�
 健康检查在可执行文件、运行清单、规则和配置文件状态未变时复用。首次发现路径可能需要两次 doctor。每次读卡检查发布文件状态，重建索引会使旧正文失效，旧上下文迟到的响应无法写入新缓存。概览失败不缓存。缓存命中无需再执行 doctor、概览或正文读取，统计同步独立进行。MCP 不直接读取 SQLite 或导入 Python 业务模块。
 
 - **实际读取。** 工具读卡未命中 MCP 缓存时由 CLI 计数。命中时 MCP 生成 `cache_read` 事件并批量补记。只有宿主自己的缓存直接提供了正文、没有实际调用 MCP 读卡时，才需由宿主补记该次读取。预取和后台浏览不计数。
-- **回答引用。** 可信宿主在回答完成后通过 `knowledge_usage_sync` 补记实际 `citation`，同一回答内按卡去重。每批最多 500 条事件。重试保留原 `event_id`、`occurred_at` 和其他字段。模型不能提交事件。已知采集缺口可单独传 `incomplete: true` 并检查 `acknowledged_incomplete: true`，省略或传 false 不会清除缺口。
+- **回答引用。** 可信宿主在回答完成后通过 `knowledge_usage_sync` 补记实际 `citation`，同一回答内按卡去重。每批最多 500 条事件。重试保留原 `event_id`、`occurred_at` 和其他字段。模型不能提交事件。没有事件时无需补报。MCP 0.4.26 起兼容旧宿主的 `incomplete` 字段，只返回兼容确认，不转发标记。
 - **本地汇总。** `knowledge_usage_summary` 和 `knowledge_usage_sync` 会先尝试同步内存队列。用 `days` 选择 1、7 或 30 天的窗口，`limit` 控制榜单长度，按需传 `include_card_counts`。只在回执确认的事件 ID 齐全、唯一且与发送集合一致时移除批次。队列最多 1,000 条，溢出记入 `dropped_events`。检查读卡的 `data.usage` 与汇总的 `data.pending_sync`、`data.coverage`，不要将待同步数量再累加到统计值。
 - **团队上报。** 先核对 `data.capabilities.usage_reporting` 和操作目录。`knowledge_usage_export` 导出每日计数，`knowledge_usage_upload` 向已配置的接收端手动上传，`knowledge_usage_upload_status` 只查状态。导出和上传前若有未确认的同步，可能返回 `USAGE_PENDING`。地址和凭据保存在执行端。每日任务由 CLI 的 setup 部署、doctor 核验，无需保持 MCP 会话。
 - **使用设置和反馈。** MCP 0.4.22 配合 CLI 0.26.44 起，可信宿主在 `optional_operations` 中请求 `usage-settings`，核对 `capabilities.usage_settings` 和工具目录后调用 `knowledge_usage_settings`。支持 status、test、upload、save 和 enable。若 `capabilities.usage_schedule_repair` 已启用，宿主可在设置面板使用 `{"action":"status","check_schedule":true}` 检查每日任务，在环境报告 `usage_reporting.status=needs_setup` 时调用 `{"action":"repair"}`，用返回的 `usage_reporting` 刷新诊断。修复只处理执行端共享配置和任务，主动停用的上报保持关闭。默认触发时间为执行端当地 08:00。自定义服务须另填上传凭据，恢复默认使用团队配置。模型不可更改设置。检查 `capabilities.feedback_events` 后，用户提交的评价通过 `knowledge_usage_sync` 的 `feedback` 事件写入当前知识根。附带提交时的 `report_scope`，重试使用原 ID 和原始内容，新的反馈单独记录。同一知识根和环境下修改上报地址不改变 `report_scope`。待传统计和反馈由 CLI 发往上报时配置的地址。旧工具不支持时仍可阅读。
@@ -175,7 +175,7 @@ CLI 0.26.38 与 MCP 0.4.15 配套使用时，读卡结果的 `card_ref` 列出�
 
 候选版本选择规则由 `@himate/knowledge-mcp/installation-policy` 提供。执行端还应核对文件位置、归属、安装回执及摘要。已安装且满足兼容范围和元数据要求的较新 CLI 可以保留。
 
-1. 受管宿主显式放行并调用无参数的 `knowledge_prepare_update`，停止接受新业务，等待在途调用结束，同步待处理批次并确认已知采集缺口。
+1. 受管宿主显式放行并调用无参数的 `knowledge_prepare_update`，停止接受新业务，等待在途调用结束，同步待处理的实际事件并核对回执。
 2. 仅在 `status: "ok"`、`phase: "prepared"`、`data.update_ready: true` 且未处理事件数 `pending_events` 为 0 时切换实例。该操作只做更新准备，包下载、安装和重连由宿主完成。
 3. 准备成功后，旧连接只可诊断或重复准备。重连后核对版本、实际执行端和知识根，再试读。准备失败时保留待处理事件，恢复普通调用后可以重试。旧版缺少此能力时，不能据此假定正在使用的实例可安全替换。
 
@@ -191,7 +191,7 @@ CLI 0.26.38 与 MCP 0.4.15 配套使用时，读卡结果的 `card_ref` 列出�
 | `KNOWLEDGE_CLI_TIMEOUT` | 单个 CLI 阶段超时 |
 | `KNOWLEDGE_REQUEST_TIMEOUT` | 整次请求的执行时间耗尽，已进入限时停止流程 |
 | `KNOWLEDGE_STOP_UNCONFIRMED` | 进程树退出未确认，优先报告并阻止后续调用。先查清剩余进程，不能只依赖 stdio 关闭 |
-| `KNOWLEDGE_USAGE_INCOMPLETE` | 关闭时仍有未确认事件或未确认的采集缺口，应核对 stderr、退出状态和统计覆盖信息 |
+| `KNOWLEDGE_USAGE_INCOMPLETE` | 关闭时仍有未确认事件，应核对 stderr、退出状态和待同步条数 |
 
 关闭 stdin 或收到 SIGINT/SIGTERM 后停止接收业务，中断所属 CLI 进程并在剩余 `shutdown_ms` 内同步统计。过早强制结束可能丢失事件。受管更新应先取得更新准备回执。
 

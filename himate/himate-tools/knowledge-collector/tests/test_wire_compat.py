@@ -97,7 +97,7 @@ def test_cli_http_sender_receives_exact_ack_deduplication_and_partial_coverage(p
             summary = json.load(response)
         assert summary["totals"] == {"searches": 6, "empty_searches": 2, "reads": 4, "citations": 1}
         assert summary["state"] == "partial"
-        assert summary["coverage"] == {"citations": "partial", "incomplete": True}
+        assert summary["coverage"] == {"citations": "partial", "incomplete": False}
         assert len(summary["sources"]) == 2
         assert token not in json.dumps(summary, ensure_ascii=False)
     finally:

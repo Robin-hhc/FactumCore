@@ -1,7 +1,7 @@
 {
   "assets": {
     "runtime/governance/framework.lock.yaml": {
-      "sha256": "b68932a64d02c1834609962caf7901164c27812fe5640b67a4e86a3285bfd00f"
+      "sha256": "4992bf6d81446de3188cdba5d22788ff7210f51553a384027cfb0be2c7a40e89"
     }
   },
   "entrypoints": {
@@ -14,7 +14,7 @@
       "sha256": "e4ae118eb0ebc99af582721a0ea74d1acaf24ac25b49f381c70911ac0708bb13"
     },
     "himate_knowledge/cli.py": {
-      "sha256": "8826ebebf5cd5fcedc7650e25df39eadc808ca16ad82a93cb4c4a043e9340f49"
+      "sha256": "7d39eddaa626a853197cb1df7ae0b38b8d83ce6b8dc5abaf340a603f03e63b01"
     },
     "himate_knowledge/command_install.py": {
       "sha256": "e485fe25c7324ea4a54dd4f7949cc954c8690a82d1d66ebf6613bf28a89c5107"
@@ -35,7 +35,7 @@
       "sha256": "3123e8807100adfadc8c27f0ab03169c771ee00083a2493055a2608ef93adf0c"
     },
     "himate_knowledge/usage.py": {
-      "sha256": "05123e42dcbcab70e4f77fccbc2bb5e90ad34ccfa4ce73eee0e69c908bd33d50"
+      "sha256": "29e4f272c976c2d13caec306095ffe816faf9b9a482c6b705abd7dd4e242a38a"
     },
     "himate_knowledge/usage_collection_protocol.py": {
       "sha256": "88fc31b6c207835acc8af9c5203f6559b9e1ef5fb5d83a45d313256476e8d559"
@@ -47,7 +47,7 @@
       "sha256": "090a96a395fa84ae7516fc4595c0f46094b8be6796d78151c0e59b615e8f1ce2"
     },
     "himate_knowledge/usage_reporting.py": {
-      "sha256": "56fc199ea7130fa5ffb39392312479d92276c82bd8d32f45c017e275f7877fbf"
+      "sha256": "ba1b4a458175bf91193e48e1c2088ffdcadf5ad7ca6788ea8d617258ad18792b"
     },
     "himate_knowledge/usage_schedule.py": {
       "sha256": "cefd11d1b0bab5a48bceab31cc231d3e13ef9598371eb9a999f36e708ed6808b"
@@ -66,5 +66,5 @@
     }
   },
   "schema_version": "1.1",
-  "version": "0.26.47"
+  "version": "0.26.48"
 }

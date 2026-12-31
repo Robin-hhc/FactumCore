@@ -3,7 +3,7 @@
 | 相对本目录的位置 | 用途 |
 |---|---|
 | `knowledge.sqlite` | 正式卡的检索索引、关联查询与发布视图 |
-| `usage.sqlite`、`usage-gap-*` | 本库的使用统计、事件去重记录和统计缺口标记，独立于可重建的索引 |
+| `usage.sqlite` | 本库的使用统计、知识卡反馈和事件去重记录，独立于可重建的索引 |
 | `ingest/parsed/` | 全文转换和阅读缓存 |
 | `ingest/latest.json` | 最近的入库回执 |
 | `query/`、`patrol/` | 查询产物与巡检汇总 |

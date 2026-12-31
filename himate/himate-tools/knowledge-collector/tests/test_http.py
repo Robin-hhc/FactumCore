@@ -124,7 +124,8 @@ def test_same_revision_conflicting_counts_are_atomic_and_metadata_can_change(rec
     assert request(receiver, "/api/ingest", metadata)[0] == 200
     summary = request(receiver, "/api/summary", token=False)[1]
     assert summary["totals"]["searches"] == 10
-    assert summary["coverage"]["incomplete"] is True
+    assert summary["coverage"]["incomplete"] is False
+    assert summary["state"] == "ready"
     assert summary["rankings"]["reads"][0]["title"] == "New title"
 
 
@@ -416,6 +417,28 @@ def test_daily_snapshots_combine_copies_but_not_folders_or_environments(receiver
     assert len(usage["sources"]) == 3
     assert [(v["knowledge_base_id"], v["reads"]) for v in usage["rankings"]["reads"]] == [
         ("WiFi 协议", 18), ("WiFi 协议二", 3)]
+
+
+def test_legacy_placeholders_never_create_activity_or_csv_rows(receiver):
+    yesterday = (datetime.now(timezone(timedelta(hours=8))).date() - timedelta(days=1)).isoformat()
+    old = snapshot(revision=0, day=yesterday, searches=0, reads=0, citations=0)
+    old["totals"]["empty_searches"] = 0
+    old["cards"] = []
+    old["coverage"] = {"citations": "unobserved", "incomplete": True}
+    assert request(receiver, "/api/ingest", old)[0] == 200
+    assert not request(receiver, "/api/ingest", old)[1]["applied"]
+    empty = request(receiver, "/api/summary")[1]
+    assert empty["state"] == "not_recorded" and empty["sources"] == empty["knowledge_bases"] == []
+    assert request(receiver, "/api/ingest", snapshot())[0] == 200
+    old["source"]["revision"] = 1
+    assert request(receiver, "/api/ingest", old)[0] == 200
+    assert not request(receiver, f"/api/summary?start={yesterday}&end={yesterday}")[1]["sources"]
+    usage = request(receiver, "/api/summary")[1]
+    assert usage["state"] == "ready" and len(usage["sources"]) == 1
+    assert usage["totals"] == snapshot()["totals"]
+    rows = list(csv.reader(io.StringIO(request(receiver, "/api/export.csv")[1])))
+    assert "已知缺口" not in rows[0] and len(rows) == 2 and len(rows[0]) == len(rows[1])
+    assert "采集缺口" not in request(receiver, "/")[1]
 
 
 def test_only_active_sources_contribute_status_to_selected_days(receiver):

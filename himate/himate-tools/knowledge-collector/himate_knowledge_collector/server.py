@@ -151,6 +151,10 @@ def _snapshot_rows(db, selection, args, order=""):
              "LEFT JOIN folder_sources f USING(environment,store_id,root_key) " + order)
     for body, received, folder in db.execute(query, args):
         value = json.loads(body)
+        # Older clients emitted an empty day for a lost event. Its revision
+        # could later increase when another day was used. It is never activity.
+        if not any(value["totals"].values()):
+            continue
         if folder:
             value.update(knowledge_base_id=folder, knowledge_base_name=folder)
         yield value, received
@@ -183,8 +187,8 @@ def _ingest(directory, payload):
         elif previous and previous[0] == revision:
             db.execute("UPDATE snapshots SET received_at=? WHERE knowledge_base_id=? AND environment=? "
                        "AND store_id=? AND root_key=? AND day=?", (received, *identity))
-        # Source health is metadata. A delayed old day cannot reset a newer
-        # source identity or clear an already reported collection gap.
+        # Keep the legacy NOT NULL column inert. Preserve the original wire
+        # snapshot and digest so old clients can safely retry their uploads.
         db.execute("""INSERT INTO sources VALUES(?,?,?,?,?,?,?,?,?,?)
             ON CONFLICT(knowledge_base_id,environment,store_id,root_key) DO UPDATE SET
             revision=MAX(sources.revision,excluded.revision),
@@ -192,9 +196,9 @@ def _ingest(directory, payload):
             recorded_since=MIN(sources.recorded_since,excluded.recorded_since),
             citations=CASE WHEN sources.citations='observed' OR excluded.citations='observed'
                           THEN 'observed' ELSE 'unobserved' END,
-            incomplete=MAX(sources.incomplete,excluded.incomplete),received_at=excluded.received_at""",
+            incomplete=0,received_at=excluded.received_at""",
             (*identity[:4], revision, label, recorded,
-             value["coverage"]["citations"], int(value["coverage"]["incomplete"]), received))
+             value["coverage"]["citations"], 0, received))
         db.commit()
     return {"status": "ok", "knowledge_base_id": value["knowledge_base_id"], "environment": identity[1],
             "source": {"store_id": identity[2], "root_key": identity[3], "revision": revision},
@@ -243,7 +247,7 @@ def _selection(knowledge, environment):
 
 def _catalog(db):
     rows = db.execute("""SELECT knowledge_base_id, environment, name, MAX(received_at)
-        FROM (SELECT knowledge_base_id, environment, name, received_at FROM sources
+        FROM (SELECT knowledge_base_id, environment, name, received_at FROM sources WHERE revision>0
               UNION ALL
               SELECT knowledge_base_id, environment, name, received_at FROM feedback_events)
         GROUP BY knowledge_base_id, environment ORDER BY name, knowledge_base_id""")
@@ -256,7 +260,10 @@ def _aggregate(rows, start, days):
     daily = {(start + timedelta(days=i)).isoformat(): {"date": (start + timedelta(days=i)).isoformat(),
               **dict.fromkeys(METRICS, 0)} for i in range(days)}
     totals, cards = dict.fromkeys(METRICS, 0), {}
+    active = set()
     for value, _ in rows:
+        active.add((value["knowledge_base_id"], value["environment"], value["source"]["store_id"],
+                    value["source"]["root_key"]))
         for metric in METRICS:
             count = value["totals"][metric]
             totals[metric] += count
@@ -268,7 +275,7 @@ def _aggregate(rows, start, days):
                 "reads": 0, "citations": 0})
             current["reads"] += card["reads"]
             current["citations"] += card["citations"]
-    return list(daily.values()), totals, cards
+    return list(daily.values()), totals, cards, active
 
 
 def _summary(directory, query):
@@ -278,34 +285,29 @@ def _summary(directory, query):
         db.execute("BEGIN")
         window = (*args, start.isoformat(), end.isoformat())
         rows = _snapshot_rows(db, selection + " AND day BETWEEN ? AND ?", window)
-        daily, totals, cards = _aggregate(rows, start, (end - start).days + 1)
+        daily, totals, cards, active = _aggregate(rows, start, (end - start).days + 1)
         source_rows = db.execute("SELECT knowledge_base_id,environment,store_id,root_key,revision,name,"
-                                 "recorded_since,citations,incomplete,received_at FROM sources WHERE "
-                                 + selection + """ AND EXISTS (
-                                   SELECT 1 FROM snapshots s WHERE s.knowledge_base_id=sources.knowledge_base_id
-                                   AND s.environment=sources.environment AND s.store_id=sources.store_id
-                                   AND s.root_key=sources.root_key AND s.day BETWEEN ? AND ?)
-                                 ORDER BY received_at DESC""", window).fetchall()
+                                 "recorded_since,citations,received_at FROM sources WHERE "
+                                 + selection + " ORDER BY received_at DESC", args).fetchall()
         catalog = _catalog(db)
     sources = [{"knowledge_base_id": row[0], "environment": row[1], "store_id": row[2], "root_key": row[3],
                 "revision": row[4], "knowledge_base_name": row[5], "recorded_since": row[6],
-                "coverage": {"citations": row[7], "incomplete": bool(row[8])}, "last_received_at": row[9]}
-               for row in source_rows]
+                "coverage": {"citations": row[7], "incomplete": False}, "last_received_at": row[8]}
+               for row in source_rows if row[:4] in active]
     observed = any(source["coverage"]["citations"] == "observed" for source in sources)
     unobserved = any(source["coverage"]["citations"] == "unobserved" for source in sources)
     citation_coverage = "partial" if observed and unobserved else "observed" if observed else "unobserved"
-    incomplete = any(source["coverage"]["incomplete"] for source in sources)
     if not observed:
         for day in daily:
             day["citations"] = None
     rankings = {metric: sorted((card for card in cards.values() if card[metric]),
                                key=lambda card: (-card[metric], card["knowledge_base_id"], card["card_id"]))[:10]
                 for metric in ("reads", "citations")}
-    return {"schema_version": "1.0", "state": "partial" if incomplete or citation_coverage == "partial"
+    return {"schema_version": "1.0", "state": "partial" if citation_coverage == "partial"
             else "ready" if sources else "not_recorded",
             "timezone": "+08:00", "window": {"start_date": start.isoformat(), "end_date": end.isoformat()},
             "totals": totals, "daily": daily, "rankings": rankings, "sources": sources,
-            "coverage": {"citations": citation_coverage, "incomplete": incomplete},
+            "coverage": {"citations": citation_coverage, "incomplete": False},
             "last_received_at": sources[0]["last_received_at"] if sources else None,
             "knowledge_bases": catalog}
 
@@ -322,7 +324,7 @@ def _csv_export(directory, query):
     selection, args = _selection(knowledge, environment)
     stream = io.StringIO(newline="")
     writer = csv.writer(stream)
-    writer.writerow(("知识库ID", "知识库", "环境", "统计源", "日期", "检索", "空检索", "读取", "引用", "引用观测", "已知缺口", "接收时间"))
+    writer.writerow(("知识库ID", "知识库", "环境", "统计源", "日期", "检索", "空检索", "读取", "引用", "引用观测", "接收时间"))
     with closing(_database(directory)) as db:
         rows = _snapshot_rows(db, selection + " AND day BETWEEN ? AND ?",
                               (*args, start.isoformat(), end.isoformat()),
@@ -330,8 +332,7 @@ def _csv_export(directory, query):
         for value, received in rows:
             writer.writerow([_csv_field(item) for item in (value["knowledge_base_id"], value["knowledge_base_name"],
                 value["environment"], value["source"]["store_id"] + ":" + value["source"]["root_key"], value["day"],
-                *(value["totals"][metric] for metric in METRICS), value["coverage"]["citations"],
-                value["coverage"]["incomplete"], received)])
+                *(value["totals"][metric] for metric in METRICS), value["coverage"]["citations"], received)])
     return "\ufeff" + stream.getvalue()
 
 

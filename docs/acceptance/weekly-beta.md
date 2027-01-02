@@ -88,7 +88,7 @@ python control/dev/beta/registry.py --root "$REG" --verdaccio "$V" --port "$PORT
 
 历史迁移专项从 `factumcore-legacy.zip` 解压得到的 `himate/himate-tools` 中用 `npm pack --ignore-scripts --pack-destination "$W"` 生成一次普通 CLI 0.26.22 包。两种部署的升级组都将同一文件用 `--legacy-cli "$W/himate-knowledge-cli-0.26.22.tgz"` 追加到带 `--next` 的命令，检查 `registry.json` 中的 `legacyCli` 与包摘要。该时期的知识 MCP 内置于旧宿主，不能补造一个上周的 MCP 放入历史现场。
 
-在 `registry.json` 变成 `ready` 后按[宿主恢复步骤 3–5](../../dev/beta/HOSTS.md)设置本轮源、映射、安装账户、能力包和模型。软件源只用隔离回环地址。Windows 格须从 Linux 对端实际访问同一地址，核对安装请求确实到达测试源。不得往公司或公共源发布测试包。使用实际 Terra 会话、实际 npm 下载、`setup --with-mcp` 和真实 doctor。记录模型 ID 与请求、执行端、工具安装路径和实际版本，报告内隐去凭据、个人目录及无关会话。
+在 `registry.json` 变成 `ready` 后按[宿主恢复步骤 3–5](../../dev/beta/HOSTS.md)设置本轮源、映射、安装账户、能力包和模型。软件源只用隔离回环地址。Windows 格须从 Linux 对端实际访问同一地址，核对安装请求确实到达测试源。不得往公司或公共源发布测试包。使用实际 DSH 会话、实际 npm 下载、`setup --with-mcp` 和真实 doctor。记录模型 ID 与请求、执行端、工具安装路径和实际版本，报告内隐去凭据、个人目录及无关会话。
 
 ### 先安装，再核对升级和恢复
 
@@ -273,7 +273,7 @@ node node_modules/jest/bin/jest.js --runInBand --silent --runTestsByPath src/ser
 
 ## 真实业务主线与分支
 
-四组均执行。用正常 OpenFlow 会话和事先选定的 Terra 模型。给模型业务问题，不附判据和预期答案。串行执行，工具拒绝、模型错误、人工补救单独记录。先完成不改变材料的检查。每组在 Linux 上生成独立夹具，`F` 指向该组 `fixtures`。A 只保留 busy 卡及对应原始材料，B 含 11 张历史卡。各自的 code 和 library 是独立 Git 根，使用仅本地的 `origin/master` 基准引用，没有推送地址。
+四组均执行。用正常 OpenFlow 会话，按 [DSH 测试配置](../README.md#dsh-测试配置)统一使用 `dsh-cli` 和 `deepseek-flash`。给模型业务问题，不附判据和预期答案。串行执行，工具拒绝、模型错误、人工补救单独记录。先完成不改变材料的检查。每组在 Linux 上生成独立夹具，`F` 指向该组 `fixtures`。A 只保留 busy 卡及对应原始材料，B 含 11 张历史卡。各自的 code 和 library 是独立 Git 根，使用仅本地的 `origin/master` 基准引用，没有推送地址。
 
 | 顺序及用例 | 操作或给模型的输入 | 必须看见的证据 |
 |---|---|---|

@@ -65,7 +65,13 @@ function loadConfig(filename) {
   if (config.allowMissingKnowledgeTools === true && config.legacyKnowledgeOverride === true) {
     throw new Error('Cold installation cannot use a legacy toolkit override');
   }
-  for (const name of ['site', 'home', 'data', 'executionHome', 'python', 'toolkit', 'npmBin', 'codexLauncher', 'stateFile', 'stopFile']) {
+  // A DSH-only host needs no Codex install. Existing explicit Codex fixtures
+  // still launch without DSH, including old-version compatibility cells.
+  if (config.dshLauncher !== undefined && (config.codexLauncher !== undefined || config.codexHome !== undefined)) {
+    throw new Error('Choose either dshLauncher or a legacy Codex configuration');
+  }
+  const launcher = config.codexLauncher === undefined ? 'dshLauncher' : 'codexLauncher';
+  for (const name of ['site', 'home', 'data', 'executionHome', 'python', 'toolkit', 'npmBin', launcher, 'stateFile', 'stopFile']) {
     if (typeof config[name] !== 'string' || !path.isAbsolute(config[name])) throw new Error(`${name} must be an absolute path`);
     config[name] = path.resolve(config[name]);
   }
@@ -90,9 +96,10 @@ function loadConfig(filename) {
   config.runWork = registeredWork(config.home);
   const platformDirs = ['local', 'roaming', 'state'];
   if (config.runWork) platformDirs.push('tmp', 'npm-cache', 'pip-cache');
+  if (config.dshLauncher) platformDirs.push('dsh');
   for (const writable of [config.home, config.data, config.stateFile, config.stopFile,
     ...platformDirs.map(name => path.join(config.home, 'platform-data', name))]) rejectLinkedAncestors(writable);
-  for (const file of [path.join(config.site, 'src/master/master.js'), config.python, config.codexLauncher,
+  for (const file of [path.join(config.site, 'src/master/master.js'), config.python, config[launcher],
     ...(config.allowMissingKnowledgeTools === true ? [] : [path.join(config.toolkit, 'knowledge.py')])]) {
     if (!fs.statSync(file).isFile()) throw new Error(`Required file is missing: ${file}`);
   }
@@ -114,8 +121,14 @@ function environment(config, inherited = process.env) {
   if (lab && !prior.split(path.delimiter).includes(lab)) {
     env.GIT_CEILING_DIRECTORIES = prior ? lab + path.delimiter + prior : lab;
   }
-  const codexHome = config.codexHome || inherited.CODEX_HOME || path.join(os.homedir(), '.codex');
   stripInherited(env, config.runWork);
+  if (config.dshLauncher) {
+    env.DSH_CLI_PATH = config.dshLauncher;
+    env.DSH_HOME = path.join(config.home, 'platform-data', 'dsh');
+  } else {
+    env.CODEX_HOME = config.codexHome || inherited.CODEX_HOME || path.join(os.homedir(), '.codex');
+    env.CODEX_CLI_PATH = config.codexLauncher;
+  }
   if (config.runWork) {
     const platform = path.join(config.home, 'platform-data');
     env.TMPDIR = env.TMP = env.TEMP = path.join(platform, 'tmp');
@@ -134,7 +147,6 @@ function environment(config, inherited = process.env) {
     LOCALAPPDATA: path.join(config.home, 'platform-data', 'local'),
     APPDATA: path.join(config.home, 'platform-data', 'roaming'),
     XDG_STATE_HOME: path.join(config.home, 'platform-data', 'state'),
-    CODEX_HOME: codexHome, CODEX_CLI_PATH: config.codexLauncher,
     HIMATE_KNOWLEDGE_PYTHON: config.python,
     NPM_CONFIG_PREFIX: config.npmPrefix,
     PYTHONUTF8: '1', PYTHONDONTWRITEBYTECODE: '1',
@@ -167,6 +179,7 @@ function start(config, filename, beforeMaster) {
   stripInherited(process.env, config.runWork);
   Object.assign(process.env, resolved);
   const runDirs = config.runWork ? [resolved.TMPDIR, resolved.NPM_CONFIG_CACHE, resolved.PIP_CACHE_DIR] : [];
+  if (config.dshLauncher) runDirs.push(resolved.DSH_HOME);
   for (const directory of [config.home, config.data, config.executionHome, process.env.LOCALAPPDATA, process.env.APPDATA, process.env.XDG_STATE_HOME, path.dirname(config.stateFile), ...runDirs]) fs.mkdirSync(directory, { recursive: true });
   process.chdir(config.site);
   const state = { schemaVersion: 1, pid: process.pid, status: 'starting', config: path.resolve(filename), url: `http://${config.host}:${config.port}`, home: config.home, startedAt: new Date().toISOString() };

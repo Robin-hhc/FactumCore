@@ -102,11 +102,11 @@ python dev/acceptance.py freeze --run <run-id>
 
 ### 3. 配置实际运行时
 
-本机运行配置 `runtime.json` 放报告目录，不能提交凭据。格式为 `schemaVersion: 1`，包含本轮 work 目录 `runRoot`、报告目录 `reportRoot`、实际宿主 `baseUrl`、OpenFlow home `runtimeHome`；可指定 `expectedModel` 和 `expectedCliVersion` 核对真实模型及 harness/CLI 版本。当前原生采证读取该 home 内本轮会话的 `runtime/codex` 元数据，其他 harness 需另留对应原生证据，不能将配置值当作实际调用证明。路径使用本轮绝对路径，不沿用历史端口或会话 ID。Knowledge CLI、能力包及依赖版本另按执行端实际命令和环境诊断核实。
+真实模型验收默认使用 DSH CLI。先在本轮隔离宿主的正式角色设置中为作者、独立 reviewer 和需要的后台角色选择 `dsh-cli`，检查认证、权限和工具。驱动只核对证据，不会切换角色、账户或权限。只记录认证类型，不保存密钥或 OAuth 内容。
 
-准备时已知道宿主，可将 `--base-url <实际origin>`、`--runtime-home <OpenFlow-home绝对路径>` 一起加在 `prepare` 命令上，同时按需传 `--expected-model <实际模型ID>`、`--expected-cli-version <harness-CLI版本>` 自动写配置；否则准备后创建相同字段的本机 JSON。`runRoot` 是 `<测试根>/runs/<run-id>/work`，不是其上级运行目录；`reportRoot` 是 `<测试根>/reports/<run-id>`。不把运行配置放进模型工作区。
+将本机 `runtime.json` 放在报告目录，使用 `schemaVersion: 1`，填写 `runRoot`（`<测试根>/runs/<run-id>/work`）、`reportRoot`（`<测试根>/reports/<run-id>`）、实际宿主 `baseUrl` 和 OpenFlow home `runtimeHome`。准备时已知道宿主，可在 `prepare` 时一起传 `--base-url <实际origin>` 和 `--runtime-home <OpenFlow-home绝对路径>` 自动生成配置。不要提交凭据或把配置放进模型工作区。
 
-通过正式角色设置配置作者、独立 reviewer 和必要后台角色，再检查运行时、认证方式、权限及工具。驱动不擅自修改角色、账户或权限。只记录认证类型，不保存密钥/OAuth 内容。
+`expectedAdapter`（`--expected-adapter`）省略时按 `dsh-cli` 采证，模型默认核对 `deepseek-flash`。可用 `expectedModel`（`--expected-model`）指定对照模型。DSH 的最新观察与终态快照须一致，追问后需重新采集。重验历史 Codex 用例时显式选择 `codex-cli` 并核对实际角色设置。驱动不会在两套证据之间自动回退。
 
 ### 4. 真实执行并持续采证
 
@@ -148,7 +148,17 @@ node dev/acceptance/openflow.cjs index --config <runtime.json绝对路径> --cas
 python dev/acceptance.py audit --run <run-id> --case cross-domain-split --entry direct
 ```
 
-index 仅核对正式发布读回及查询，不由验收员补做 reindex/refresh 来掩盖工作流遗漏；治理自己执行的刷新另留业务回执。native 要有实际非空 session/turn 和角色对应，不能只核对配置值。真实在 P4 前安全暂缓时，不伪造未发生的 reviewer/P4/P5；有完整终态且确实没有独审或发布的轮次，如实记录 coder 及其实际路径，另由验收审阅者独立判断暂缓质量。索引核对保留实际被搜索的范围，退役卡未做 title search 时不要声称全卡搜索通过。audit 生成独立机械核验 JSON，检查可机械确认的输入/产物/引用/保护范围；它不决定事实含义、分卡是否合理或历史入口的完整语义。这些仍由独立验收审阅者阅读源材料判定。
+`watch` 到达终态后与 `native` 使用同一套采证逻辑，结果写入 `native/provenance.json`。
+
+DSH 采证会记录终态快照的 SHA256。汇总质量维度的 PASS 时，`report` 会核对 `observer/latest.json` 和 `observer/final.json` 是否都与采证时的快照一致。追问后若观察超时或快照已更新，需重新运行 `watch` 到终态并完成采证，才能使用本轮结果。
+
+- DSH 从 `observer/final.json` 确认本轮会话、工作区、角色及调用时段。每次作者和审阅者调用都要在相应 UTC 日期的 `<runtimeHome>/logs/agent-performance-YYYY-MM-DD.jsonl` 中找到唯一对应的成功响应，核对 invocation ID、适配器、进程启动、会话初始化和首次输出。只摘录匹配的字段和行摘要到 `calls`，不复制整份日志。缺少、重复或错配时保留现场核查。若宿主尚未写完日志，待写入完成后可单独重跑 `native`。
+- DSH 的 `modelVerified` 核对 OpenFlow worker 在实际调用时记录的请求模型，无法证明服务端最终路由。性能日志不含原生会话 ID 或 CLI 版本。填写质量报告的模型栏时，按角色列出 OpenFlow 调用 ID 和对应的 `calls` 记录，原生 session/turn 注明“DSH 未提供”。请在宿主执行端用同一可执行文件运行 `dsh --version`，单独记录路径和版本。若显式要求 `expectedCliVersion`（`--expected-cli-version`），当前 DSH 日志不足以自动证明版本，`provenanceVerified` 会为假。不要把手工记录填作自动采证结果。
+- Codex 从 `<runtimeHome>/runtime/codex` 读取本会话各角色的原生 session、turn 和 CLI 版本，核对指定的模型和版本。Knowledge CLI、能力包及依赖版本均另按执行端实际命令和环境诊断核实。
+
+真实在 P4 前安全暂缓时，不伪造未发生的 reviewer/P4/P5。有完整终态且确实没有独审或发布的轮次，如实记录 coder 及其实际路径，另由验收审阅者独立判断暂缓质量。
+
+index 仅核对正式发布读回及查询，不由验收员补做 reindex/refresh 来掩盖工作流遗漏。治理自己执行的刷新另留业务回执。索引核对保留实际被搜索的范围，退役卡未做 title search 时不要声称全卡搜索通过。audit 生成独立机械核验 JSON，检查可机械确认的输入/产物/引用/保护范围。事实含义、分卡是否合理或历史入口的完整语义仍由独立验收审阅者阅读源材料判定。
 
 ### 5. 独立评分和报告
 

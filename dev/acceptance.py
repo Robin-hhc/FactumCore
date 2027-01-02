@@ -170,9 +170,12 @@ def populate_cases(args, run, report, cases, manifest):
                   "cases": {key: {"status": "NOT_RUN", "evidence": [], "notes": ""} for key in STABILITY_IDS}})
     if args.base_url:
         runtime = {"schemaVersion": 1, "runRoot": str(run / "work"), "reportRoot": str(report),
-                   "baseUrl": args.base_url, "runtimeHome": str(Path(args.runtime_home).resolve())}
+                   "baseUrl": args.base_url, "runtimeHome": str(Path(args.runtime_home).resolve()),
+                   "expectedAdapter": args.expected_adapter}
         if args.expected_model:
             runtime["expectedModel"] = args.expected_model
+        elif args.expected_adapter == "dsh-cli":
+            runtime["expectedModel"] = "deepseek-flash"
         if args.expected_cli_version:
             runtime["expectedCliVersion"] = args.expected_cli_version
         write_new(report / "runtime.json", runtime)
@@ -308,6 +311,22 @@ def summary(report, manifest, at):
         evidence = report / "cases" / identity / "entries" / entry
         if round_id:
             evidence = evidence / "rounds" / round_id
+        if row and any(row["dimensions"][key]["status"] == "PASS" for key in DIMENSIONS):
+            final_file = evidence / "observer/final.json"
+            native_file = evidence / "native/provenance.json"
+            frozen_file = evidence / "freeze.json" if round_id else report / "freeze.json"
+            native = read(native_file) if native_file.is_file() else {}
+            if (not frozen_file.is_file() or not final_file.is_file()
+                    or not read(final_file).get("observation", {}).get("terminalNoActivity")
+                    or not native.get("provenanceVerified")):
+                raise ValueError("PASS requires frozen inputs, actual terminal host observation and native model provenance")
+            if native.get("expectedAdapter") == "dsh-cli":
+                latest_file = evidence / "observer/latest.json"
+                lab.no_links(latest_file)
+                observed_digest = native.get("observationSha256")
+                if (not latest_file.is_file() or observed_digest != lab.digest(final_file)
+                        or observed_digest != lab.digest(latest_file)):
+                    raise ValueError("DSH provenance must match the latest and final observations; refresh watch and native")
         for key in DIMENSIONS:
             item = row["dimensions"][key] if row else {"status": "NOT_RUN", "evidence": []}
             if item["status"] not in STATUSES:
@@ -315,13 +334,6 @@ def summary(report, manifest, at):
             if item["status"] == "PASS":
                 if not row.get("reviewer") or not item.get("evidence") or not (evidence / "after/snapshot.json").is_file():
                     raise ValueError("PASS requires a named independent reviewer, evidence and after snapshot")
-                final_file = evidence / "observer/final.json"
-                native_file = evidence / "native/provenance.json"
-                frozen_file = evidence / "freeze.json" if round_id else report / "freeze.json"
-                if (not frozen_file.is_file() or not final_file.is_file()
-                        or not read(final_file).get("observation", {}).get("terminalNoActivity")
-                        or not native_file.is_file() or not read(native_file).get("provenanceVerified")):
-                    raise ValueError("PASS requires frozen inputs, actual terminal host observation and native model provenance")
                 for reference in item["evidence"]:
                     path = Path(reference)
                     path = path if path.is_absolute() else report / path
@@ -460,6 +472,7 @@ def main(argv=None):
     preparing.add_argument("--cases", nargs="+")
     preparing.add_argument("--base-url")
     preparing.add_argument("--runtime-home")
+    preparing.add_argument("--expected-adapter", choices=("dsh-cli", "codex-cli"), default="dsh-cli")
     preparing.add_argument("--expected-model")
     preparing.add_argument("--expected-cli-version")
     finishing = commands.add_parser("finish", allow_abbrev=False,

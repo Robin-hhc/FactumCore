@@ -17,7 +17,8 @@ function fixture(t, entry = 'direct') {
   const temporary = fs.mkdtempSync(path.join(os.tmpdir(), 'factum-acceptance-host-'));
   t.after(() => fs.rmSync(temporary, { recursive: true, force: true }));
   const config = { schemaVersion: 1, runRoot: path.join(temporary, 'run'), reportRoot: path.join(temporary, 'report'),
-    runtimeHome: path.join(temporary, 'host'), baseUrl: 'http://127.0.0.1:1', expectedModel: 'test-model', expectedCliVersion: 'test-cli' };
+    runtimeHome: path.join(temporary, 'host'), baseUrl: 'http://127.0.0.1:1',
+    expectedAdapter: 'codex-cli', expectedModel: 'test-model', expectedCliVersion: 'test-cli' };
   const ctx = driver.context(config, 'scope-split', entry);
   write(path.join(ctx.library, 'docs-raw', 'input.md'), '# Source\nFact');
   write(path.join(ctx.library, '.build', 'README.md'), 'Template');
@@ -120,7 +121,8 @@ test('config rejects relative, overlapping, credentialed and non-http locations'
   assert.equal(driver.loadConfig(f.configFile).expectedModel, 'test-model');
   for (const bad of [
     { runRoot: 'relative' }, { reportRoot: f.config.runRoot }, { baseUrl: 'http://user:secret@localhost:88' },
-    { baseUrl: 'file:///tmp' }, { baseUrl: 'http://localhost:80?token=secret' }, { apiKey: 'secret' }
+    { baseUrl: 'file:///tmp' }, { baseUrl: 'http://localhost:80?token=secret' }, { apiKey: 'secret' },
+    { expectedAdapter: 'unknown' }, { expectedAdapter: null }
   ]) { json(f.configFile, { ...f.config, ...bad }); assert.throws(() => driver.loadConfig(f.configFile)); }
   json(f.configFile, { ...f.config, baseUrl: 'https://explicit-linux-proxy.example' });
   assert.equal(driver.loadConfig(f.configFile).baseUrl, 'https://explicit-linux-proxy.example');
@@ -474,7 +476,127 @@ test('P3/P4 changes preserve every content version instead of overwriting a reje
   assert.equal(fs.readFileSync(a.archived, 'utf8'), '# First draft');
   assert.equal(fs.readFileSync(b.archived, 'utf8'), '# Corrected draft');
 });
-test('native proof reads only this conversation and exports metadata, never raw credentials or session text', t => {
+function dshFixture(t, entry = 'direct') {
+  const f = fixture(t, entry);
+  delete f.config.expectedAdapter;
+  delete f.config.expectedCliVersion;
+  f.config.expectedModel = 'deepseek-flash';
+  json(f.configFile, f.config);
+  const invocations = (entry === 'query' ? ['coder'] : ['coder', 'reviewer']).map(aiId => ({
+    id: 'inv_' + aiId, convId: f.id, aiId, status: 'succeeded',
+    startedAt: '2026-01-01T23:59:59.000Z', finishedAt: '2026-01-02T00:00:10.000Z'
+  }));
+  const rows = invocations.map(item => ({ invocationId: item.id, status: 'ok', scope: 'response',
+    provider: 'deepseek', adapter: 'dsh-cli', model: 'deepseek-flash', time: '2026-01-02T00:00:01.000Z',
+    spawnMs: 10, initMs: 200, firstKind: 'thinking', firstMs: 900, elapsedMs: 1500 }));
+  const log = records => write(path.join(f.config.runtimeHome, 'logs', 'agent-performance-2026-01-02.jsonl'),
+    records.map(row => JSON.stringify(row)).join('\n') + '\n');
+  return { ...f, invocations, rows, log };
+}
+test('default DSH proof matches terminal invocations across midnight without copying the host log', async t => {
+  const f = dshFixture(t);
+  assert.equal(driver.loadConfig(f.configFile).expectedAdapter, 'dsh-cli');
+  await server(t, f, call => observationApi(f, call, { invocations: f.invocations }));
+  f.launched();
+  f.log([{ ...f.rows[0], invocationId: 'other', model: 'PRIVATE_OTHER' },
+    { ...f.rows[0], scope: 'private', model: 'PRIVATE_CHAT' }, { ...f.rows[0], status: 'error' },
+    { ...f.rows[0], apiKey: 'DO_NOT_COPY', tag: 'PRIVATE_TAG' }, f.rows[1]]);
+  const { native } = await driver.watch(f.ctx, { minutes: 0.1, pollMs: 1 });
+  assert.equal(native.provenanceVerified, true);
+  assert.equal(native.modelVerified, true);
+  assert.equal(native.actualCliObserved, false);
+  assert.equal(native.cliVersionVerified, null);
+  assert.equal(native.sessions.length, 0);
+  for (const name of ['final.json', 'latest.json']) {
+    assert.equal(native.observationSha256, hash(fs.readFileSync(path.join(f.ctx.out, 'observer', name))));
+  }
+  assert.deepEqual(native.calls.map(item => item.role), ['coder', 'reviewer']);
+  assert.equal(native.calls[0].requestedModel, 'deepseek-flash');
+  assert.match(native.calls[0].rowSha256, /^[a-f0-9]{64}$/);
+  assert.doesNotMatch(fs.readFileSync(path.join(f.ctx.out, 'native', 'provenance.json'), 'utf8'), /PRIVATE_|DO_NOT_COPY/);
+  f.config.expectedCliVersion = 'test-cli';
+  const version = driver.native(f.ctx);
+  assert.equal(version.cliVersionVerified, false);
+  assert.equal(version.provenanceVerified, false);
+});
+test('DSH defaults to Flash, checks every role and refuses an obsolete terminal snapshot', async t => {
+  const f = dshFixture(t);
+  delete f.config.expectedModel;
+  json(f.configFile, f.config);
+  Object.assign(f.config, driver.loadConfig(f.configFile));
+  assert.equal(f.config.expectedModel, 'deepseek-flash');
+  await server(t, f, call => observationApi(f, call, { invocations: f.invocations }));
+  f.launched(); f.log(f.rows);
+  const terminal = await driver.observe(f.ctx);
+  assert.equal(driver.native(f.ctx).provenanceVerified, true);
+  f.log([f.rows[0], { ...f.rows[1], model: 'another-model' }]);
+  assert.equal(driver.native(f.ctx).provenanceVerified, false);
+  f.log(f.rows);
+  json(path.join(f.ctx.out, 'observer', 'latest.json'), {
+    ...terminal, observation: { ...terminal.observation, terminalNoActivity: false, unanswered: 1 }
+  });
+  const stale = driver.native(f.ctx);
+  assert.equal(stale.provenanceVerified, false);
+  assert.equal(stale.observationSha256, undefined);
+});
+test('DSH rejects missing, unrelated, ambiguous or unsuccessful attempts and cannot fall back to Codex', async t => {
+  const f = dshFixture(t);
+  await server(t, f, call => observationApi(f, call, { invocations: f.invocations }));
+  f.launched(); f.native(); f.log(f.rows);
+  assert.equal(driver.native(f.ctx).provenanceVerified, false);
+  await driver.observe(f.ctx);
+  f.log([]);
+  assert.equal(driver.native(f.ctx).provenanceVerified, false);
+  f.log([f.rows[0]]);
+  const missing = driver.native(f.ctx);
+  assert.equal(missing.reviewerRequired, true);
+  assert.equal(missing.reviewerObserved, false);
+  assert.equal(missing.provenanceVerified, false);
+  for (const bad of [{ status: 'error' }, { scope: 'private' }, { adapter: 'codex-cli' }, { provider: 'other' },
+    { model: 'other' }, { invocationId: 'other' }, { initMs: undefined }, { spawnMs: null }, { firstMs: 1 },
+    { time: '2026-01-02T00:00:20.000Z' }, { elapsedMs: 10000 }]) {
+    f.log([f.rows[0], { ...f.rows[1], ...bad }]);
+    assert.equal(driver.native(f.ctx).provenanceVerified, false, JSON.stringify(bad));
+  }
+  f.log([...f.rows, f.rows[0]]);
+  assert.equal(driver.native(f.ctx).provenanceVerified, false);
+  f.invocations.push({ ...f.invocations[0], id: 'inv_second_coder' });
+  await driver.observe(f.ctx);
+  f.log(f.rows);
+  assert.equal(driver.native(f.ctx).provenanceVerified, false);
+});
+test('DSH permits an actual pre-review defer but requires independent evidence for publication', async t => {
+  const f = dshFixture(t, 'l2');
+  const options = { invocations: [f.invocations[0]], messages: [{ id: 'm1', blocks: [
+    { type: 'tool', toolName: 'workflow_handoff', toolParams: { arguments: { exitId: 'defer' } }, status: 'completed' }
+  ] }] };
+  await server(t, f, call => observationApi(f, call, options));
+  f.launched(); f.log(f.rows);
+  await driver.observe(f.ctx);
+  const deferred = driver.native(f.ctx);
+  assert.equal(deferred.provenanceVerified, true);
+  assert.equal(deferred.reviewerObserved, false);
+  options.messages = [{ id: 'm1', blocks: [{ type: 'tool', toolName: 'knowledge_ingest_commit',
+    status: 'completed', resultPreview: JSON.stringify({ status: 'ok', phase: 'completed' }) }] }];
+  await driver.observe(f.ctx);
+  const published = driver.native(f.ctx);
+  assert.equal(published.reviewerRequired, true);
+  assert.equal(published.provenanceVerified, false);
+});
+test('DSH ordinary query requires terminal evidence and a matching coder call', async t => {
+  const f = dshFixture(t, 'query');
+  await server(t, f, call => observationApi(f, call, { query: true, invocations: f.invocations }));
+  f.launched(); f.log(f.rows);
+  const { native } = await driver.watch(f.ctx, { minutes: 0.1, pollMs: 1 });
+  assert.equal(native.provenanceVerified, true);
+  assert.equal(native.reviewerRequired, false);
+  const file = path.join(f.ctx.out, 'observer', 'final.json'), final = read(file);
+  for (const bad of [{ convId: 'conv_other' }, { status: 'failed' }, { finishedAt: null }, { aiId: 'other' }]) {
+    json(file, { ...final, invocations: [{ ...f.invocations[0], ...bad }] });
+    assert.equal(driver.native(f.ctx).provenanceVerified, false);
+  }
+});
+test('explicit Codex proof reads only this conversation and exports metadata, never raw credentials or session text', t => {
   const f = fixture(t); f.launched(); f.native();
   write(path.join(f.config.runtimeHome, 'auth.json'), 'PRIVATE_AUTH');
   write(path.join(f.config.runtimeHome, 'runtime', 'codex', 'conv_other_coder', 'sessions', 'bad.jsonl'), 'PRIVATE_OTHER_SESSION');

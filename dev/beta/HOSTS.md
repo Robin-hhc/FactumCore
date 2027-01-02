@@ -17,7 +17,7 @@ git --version
 
 | 所在端 | 恢复前核对 |
 |---|---|
-| OpenFlow 宿主 | 本平台 Node、npm、Python、各版 package-lock.json 和 ABI 匹配的 node_modules 实体、Codex 启动文件、已授权的 CODEX_HOME、Playwright 和 Chromium |
+| OpenFlow 宿主 | 本平台 Node、npm、Python、各版 package-lock.json 和 ABI 匹配的 node_modules 实体、DSH CLI 启动文件、可用的 DeepSeek API 认证、Playwright 和 Chromium |
 | Linux 执行端 | Git、Node、npm、Python 3.12 和 venv、可用依赖源或已登记的 wheelhouse，独立可写的执行账户和夹具目录 |
 | npm 源所在端 | verdaccio@6.11.4 的 bin/verdaccio、两版发布清单与 tgz 摘要、独立回环端口。普通依赖可经 npmjs 上游，@himate 只由隔离源提供 |
 | Windows + SSH | 两个获准使用的独立 Linux 测试账户或可单独恢复的测试实例、既有 Samba 共享及其 Linux 路径、SSH 主机和端口、已核验的主机指纹、空闲盘符 |
@@ -116,8 +116,7 @@ ssh.exe beta-cold 'npm view @himate/knowledge-mcp version dist.integrity --json 
   "toolkit": "/srv/beta/week/linux-cold/account/.himate/knowledge",
   "npmBin": "/srv/beta/week/linux-cold/account/npm/bin",
   "python": "/opt/beta/python312/bin/python",
-  "codexLauncher": "/opt/beta/codex/codex.js",
-  "codexHome": "/srv/beta/authorized-codex",
+  "dshLauncher": "/opt/beta/bin/dsh",
   "allowMissingKnowledgeTools": true,
   "stateFile": "/srv/beta/week/linux-cold/state-01.json",
   "stopFile": "/srv/beta/week/linux-cold/stop-01"
@@ -194,7 +193,7 @@ node control/dev/openflow_host.cjs launch.json --check
 node control/dev/openflow_host.cjs launch.json
 ```
 
-1. 在角色设置中确认 coder、reviewer 和实际使用的压缩角色使用已授权 Codex CLI 与指定模型，例如 gpt-6.1-terra。保存真实模型调用和工具执行回执。角色配置截图本身不足以证明调用成功。
+1. 按 [DSH 测试配置](../../docs/README.md#dsh-测试配置)在本格配置原有 coder、reviewer 和压缩角色，默认使用 DSH CLI 与 `deepseek-flash`。在每个宿主单独验证短答，记录实际模型调用和工具执行回执。Windows 使用该宿主的 `dsh.cmd`。若旧版尚不支持 DSH，单列旧版适配器，升级后重新核对角色和调用。
 2. Windows 格按周验收顺序，在 MCP Hub 的 SSH MCP 启用本格连接，配置对应 SSH 地址、端口、账户和主机指纹，增加上表的 Windows 前缀与 Linux 前缀。测试连接、保存。若实际规范路径使用 UNC，再为同一共享添加对应 UNC 前缀。会话可使用本地空工作区，由 Agent 经 SSH MCP 读取远端真实 code 文件。记录该选择和执行端路径，禁止在映射盘执行 CLI。
 3. 项目版在 P、Q、R 三个不同的可写工作区分别创建空会话，保留宿主实际记录的绝对路径。Windows 可选三个独立的本地空目录，代码和知识根仍在 Linux。直接使用共享目录时先验证创建会话成功。旧全局版升级时保留 P 的原会话，缺少的 Q、R 在候选宿主补建。旧宿主可能不保存创建请求里的工作区，需在会话配置中设置并重新打开核对。脚本准备空会话时可用 `POST /api/conversations/:id/workspace` 写入 `workspacePath`，回读该会话确认。恢复副本单独创建 P。不要预写项目配置或绑定。
 4. 交给 [browser.cjs](browser.cjs) 或实际页面。Windows 格的 root、otherRoot 使用映射盘或 UNC，remoteRoot、otherRemoteRoot 填实际 Linux 路径，Linux 格直接用本机绝对路径。按[周验收](../../docs/acceptance/weekly-beta.md)填写各工作区并完成重启及三项目检查。只运行一套业务宿主和一个模型流程。

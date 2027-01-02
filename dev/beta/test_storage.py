@@ -110,11 +110,12 @@ class StorageTest(unittest.TestCase):
         other = Path(storage.begin(self.root, "other", self.side, self.sources)["work"])
         host = self.root / "hosts" / "retained"
         host.mkdir()
-        lab.json_write(host / "launch.json", {"schemaVersion": 1, "site": str(self.work / "site")})
-        with self.assertRaisesRegex(ValueError, "host"):
-            self.abort(apply=True)
-        with self.assertRaisesRegex(ValueError, "host"):
-            self.finish(stopped=True, apply=True)
+        for key in ("site", "dshLauncher", "codexLauncher"):
+            lab.json_write(host / "launch.json", {"schemaVersion": 1, key: str(self.work / key)})
+            with self.assertRaisesRegex(ValueError, key):
+                self.abort(apply=True)
+            with self.assertRaisesRegex(ValueError, key):
+                self.finish(stopped=True, apply=True)
         (host / "launch.json").unlink()
         temporary = self.root / "swap"
         self.work.rename(temporary)

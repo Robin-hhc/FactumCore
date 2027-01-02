@@ -13,7 +13,8 @@ const path = require('node:path');
 const crypto = require('node:crypto');
 
 const hash = value => crypto.createHash('sha256').update(value).digest('hex');
-const read = file => JSON.parse(fs.readFileSync(file, 'utf8').replace(/^\uFEFF/, ''));
+const parseJson = bytes => JSON.parse(bytes.toString('utf8').replace(/^\uFEFF/, ''));
+const read = file => parseJson(fs.readFileSync(file));
 const now = () => new Date().toISOString();
 const sensitiveKey = /^(?:api[_-]?key|apiSecret|secretKey|password|passwd|access[_-]?token|refresh[_-]?token|authToken|sessionToken|token|auth|authorization|cookie|credentials?|secret|privateKey)$/i;
 function redacted(value) {
@@ -54,7 +55,7 @@ function loadConfig(file) {
   if (!path.isAbsolute(file || '')) throw Error('--config must be an absolute path');
   noLinks(file);
   const config = read(file);
-  const keys = new Set(['schemaVersion', 'runRoot', 'reportRoot', 'baseUrl', 'runtimeHome', 'expectedModel', 'expectedCliVersion']);
+  const keys = new Set(['schemaVersion', 'runRoot', 'reportRoot', 'baseUrl', 'runtimeHome', 'expectedAdapter', 'expectedModel', 'expectedCliVersion']);
   if (Object.keys(config).some(key => !keys.has(key)) || config.schemaVersion !== 1) throw Error('Unsupported runtime configuration');
   for (const key of ['runRoot', 'reportRoot', 'runtimeHome']) {
     if (!path.isAbsolute(config[key] || '')) throw Error(key + ' must be an absolute path');
@@ -70,6 +71,9 @@ function loadConfig(file) {
     throw Error('baseUrl must be an explicit HTTP origin without credentials or a path');
   }
   config.baseUrl = url.origin;
+  if (config.expectedAdapter === undefined) config.expectedAdapter = 'dsh-cli';
+  if (config.expectedAdapter === 'dsh-cli' && config.expectedModel === undefined) config.expectedModel = 'deepseek-flash';
+  if (!['dsh-cli', 'codex-cli'].includes(config.expectedAdapter)) throw Error('Invalid expectedAdapter');
   for (const key of ['expectedModel', 'expectedCliVersion']) {
     if (config[key] !== undefined && (typeof config[key] !== 'string' || !config[key].trim())) throw Error('Invalid ' + key);
   }
@@ -501,9 +505,8 @@ async function observe(ctx) {
   if (result.observation.terminalNoActivity) save(path.join(ctx.out, 'observer', 'final.json'), result);
   return result;
 }
-function native(ctx) {
-  const id = launchRecord(ctx).conversationId, runtime = path.join(ctx.config.runtimeHome, 'runtime', 'codex');
-  const sessions = [], diagnostics = [];
+function codexSessions(ctx, id, diagnostics) {
+  const runtime = path.join(ctx.config.runtimeHome, 'runtime', 'codex'), sessions = [];
   if (fs.existsSync(runtime)) {
     noLinks(runtime);
     for (const entry of fs.readdirSync(runtime, { withFileTypes: true })) {
@@ -532,33 +535,112 @@ function native(ctx) {
       visit(start);
     }
   }
+  return sessions;
+}
+const invocationRole = item => item.aiId || item.role || item.roleId || item.agentId;
+function dshCalls(ctx, id, final, diagnostics) {
+  if (!final || final.caseId !== ctx.caseId || final.entry !== ctx.entry || (final.round ?? null) !== ctx.round
+      || final.baseUrl !== ctx.config.baseUrl || final.conversation?.id !== id || !samePath(final.conversation.workspacePath, ctx.code)
+      || final.conversation.evidencePagination?.completeAtObservation !== true || final.observation?.terminalNoActivity !== true
+      || final.observation.active !== 0 || final.observation.unanswered !== 0
+      || !Array.isArray(final.invocations) || !Array.isArray(final.tools)) {
+    diagnostics.push({ issue: 'DSH evidence requires a complete terminal observation for this entry and conversation' });
+    return [];
+  }
+  // OpenFlow records one line per adapter attempt. Only inspect UTC dates covered
+  // by the observed invocations, and never archive the shared log or DSH home.
+  const targets = new Map(), calls = [];
+  for (const item of final.invocations) {
+    const role = invocationRole(item);
+    if (role && !['coder', 'reviewer'].includes(role)) continue;
+    let start, end;
+    try {
+      start = clockValue(item.startedAt ?? item.createdAt);
+      end = clockValue(item.finishedAt);
+    } catch {
+      diagnostics.push({ issue: 'Missing or ambiguous invocation timestamps' });
+      continue;
+    }
+    if (!role || (item.convId || item.conversationId) !== id || item.status !== 'succeeded'
+        || typeof item.id !== 'string' || !item.id || targets.has(item.id) || start > end) {
+      diagnostics.push({ issue: 'Expected a unique successful role invocation with conversation and timestamps' });
+      continue;
+    }
+    targets.set(item.id, { role, start, end, matches: 0,
+      from: new Date(start).toISOString().slice(0, 10), until: new Date(end).toISOString().slice(0, 10) });
+  }
+  const logs = path.join(ctx.config.runtimeHome, 'logs');
+  noLinks(logs);
+  const windows = [...targets.values()];
+  const names = windows.length && fs.existsSync(logs) ? fs.readdirSync(logs) : [];
+  for (const name of names) {
+    const date = /^agent-performance-(\d{4}-\d\d-\d\d)\.jsonl$/.exec(name)?.[1];
+    if (!date || !windows.some(item => item.from <= date && date <= item.until)) continue;
+    const file = path.join(logs, name); noLinks(file);
+    if (!fs.statSync(file).isFile()) continue;
+    for (const line of fs.readFileSync(file, 'utf8').split(/\r?\n/)) {
+      let row;
+      try { row = JSON.parse(line); } catch { continue; }
+      const target = targets.get(row?.invocationId);
+      if (!target || row.status !== 'ok' || row.scope !== 'response') continue;
+      const time = Date.parse(row.time), marks = [row.spawnMs, row.initMs, row.firstMs, row.elapsedMs];
+      if (row.adapter !== 'dsh-cli' || row.provider !== 'deepseek' || typeof row.model !== 'string' || !/^[\w.\/-]+$/.test(row.model)
+          || typeof row.time !== 'string' || !row.time.startsWith(date + 'T') || !row.time.endsWith('Z')
+          || row.multipleChildren || !['thinking', 'content', 'tool_start'].includes(row.firstKind)
+          || !marks.every((mark, i) => Number.isSafeInteger(mark) && mark >= (i ? marks[i - 1] : 0))
+          || !(target.start <= time && time + row.elapsedMs <= target.end)) {
+        diagnostics.push({ issue: 'Unexpected adapter or incomplete DSH timing evidence for this invocation' });
+        continue;
+      }
+      target.matches++;
+      calls.push({ file: name, rowSha256: hash(line), role: target.role, invocationId: row.invocationId,
+        adapter: row.adapter, provider: row.provider, requestedModel: row.model, time: row.time, status: row.status,
+        spawnMs: row.spawnMs, initMs: row.initMs, firstMs: row.firstMs, firstKind: row.firstKind, elapsedMs: row.elapsedMs });
+    }
+  }
+  if (!windows.length || windows.some(item => item.matches !== 1)) {
+    diagnostics.push({ issue: 'Missing or ambiguous successful DSH attempt for an observed role invocation' });
+  }
+  return calls;
+}
+function native(ctx) {
+  const id = launchRecord(ctx).conversationId, expectedAdapter = ctx.config.expectedAdapter ?? 'dsh-cli';
+  const diagnostics = [], isDsh = expectedAdapter === 'dsh-cli';
   let reviewerRequired = ctx.entry !== 'query';
   let reviewerRequirementBasis = ctx.entry === 'query' ? 'Ordinary query; no separate workflow reviewer'
     : 'No complete terminal observation; conservatively require reviewer';
-  let roleObservationFile;
-  if (ctx.entry !== 'query') {
+  let roleObservationFile, final, observationSha256;
+  if (ctx.entry !== 'query' || isDsh) {
     const observations = [];
-    for (const name of ['latest.json', 'final.json']) {
+    for (const name of ['final.json', 'latest.json']) {
       const file = path.join(ctx.out, 'observer', name);
       if (!fs.existsSync(file)) continue;
       noLinks(file);
-      const observation = read(file);
+      const bytes = fs.readFileSync(file), observation = parseJson(bytes);
       if (observation.conversationId !== id || path.resolve(observation.knowledgeRoot || '') !== ctx.library) {
         diagnostics.push({ file, issue: 'Observation does not belong to this conversation/root' }); continue;
       }
-      observations.push({ file, observation });
+      observations.push({ file, observation, sha256: isDsh ? hash(bytes) : undefined });
+    }
+    // A later watch may have seen another turn or a pending Ask after the
+    // previous final. The observer writes the same snapshot to both at End.
+    if (isDsh) {
+      if (observations.length === 2 && observations[0].sha256 === observations[1].sha256) {
+        observationSha256 = observations[0].sha256;
+      } else {
+        diagnostics.push({ issue: 'Latest DSH observation is missing or no longer matches the final observation' });
+      }
     }
     observations.sort((a, b) => Date.parse(b.observation.at) - Date.parse(a.observation.at));
     const observed = observations[0];
-    if (observed) {
-      roleObservationFile = observed.file;
-      const observation = observed.observation;
-      const complete = observation.observation?.terminalNoActivity === true
-        && observation.conversation?.evidencePagination?.completeAtObservation === true
-        && Array.isArray(observation.invocations) && Array.isArray(observation.tools);
-      const reviewerInvocation = (observation.invocations || []).some(item =>
-        (item.role || item.roleId || item.agentId) === 'reviewer');
-      const reviewOrPublish = (observation.tools || []).some(tool => {
+    final = observed?.observation;
+    roleObservationFile = observed?.file;
+    if (observed && ctx.entry !== 'query') {
+      const complete = final.observation?.terminalNoActivity === true
+        && final.conversation?.evidencePagination?.completeAtObservation === true
+        && Array.isArray(final.invocations) && Array.isArray(final.tools);
+      const reviewerInvocation = (final.invocations || []).some(item => invocationRole(item) === 'reviewer');
+      const reviewOrPublish = (final.tools || []).some(tool => {
         const args = tool.arguments?.arguments || tool.arguments || {};
         const name = tool.name || tool.arguments?.toolName || '';
         const command = args.command || args.cmd || '';
@@ -577,19 +659,26 @@ function native(ctx) {
       }
     }
   }
-  const reviewerObserved = sessions.some(session => session.roleDirectory === id + '_reviewer');
+  const sessions = isDsh ? [] : codexSessions(ctx, id, diagnostics);
+  const calls = isDsh ? dshCalls(ctx, id, final, diagnostics) : [];
+  const observedRole = role => isDsh ? calls.some(call => call.role === role)
+    : sessions.some(session => session.roleDirectory === id + '_' + role);
+  const reviewerObserved = observedRole('reviewer');
   const roles = (reviewerRequired ? ['coder', 'reviewer'] : ['coder'])
-    .map(role => ({ role, observed: sessions.some(session => session.roleDirectory === id + '_' + role) }));
-  const actualTurnsObserved = sessions.length > 0 && sessions.every(session => session.turns.length > 0 && session.turns.every(turn => typeof turn.model === 'string'));
+    .map(role => ({ role, observed: observedRole(role) }));
+  const actualTurnsObserved = isDsh ? calls.length > 0
+    : sessions.length > 0 && sessions.every(session => session.turns.length > 0 && session.turns.every(turn => typeof turn.model === 'string'));
   const actualCliObserved = sessions.length > 0 && sessions.every(session => typeof session.cliVersion === 'string' && !!session.cliVersion);
-  const result = { at: now(), conversationId: id, expectedModel: ctx.config.expectedModel,
+  const models = isDsh ? calls.map(call => call.requestedModel) : sessions.flatMap(session => session.turns.map(turn => turn.model));
+  const result = { at: now(), conversationId: id, expectedAdapter, expectedModel: ctx.config.expectedModel,
     expectedCliVersion: ctx.config.expectedCliVersion, sessions, diagnostics, roles,
     reviewerRequired, reviewerObserved, reviewerRequirementBasis, roleObservationFile,
-    actualTurnsObserved, actualCliObserved,
-    modelVerified: ctx.config.expectedModel ? actualTurnsObserved && sessions.every(session => session.turns.every(turn => turn.model === ctx.config.expectedModel)) : null,
+    actualTurnsObserved, actualCliObserved, ...(isDsh && { calls, observationSha256 }),
+    modelVerified: ctx.config.expectedModel ? actualTurnsObserved && models.every(model => model === ctx.config.expectedModel) : null,
     cliVersionVerified: ctx.config.expectedCliVersion ? sessions.length > 0 && sessions.every(session => session.cliVersion === ctx.config.expectedCliVersion) : null,
-    scope: 'Metadata allowlist only from this conversation runtime directories; no auth files, raw session copy or global log scan' };
-  result.provenanceVerified = actualTurnsObserved && actualCliObserved && roles.every(role => role.observed) && diagnostics.length === 0
+    scope: isDsh ? 'OpenFlow successful DSH attempts matched by invocation and time. Model is the worker request. No provider confirmation, CLI version or native session ID.'
+      : 'Metadata allowlist only from this conversation runtime directories; no auth files, raw session copy or global log scan' };
+  result.provenanceVerified = actualTurnsObserved && (isDsh || actualCliObserved) && roles.every(role => role.observed) && diagnostics.length === 0
     && result.modelVerified !== false && result.cliVersionVerified !== false;
   save(path.join(ctx.out, 'native', 'provenance.json'), result);
   return result;
@@ -807,7 +896,9 @@ async function runCommand(ctx, command, args) {
     if (!result.native.provenanceVerified) process.exitCode = 1;
   }
   if (command === 'native') {
-    const result = native(ctx); console.log(JSON.stringify({ provenanceVerified: result.provenanceVerified, sessions: result.sessions.length }));
+    const result = native(ctx);
+    console.log(JSON.stringify({ provenanceVerified: result.provenanceVerified, expectedAdapter: result.expectedAdapter,
+      sessions: result.sessions.length, calls: result.calls?.length, cliVersionVerified: result.cliVersionVerified }));
     if (!result.provenanceVerified) process.exitCode = 1;
   }
   if (command === 'index') {

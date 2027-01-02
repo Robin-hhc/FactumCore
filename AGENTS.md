@@ -11,6 +11,8 @@
 
 ## 选择验证场景
 
+凡需真实模型的测试，默认通过 OpenFlow 使用 DSH CLI（`dsh-cli`，DeepSeek `deepseek-flash`）。按[DSH 测试配置](docs/README.md#dsh-测试配置)核对宿主、执行与审阅角色及压缩角色，先发短问题确认实际调用。鉴权失败或工具不可用时单列阻塞，不静默切换到 Codex。仅在明确指定其他 harness、旧版兼容性或跨模型对照时使用相应环境。单元与离线测试保持离线，凭据不写入仓库或报告。
+
 从[验收目录](docs/acceptance/README.md)选择验证范围，最低检查项见[开发手册](docs/README.md#验证场景)。文档调整运行 `python dev/check_docs.py`，涉及 Skill 时运行相应 eval。代码、接口和安装变更按影响执行测试组。按任务分别记录真实模型、样本、页面和跨机执行证据，不用机械检查代替内容审阅。
 安装、修复和升级 CLI 或 MCP 时使用干净的 HOME、npm prefix 和隔离的 Python 环境，按[独立 Verdaccio 验收](docs/README.md#verdaccio-验收)验证。
 

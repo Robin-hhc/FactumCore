@@ -242,6 +242,18 @@ class HarnessTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.call("prepare", "--suite", "stability", "--run", "stable")
 
+    def test_runtime_defaults_to_dsh_and_honors_explicit_legacy_adapter(self):
+        for run, extra, adapter in (
+            ("dsh", [], "dsh-cli"),
+            ("legacy", ["--expected-adapter", "codex-cli"], "codex-cli"),
+        ):
+            self.call("prepare", "--suite", "stability", "--run", run,
+                      "--base-url", "http://127.0.0.1:58941", "--runtime-home", str(self.root), *extra)
+            runtime = harness.read(self.root / "reports" / run / "runtime.json")
+            self.assertEqual(adapter, runtime["expectedAdapter"])
+            self.assertEqual("deepseek-flash" if run == "dsh" else None, runtime.get("expectedModel"))
+            self.assertNotIn("apiKey", runtime)
+
     def test_unknown_traversal_and_credential_urls_fail_before_state_creation(self):
         with self.assertRaises(ValueError):
             self.call("prepare", "--run", "../escape", "--cases", "baseline")
@@ -297,6 +309,44 @@ class HarnessTests(unittest.TestCase):
         dump(report / "cases/case/entries/direct/after/snapshot.json", {"cards": []})
         with self.assertRaisesRegex(ValueError, "actual terminal"):
             self.call("report", "--run", "quality")
+
+    def test_report_requires_dsh_proof_for_the_current_terminal_observation(self):
+        report = self.fake_quality()
+        self.call("freeze", "--run", "quality")
+        self.call("review", "--run", "quality")
+        review = harness.read(report / "quality-review.json")
+        first = review["cases"][0]
+        first["reviewer"] = "independent"
+        first["dimensions"]["facts_scope"] = {"status": "PASS", "evidence": ["cases/case/oracle.json"]}
+        dump(report / "quality-review.json", review)
+        entry = report / "cases/case/entries/direct"
+        dump(entry / "after/snapshot.json", {"cards": []})
+        final, latest = entry / "observer/final.json", entry / "observer/latest.json"
+        proof = entry / "native/provenance.json"
+        terminal = {"observation": {"terminalNoActivity": True}, "invocations": [{"id": "inv_1"}]}
+        dump(final, terminal)
+        # Historical Codex evidence predates adapter and observation hashes.
+        dump(proof, {"provenanceVerified": True})
+        self.call("report", "--run", "quality")
+        dsh = {"provenanceVerified": True, "expectedAdapter": "dsh-cli"}
+        dump(proof, dsh)
+        dump(latest, terminal)
+        with self.assertRaisesRegex(ValueError, "DSH provenance"):
+            self.call("report", "--run", "quality")
+        dump(proof, {**dsh, "observationSha256": harness.lab.digest(final)})
+        self.call("report", "--run", "quality")
+        # A later watch timed out with a pending Ask and never ran native again.
+        dump(latest, {"observation": {"terminalNoActivity": False, "unanswered": 1}})
+        with self.assertRaisesRegex(ValueError, "DSH provenance"):
+            self.call("report", "--run", "quality")
+        # Both snapshots advanced, but the old invocation proof is still on disk.
+        resumed = {**terminal, "invocations": [{"id": "inv_1"}, {"id": "inv_2"}]}
+        dump(final, resumed)
+        dump(latest, resumed)
+        with self.assertRaisesRegex(ValueError, "DSH provenance"):
+            self.call("report", "--run", "quality")
+        dump(proof, {**dsh, "observationSha256": harness.lab.digest(final)})
+        self.call("report", "--run", "quality")
 
     def test_freeze_rejects_changed_config_and_added_input_even_in_both_entries(self):
         self.fake_quality()

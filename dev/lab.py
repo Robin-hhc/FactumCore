@@ -484,7 +484,7 @@ def check_host_references(root, run):
         host = json.loads(configuration.read_text(encoding="utf-8-sig"))
         if not isinstance(host, dict) or host.get("schemaVersion") != 1:
             raise ValueError("Inspect unrecognized host configuration: " + str(configuration))
-        for key in ("site", "home", "data", "executionHome", "codexHome", "codexLauncher",
+        for key in ("site", "home", "data", "executionHome", "dshLauncher", "codexHome", "codexLauncher",
                     "toolkit", "npmBin", "npmPrefix", "python", "knowledgeRoot", "workspace",
                     "stateFile", "stopFile", "legacyRoot"):
             value = host.get(key)

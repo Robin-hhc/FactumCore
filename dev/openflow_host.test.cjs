@@ -20,6 +20,57 @@ function fixture(t) {
   return { config, filename, write };
 }
 
+function dshFixture(t) {
+  const f = fixture(t);
+  const launcher = path.join(path.dirname(f.filename), process.platform === 'win32' ? 'dsh.cmd' : 'dsh');
+  fs.unlinkSync(f.config.codexLauncher);
+  delete f.config.codexLauncher;
+  fs.writeFileSync(launcher, '');
+  f.config.dshLauncher = launcher;
+  f.write();
+  return f;
+}
+
+test('DSH alone starts with a frozen launcher and private discovery home, even before Knowledge installation', t => {
+  const f = dshFixture(t);
+  f.config.allowMissingKnowledgeTools = true;
+  fs.unlinkSync(path.join(f.config.toolkit, 'knowledge.py'));
+  f.write();
+  const inherited = { DSH_HOME: 'shared', DSH_CLI_PATH: 'old', DEEPSEEK_API_KEY: 'fixture-only' };
+  const host = loadConfig(f.filename);
+  const env = environment(host, inherited);
+  assert.equal(env.DSH_CLI_PATH, f.config.dshLauncher);
+  assert.equal(env.DSH_HOME, path.join(host.home, 'platform-data', 'dsh'));
+  assert.equal(env.DEEPSEEK_API_KEY, inherited.DEEPSEEK_API_KEY);
+  assert.equal(inherited.DSH_HOME, 'shared');
+  assert.equal(env.CODEX_CLI_PATH, undefined);
+  assert.equal(env.CODEX_HOME, undefined);
+  fs.writeFileSync(path.join(host.site, 'src/master/master.js'), `
+    const assert = require('node:assert/strict');
+    assert.ok(require('node:fs').statSync(process.env.DSH_HOME).isDirectory());
+    assert.equal(process.env.DSH_CLI_PATH, ${JSON.stringify(f.config.dshLauncher)});
+  `);
+  const res = spawnSync(process.execPath, [require.resolve('./openflow_host.cjs'), f.filename],
+    { encoding: 'utf8', env: { ...process.env, ...inherited } });
+  assert.equal(res.status, 0, res.stderr);
+  assert.ok(!fs.readFileSync(host.stateFile, 'utf8').includes('fixture-only'));
+});
+
+test('reject missing, ambiguous or relative launcher paths without silently changing harness', t => {
+  const f = dshFixture(t);
+  f.config.codexLauncher = process.execPath; f.write();
+  assert.throws(() => loadConfig(f.filename), /either dshLauncher/);
+  delete f.config.codexLauncher;
+  f.config.dshLauncher = 'dsh'; f.write();
+  assert.throws(() => loadConfig(f.filename), /dshLauncher must be an absolute path/);
+  f.config.dshLauncher = path.join(path.dirname(f.filename), 'nonexistent'); f.write();
+  assert.throws(() => loadConfig(f.filename), /ENOENT/);
+  delete f.config.dshLauncher; f.write();
+  assert.throws(() => loadConfig(f.filename), /dshLauncher must be an absolute path/);
+  const old = fixture(t);
+  assert.equal(environment(loadConfig(old.filename), {}).CODEX_CLI_PATH, old.config.codexLauncher);
+});
+
 function runFixture(t) {
   const f = fixture(t), root = path.dirname(f.filename), run = path.join(root, 'runs/cold-1');
   const work = path.join(run, 'work');

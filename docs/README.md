@@ -209,7 +209,7 @@ node dev/openflow_host.cjs <launch.json绝对路径> --check
 node dev/openflow_host.cjs <launch.json绝对路径>
 ```
 
-配置格式 `schemaVersion: 1`，明确绝对路径 `site`、`home`、`data`、`executionHome`、`python`、`toolkit`、`npmBin`、`codexLauncher`、`stateFile`、`stopFile`；还包括 `port`、仅本机地址 `host: 127.0.0.1`，可选 `codexHome`。不要把密钥写入配置。
+配置格式 `schemaVersion: 1`，明确绝对路径 `site`、`home`、`data`、`executionHome`、`python`、`toolkit`、`npmBin`、`dshLauncher`、`stateFile`、`stopFile`，还包括 `port`、仅本机地址 `host: 127.0.0.1`。不要把密钥写入配置。
 
 默认宿主通过执行账户的 `HOME`/`USERPROFILE`、`npmBin` 优先的 `PATH` 和 `HIMATE_KNOWLEDGE_PYTHON` 使用实际安装的 CLI/MCP。`toolkit`、`python` 仍须通过文件校验并纳入本轮版本冻结，但默认不导出旧的 `OPENFLOW_KNOWLEDGE_TOOLKIT_ROOT`、`OPENFLOW_KNOWLEDGE_PYTHON`。专门验证旧 CLI-only 或显式工具路径覆盖时，才设置布尔值 `legacyKnowledgeOverride: true` 以导出这两个旧变量；省略或 `false` 使用常规通路，字符串等其他类型拒绝。旧覆盖场景与默认 MCP 接入分别记录结果。
 
@@ -217,7 +217,7 @@ node dev/openflow_host.cjs <launch.json绝对路径>
 
 程序检出中存在历史 `data/` 时，启动器会保留现场并拒绝“无旧数据”的默认声明。隔离验收可显式设置绝对 `legacyRoot`，指向本轮准备的独立迁移来源；它必须与程序、执行账户及宿主数据目录分离。使用仅含程序入口标记的空来源可启动新宿主，原检出的历史数据保持原位。
 
-验证知识工具从零安装时，可在本轮独立账户配置显式设置 `allowMissingKnowledgeTools: true`，允许 `toolkit/knowledge.py` 尚不存在；不会创建占位工具。该模式仍校验程序、Node/Python/Codex 资源与目录隔离，不能与 `legacyKnowledgeOverride: true` 同用。普通验证省略此选项，继续要求冻结的工具已准备好；安装完成后应以实际 setup/MCP 回执记录新工具，不用启动器配置检查代替安装验收。
+验证知识工具从零安装时，可在本轮独立账户配置显式设置 `allowMissingKnowledgeTools: true`，允许 `toolkit/knowledge.py` 尚不存在。该模式仍校验程序、Node、Python、所选模型启动文件与目录隔离，不能与 `legacyKnowledgeOverride: true` 同用。普通验证省略此选项，继续要求冻结的工具已准备好。安装完成后应以实际 setup/MCP 回执记录新工具。
 
 `home`/`data` 决定独立 OpenFlow 数据；`executionHome` 决定共享测试账户已安装的 CLI/模型。启动器保留共享执行账户的 `HOME`/`USERPROFILE`，同时按宿主设置以下独立目录：
 
@@ -231,7 +231,16 @@ node dev/openflow_host.cjs <launch.json绝对路径>
 
 只隔离 `DATA_DIR` 不够：同一执行账户内的 per-install 位置记录和运行 claim 也需隔离。不要手动把多个宿主的平台状态目录指回共享 `executionHome`。
 
-`codexHome` 沿用本机既有认证入口，不复制或展示凭据。启动器不重置数据或绑定。创建配置中的 `stopFile` 可请求正常关闭；重新启动前移除该控制标记。需要后台启动时使用对应执行端的隐藏后台方式，并记录 PID、端口和状态文件。
+启动器不重置数据或绑定。创建配置中的 `stopFile` 可请求正常关闭，核对原进程已退出后再换用新的控制文件。需要后台启动时使用对应执行端的隐藏后台方式，并记录 PID、端口和状态文件。
+
+### DSH 测试配置
+
+1. 在 **OpenFlow 宿主** 确认 `dsh --version`。Windows 用 `(Get-Command dsh.cmd -ErrorAction Stop).Source`，Linux 用 `command -v dsh` 查找实际文件。将绝对路径填入 `launch.json` 的 `dshLauncher`。Windows 加 SMB、SSH 时仍填 Windows 的文件路径。启动器给本轮进程设置 `DSH_CLI_PATH`，把发现模型使用的 `DSH_HOME` 隔离到 `<home>/platform-data/dsh`。角色另有自定义启动路径时先核对其优先级。宿主启动后才安装 DSH 或修改 PATH 时，等待队列空闲并按上节重启，保留原 home 和 data。
+2. 在「设置 → AI 角色」选择 DSH CLI、API Key、DeepSeek 和 `deepseek-flash`。普通试验选专用角色，工作流沿用 `coder`、`reviewer` 等原角色 ID，压缩角色 `system_compression_agent` 也核对。启动器只指定可执行文件，不替换角色。模型 ID 使用[官方接口名](https://api-docs.deepseek.com/zh-cn/)，避免把展示名称当成模型 ID。
+3. 在测试角色里保存[开放平台](https://platform.deepseek.com/api_keys)创建时显示的完整 API Key，或由凭据管理器仅向受信任的测试宿主进程提供 `DEEPSEEK_API_KEY`，角色选择对应环境变量。新建隔离 home 需要重新提供凭据。不要依赖桌面登录、复制个人目录、导出角色密钥或把密钥写进命令、报告、截图。提示密钥无效时先检查该角色的认证来源，更新已保存的密钥后新开会话验证。仅变更进程环境变量需要重启。
+4. 用目标角色新建会话，请它“仅回复 DSH_OK 和 802.11n 中 MCS 的英文全称”。确认答案包含 Modulation and Coding Scheme。根据本轮调用 ID 核对宿主 `logs/agent-performance-*.jsonl` 中 `adapter=dsh-cli`、`model=deepseek-flash`、`status=ok`，另记实际 CLI 版本。需要工具的场景再验证一次目标工具真实执行和返回。短答成功只证明连通性。原生入库分类读取压缩角色的模型配置直接请求服务，单独核查分类结果。
+
+旧版本或指定 Codex 对照使用 `codexLauncher` 和可选的 `codexHome` 替代 `dshLauncher`。两种配置互斥。旧快照和历史试验的模型归属保持原样。
 
 宿主预备 CLI 与能力包沿用[正式安装与部署](../himate/himate-tools/knowledge-cli/docs/DEPLOY.md)。按 [Verdaccio 验收](#verdaccio-验收)从本次检出打包并发布到独立测试源，CLI、MCP、Skills、Workflow 使用同一版来源。检查 `knowledge --version`、实际知识根 doctor 及宿主环境检查，分别记录源码和安装结果。
 

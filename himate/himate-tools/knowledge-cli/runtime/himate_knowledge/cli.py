@@ -431,10 +431,6 @@ def _business(args, root, tool_root, command, action, words, request, modules, r
                 from . import usage
                 usage.record(root, tool_root, operation, data)
             except Exception as error:
-                try:
-                    usage.mark_incomplete(root, tool_root)
-                except Exception:
-                    pass
                 reason = getattr(error, "sqlite_errorname", None) or type(error).__name__
                 print(f"USAGE_RECORD_FAILED: {operation} ({reason}). Local usage could not be saved; "
                       "the knowledge result is unchanged.", file=sys.stderr)

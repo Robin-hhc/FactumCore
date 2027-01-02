@@ -78,7 +78,7 @@ test('a paused usage queue drains every retained batch before an update', async 
     const drained = await queue.drain();
     assert.deepEqual(batches.map(events => events.length), [500, 250]);
     assert.equal(new Set(batches.flat().map(event => event.event_id)).size, 750);
-    assert.deepEqual(drained, { drained: true, pending_events: 0, coverage_incomplete: false, acknowledged_incomplete: false });
+    assert.deepEqual(drained, { drained: true, pending_events: 0 });
     queue.record({ card_id: 'late-card' });
     assert.equal(queue.status().pending_events, 0);
   } finally { queue.stop(); }
@@ -105,41 +105,19 @@ for (const kind of ['duplicate', 'unrelated', 'partial']) {
   });
 }
 
-test('overflow remains incomplete and must be durably acknowledged before update readiness', async () => {
+test('overflow is local diagnostics only and never needs an empty sync to finish draining', async () => {
   const inputs = [];
   const queue = new UsageQueue({ async run(_words, input) {
     inputs.push(input);
-    return { status: 'ok', data: { acknowledged_event_ids: input.events.map(event => event.event_id),
-      ...(input.incomplete ? { acknowledged_incomplete: true } : {}) } };
+    return { status: 'ok', data: { acknowledged_event_ids: input.events.map(event => event.event_id) } };
   } }, 'tool');
   try {
     for (let index = 0; index < 1001; index++) queue.record({ card_id: 'frozen-card' });
     queue.pause();
-    assert.deepEqual(await queue.drain(), { drained: true, pending_events: 0, coverage_incomplete: true, acknowledged_incomplete: true });
-    assert.deepEqual(inputs.map(input => input.events.length), [500, 500, 0]);
-    assert.deepEqual(inputs[2], { events: [], incomplete: true });
-    assert.equal(queue.status().state, 'incomplete');
+    assert.deepEqual(await queue.drain(), { drained: true, pending_events: 0 });
+    assert.deepEqual(queue.status(), { state: 'complete', pending_events: 0, dropped_events: 1 });
     await queue.drain();
-    assert.equal(inputs.length, 3);
-  } finally { queue.stop(); }
-});
-
-test('a missing durable gap acknowledgment blocks readiness and is retried', async () => {
-  let acknowledge = false;
-  let gapCalls = 0;
-  const queue = new UsageQueue({ async run(_words, input) {
-    if (input.incomplete) gapCalls++;
-    return { status: 'ok', data: { acknowledged_event_ids: input.events.map(event => event.event_id),
-      ...(input.incomplete && acknowledge ? { acknowledged_incomplete: true } : {}) } };
-  } }, 'tool');
-  try {
-    for (let index = 0; index < 1001; index++) queue.record({ card_id: 'card' });
-    queue.pause();
-    assert.equal((await queue.drain()).drained, false);
-    assert.equal(queue.status().pending_events, 0);
-    acknowledge = true;
-    assert.equal((await queue.drain()).drained, true);
-    assert.equal(gapCalls, 2);
+    assert.deepEqual(inputs.map(input => input.events.length), [500, 500]);
   } finally { queue.stop(); }
 });
 

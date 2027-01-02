@@ -15,7 +15,8 @@ async function session(name, version = '0.26.22', extra = {}) {
   await writeFile(entry, `const fs=require('node:fs');const words=process.argv.slice(2);const raw=fs.readFileSync(0,'utf8');
 const request=raw?JSON.parse(raw):null;fs.appendFileSync(${JSON.stringify(log)},JSON.stringify({words,request})+'\\n');
 let data=words[0]==='doctor'?{knowledge_root:${JSON.stringify(root)},tool_root:${JSON.stringify(tool)},runtime_version:${JSON.stringify(version)},rules_digest:'a'.repeat(64)}
-:words[0]==='library'?{view_revision:'r1',card_count:0}:{received:request,action:words[1]};
+:words[0]==='library'?{view_revision:'r1',card_count:0}:{received:request,action:words[1],
+ ...(words[1]==='summary'||words[1]==='sync'?{coverage:{citations:'observed',incomplete:true}}:{})};
 console.log(JSON.stringify({schema_version:'2.0',record_kind:'result',status:'ok',phase:'listed',data,diagnostics:[]}));`);
   const connected = await connect(root, { cli: { command: process.execPath, args: [entry] }, ...extra });
   return { ...connected, rows: async () => {
@@ -122,26 +123,31 @@ test('operator scopes can exclude reporting tools and status is read-only', asyn
   } finally { await connected.close(); }
 });
 
-test('trusted host gaps reach the CLI even without events while models cannot supply gap flags', async () => {
+test('legacy host flags are acknowledged locally while models cannot supply them', async () => {
   const host = await session('reporting-host-gap', '0.26.22', { profile: 'host', allowed_operations: ['usage-sync'] });
   const model = await session('reporting-model-gap', '0.26.22', { allowed_operations: ['usage-sync'] });
   try {
     const result = await host.client.callTool({ name: 'knowledge_usage_sync', arguments: { incomplete: true } });
     assert.equal(result.isError, undefined, JSON.stringify(result));
     const row = (await host.rows()).filter(item => item.words[0] === 'usage').at(-1);
-    assert.deepEqual(row.words.slice(0, 2), ['usage', 'sync']);
-    assert.deepEqual(row.request, { events: [], incomplete: true });
+    assert.deepEqual(row.words.slice(0, 2), ['usage', 'summary']);
+    assert.deepEqual(row.request, {});
+    assert.deepEqual(result.structuredContent.data.acknowledged_event_ids, []);
+    assert.equal(result.structuredContent.data.acknowledged_incomplete, true);
     assert.equal((await model.client.callTool({ name: 'knowledge_usage_sync', arguments: { incomplete: true } })).isError, true);
     assert.equal((await model.rows()).filter(item => item.words[0] === 'usage').length, 0);
   } finally { await Promise.all([host.close(), model.close()]); }
 });
 
-test('only a true host gap requires the new CLI and false never clears a gap or breaks old event synchronization', async () => {
+test('old CLI receives only events even if a legacy host includes its flag', async () => {
   const host = await session('reporting-old-host-gap', '0.26.21', { profile: 'host', allowed_operations: ['usage-sync'] });
   try {
-    const missing = await host.client.callTool({ name: 'knowledge_usage_sync', arguments: { events: [], incomplete: true } });
-    assert.equal(missing.structuredContent.diagnostics[0].code, 'KNOWLEDGE_CLI_UPDATE_REQUIRED');
-    assert.equal((await host.rows()).filter(row => row.words[0] === 'usage').length, 0);
+    const event = { event_id: 'test', type: 'cache_read', card_id: 'card', occurred_at: Date.now() };
+    const synced = await host.client.callTool({ name: 'knowledge_usage_sync', arguments: { events: [event], incomplete: true } });
+    assert.equal(synced.structuredContent.status, 'ok');
+    assert.equal(synced.structuredContent.data.acknowledged_incomplete, true);
+    assert.deepEqual(synced.structuredContent.data.coverage, { citations: 'observed', incomplete: false });
+    assert.deepEqual((await host.rows()).filter(row => row.words[0] === 'usage').at(-1).request, { events: [event] });
     const legacy = await host.client.callTool({ name: 'knowledge_usage_sync', arguments: { events: [], incomplete: false } });
     assert.equal(legacy.structuredContent.status, 'ok');
     const row = (await host.rows()).filter(item => item.words[0] === 'usage').at(-1);

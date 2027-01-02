@@ -120,35 +120,24 @@ def test_successful_calls_count_once_and_survive_new_processes(populated, accoun
 
 
 @pytest.mark.parametrize("existing", [True, False])
-def test_readonly_gap_survives_recovery_and_stays_in_its_library(knowledge, account, usage, monkeypatch, existing):
+def test_old_markers_on_disk_do_not_change_summary_or_export(knowledge, account, usage, existing):
     if existing:
         usage.record(knowledge, support.SOURCE, "search", {"matches": []})
     key = usage.root_key(knowledge)
     local = usage_store(knowledge).with_name("usage-gap-" + key)
     fallback = account / ".himate/knowledge/state" / local.name
-    touch = type(local).touch
-
-    def deny_local(path, *args, **kwargs):
-        if path == local:
-            raise PermissionError("read-only knowledge root")
-        return touch(path, *args, **kwargs)
-
-    with monkeypatch.context() as blocked:
-        blocked.setattr(type(local), "touch", deny_local)
-        usage.mark_incomplete(knowledge, support.SOURCE)
-        usage.mark_incomplete(knowledge, support.SOURCE)
-    assert fallback.is_file() and not local.exists()
-    assert summary(knowledge)["coverage"]["incomplete"] is True
-    sibling = knowledge.parent / "sibling"
-    sibling.mkdir()
-    assert not usage.summary(sibling, support.SOURCE, {})["coverage"]["incomplete"]
+    for path in (local, fallback):
+        path.parent.mkdir(exist_ok=True, parents=True)
+        path.touch()
+    assert not summary(knowledge)["coverage"]["incomplete"]
     usage.record(knowledge, support.SOURCE, "search", {"matches": []})
     assert summary(knowledge)["totals"]["searches"] == int(existing) + 1
     code, result = support.invoke(knowledge, "usage", "export", request={"knowledge_base_id": "wifi"})
-    assert code == 0 and result["data"]["snapshots"][0]["coverage"]["incomplete"] is True
+    assert code == 0 and not result["data"]["snapshots"][0]["coverage"]["incomplete"]
+    assert local.exists() and fallback.exists()
 
 
-def test_locked_statistics_do_not_fail_knowledge_and_expose_incomplete_coverage(populated, usage):
+def test_locked_statistics_do_not_fail_knowledge_or_leave_markers(populated, usage, account):
     assert support.invoke(populated, "read", "alpha")[0] == 0
     with closing(sqlite3.connect(usage_store(populated))) as locked:
         locked.execute("BEGIN EXCLUSIVE")
@@ -157,8 +146,11 @@ def test_locked_statistics_do_not_fail_knowledge_and_expose_incomplete_coverage(
         assert result["data"]["matches"][0]["card_id"] == "alpha"
     result = summary(populated)
     assert result["totals"] == {"searches": 0, "empty_searches": 0, "reads": 1, "citations": 0}
-    assert result["coverage"]["incomplete"] is True
-    assert (populated / "artifacts" / ("usage-gap-" + usage.root_key(populated))).is_file()
+    assert result["coverage"]["incomplete"] is False
+    assert not (populated / "artifacts" / ("usage-gap-" + usage.root_key(populated))).exists()
+    assert not list(account.rglob("usage-gap-*"))
+    assert support.invoke(populated, "search", "needle")[0] == 0
+    assert summary(populated)["totals"]["searches"] == 1
 
 
 def test_invalid_storage_location_is_an_error_for_summary_not_fake_zero(populated, account):
@@ -310,12 +302,11 @@ def test_daily_collected_days_fill_zero_with_beijing_boundary_and_matching_total
         (datetime(2026, 12, 5, 15, 0, tzinfo=timezone.utc), []),
     ):
         usage.record(knowledge, support.SOURCE, "search", {"matches": matches}, now=timestamp)
-    usage.mark_incomplete(knowledge, support.SOURCE)
     store = usage_store(knowledge)
     before = (store.stat().st_mtime_ns, store.read_bytes())
     result = usage.summary(knowledge, support.SOURCE, {"days": days}, now=datetime(2026, 12, 8, 16, 1, tzinfo=timezone.utc))
     assert result["sources"][0]["recorded_since"] == "2026-12-05T15:00:00+00:00"
-    assert result["coverage"]["incomplete"] is True
+    assert result["coverage"]["incomplete"] is False
     assert result["totals"]["searches"] == searches
     assert result["totals"]["empty_searches"] == empty
     dates = [(datetime.fromisoformat(start).date() + timedelta(days=i)).isoformat() for i in range(days)]

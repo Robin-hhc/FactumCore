@@ -39,8 +39,7 @@ test('explicit host preparation drains usage, locks business calls, and is idemp
     const result = await call('knowledge_prepare_update');
     assert.equal(result.isError, undefined, JSON.stringify(result));
     assert.equal(result.structuredContent.phase, 'prepared');
-    assert.deepEqual(result.structuredContent.data, { drained: true, pending_events: 0, coverage_incomplete: false,
-      acknowledged_incomplete: false, update_ready: true });
+    assert.deepEqual(result.structuredContent.data, { drained: true, pending_events: 0, update_ready: true });
     const syncCount = (await session.rows()).filter(row => row.words[0] === 'usage').length;
     const denied = await call('knowledge_read', { card_id: 'card' });
     assert.equal(denied.structuredContent.diagnostics[0].code, 'KNOWLEDGE_MCP_UPDATING');
@@ -131,9 +130,13 @@ await import(${JSON.stringify(pathToFileURL(path.join(packageRoot, 'bin/knowledg
     const request = async (method, params) => {
       const id = ++next;
       child.stdin.write(JSON.stringify({ jsonrpc: '2.0', id, method, params }) + '\n');
-      for (let attempt = 0; attempt < 200; attempt++) {
+      // Cold module loading across WSL mounts can take several seconds.
+      // Keep the tool-call and shutdown deadlines independent of startup.
+      const attempts = method === 'initialize' ? 1000 : 200;
+      for (let attempt = 0; attempt < attempts; attempt++) {
         const reply = stdout.split('\n').filter(Boolean).map(line => { try { return JSON.parse(line); } catch { return null; } }).find(item => item?.id === id);
         if (reply) return reply.result;
+        if (child.exitCode !== null || child.signalCode !== null) break;
         await delay(10);
       }
       throw new Error('The public stdio request did not finish: ' + method);

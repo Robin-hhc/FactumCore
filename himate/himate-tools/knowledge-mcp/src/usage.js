@@ -3,18 +3,26 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { waitForSharedFlight } from './request-context.js';
 
 export class UsageQueue {
-  constructor(runner, origin) { this.runner = runner; this.origin = origin; this.pending = new Map(); this.incomplete = false; this.dropped = 0; this.paused = false; this.gapAcknowledged = false; }
+  constructor(runner, origin) { this.runner = runner; this.origin = origin; this.pending = new Map(); this.dropped = 0; this.paused = false; }
 
   record(card) {
     if (this.paused || this.origin === 'background') return;
-    if (this.pending.size >= 1000) { this.dropped++; return; }
+    if (this.pending.size >= 1000) {
+      if (++this.dropped === 1) console.error('KNOWLEDGE_USAGE_QUEUE_FULL: skipping excess cache reads');
+      return;
+    }
     const event = { event_id: `mcp-cache:${randomUUID()}`, type: 'cache_read', card_id: card.card_id, title: card.title, occurred_at: Date.now() };
     this.pending.set(event.event_id, event);
     this.schedule();
   }
 
   schedule() {
-    if (!this.paused && !this.autoPaused && this.pending.size && !this.timer) this.timer = setTimeout(() => { this.timer = null; this.flush().catch(() => { this.incomplete = true; }); }, 50).unref();
+    if (!this.paused && !this.autoPaused && this.pending.size && !this.timer) {
+      this.timer = setTimeout(() => {
+        this.timer = null;
+        this.flush().catch(() => console.error('KNOWLEDGE_USAGE_PENDING: cache reads queued for retry'));
+      }, 50).unref();
+    }
   }
 
   async flush(signal, timeout, drainDeadline) {
@@ -22,8 +30,8 @@ export class UsageQueue {
     // Several timer and request waiters can wake together. Only the first
     // may start the next batch; the rest must join its new flight.
     while (this.flight) {
-      await waitForSharedFlight(this.flight, signal);
-      if (!this.pending.size || this.incomplete) return;
+      const synced = await waitForSharedFlight(this.flight, signal);
+      if (!synced || !this.pending.size) return;
     }
     signal?.throwIfAborted();
     if (!this.pending.size) return;
@@ -48,12 +56,12 @@ export class UsageQueue {
       const complete = Array.isArray(acknowledged) && acknowledged.length === sent.size
         && new Set(acknowledged).size === sent.size && acknowledged.every(id => sent.has(id));
       if (complete) for (const id of acknowledged) this.pending.delete(id);
-      this.incomplete = !complete;
+      return complete;
     })();
     try { await this.flight; } finally { this.flight = null; }
   }
 
-  status() { return { state: this.incomplete || this.dropped ? 'incomplete' : this.pending.size ? 'pending' : 'complete', pending_events: this.pending.size, dropped_events: this.dropped }; }
+  status() { return { state: this.pending.size ? 'pending' : 'complete', pending_events: this.pending.size, dropped_events: this.dropped }; }
 
   pause() { this.paused = true; clearTimeout(this.timer); this.timer = null; }
 
@@ -76,15 +84,7 @@ export class UsageQueue {
         await this.flush(controller.signal, Math.max(1, deadline - Date.now()), deadline);
         if (this.pending.size >= before) return false;
       }
-      if (this.pending.size || controller.signal.aborted) return false;
-      if ((this.incomplete || this.dropped) && !this.gapAcknowledged) {
-        if (Date.now() >= deadline) return false;
-        const result = await this.runner.run(['usage', 'sync'], { events: [], incomplete: true }, controller.signal, Math.max(1, deadline - Date.now()));
-        const ids = result.status === 'ok' ? result.data.acknowledged_event_ids : null;
-        if (!Array.isArray(ids) || ids.length || result.data.acknowledged_incomplete !== true) return false;
-        this.gapAcknowledged = true;
-      }
-      return true;
+      return !this.pending.size && !controller.signal.aborted;
     };
     let drained = false;
     try {
@@ -92,14 +92,12 @@ export class UsageQueue {
         timer = setTimeout(() => { abort(); resolve(false); }, timeoutMs);
       })]);
     } finally { clearTimeout(timer); signal?.removeEventListener('abort', abort); }
-    return { drained, pending_events: this.pending.size,
-      coverage_incomplete: this.incomplete || this.dropped > 0, acknowledged_incomplete: this.gapAcknowledged };
+    return { drained, pending_events: this.pending.size };
   }
 
   stop() {
     this.pause();
-    if (this.pending.size || (this.incomplete || this.dropped) && !this.gapAcknowledged) {
-      this.incomplete = true;
+    if (this.pending.size) {
       console.error(JSON.stringify({ code: 'KNOWLEDGE_USAGE_INCOMPLETE', ...this.status() }));
     }
   }

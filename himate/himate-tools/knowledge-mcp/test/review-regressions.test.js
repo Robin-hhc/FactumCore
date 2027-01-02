@@ -44,7 +44,7 @@ test('acknowledging a bounded queue never clears evidence that one of 1001 reads
     await queue.flush(); await queue.flush();
     assert.equal(accepted.length, 1000);
     assert.equal(queue.status().pending_events, 0);
-    assert.equal(queue.status().state, 'incomplete');
+    assert.equal(queue.status().state, 'complete');
     assert.equal(queue.status().dropped_events, 1);
   } finally { queue.stop(); }
 });

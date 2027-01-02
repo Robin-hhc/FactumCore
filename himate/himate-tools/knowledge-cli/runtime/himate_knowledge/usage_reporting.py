@@ -155,7 +155,7 @@ def export_snapshots(root, tool_root, request, *, config=None):
             identity['previous_knowledge_base_id'] = request['previous_knowledge_base_id']
     elif 'identity_mode' in request or 'previous_knowledge_base_id' in request:
         raise NodeError('INVALID_USAGE_REQUEST', 'Invalid reporting identity')
-    path, key, incomplete = usage.readable_store(root, tool_root)
+    path, key = usage.readable_store(root, tool_root)
     if path is None:
         return {'snapshots': [], 'state': 'not_recorded'}
     from .usage_collection_protocol import validate_snapshot
@@ -175,19 +175,21 @@ def export_snapshots(root, tool_root, request, *, config=None):
             usage._read_version(db)
             bucket = usage_settings.ledger(key, config)
             source = db.execute('SELECT revision,recorded_since FROM usage_roots WHERE root_key=?', (bucket,)).fetchone()
-            if not source:
+            if not source or not source[0]:
                 return {'snapshots': [], 'state': 'not_recorded'}
             store = db.execute("SELECT value FROM usage_meta WHERE key='store_id'").fetchone()[0]
             store = usage_settings.store_identity(store, bucket)
             observed = bool(db.execute("SELECT 1 FROM usage_receipts WHERE root_key=? AND type='citation' LIMIT 1", (key,)).fetchone())
             rows = db.execute('SELECT day,searches,empty_searches,reads,citations FROM usage_days WHERE root_key=? ORDER BY day', (bucket,)).fetchall()
             for day, searches, empty, reads, citations in rows:
+                if not (searches or reads or citations):  # Older hosts created placeholder days.
+                    continue
                 cards = [dict(zip(('card_id', 'title', 'reads', 'citations'), row)) for row in db.execute(
                     'SELECT card_id,title,reads,citations FROM usage_cards WHERE root_key=? AND day=? ORDER BY card_id', (bucket, day))]
                 payload = {'schema_version': version, **identity,
                            'source': {'store_id': store, 'root_key': key, 'revision': source[0], 'recorded_since': source[1]},
                            'coverage': {'citations': 'observed' if observed else 'unobserved',
-                                        'incomplete': incomplete},
+                                        'incomplete': False},
                            'day': day, 'totals': {'searches': searches, 'empty_searches': empty, 'reads': reads, 'citations': citations},
                            'cards': cards}
                 snapshots.append(validate_snapshot(payload))
@@ -374,7 +376,10 @@ def upload(root, tool_root, request=None, *, now=None, sender=None, daily=False)
                                            (target, store, payload['day'])).fetchone()
                 if confirmed and payload['source']['revision'] < confirmed['revision']:
                     raise NodeError('USAGE_SOURCE_REVISION_ROLLED_BACK', 'Local statistics were restored to an older revision; review this source before reporting')
-                if confirmed and confirmed['digest'] == digest:
+                # The old digest included a root-wide flag. Upgrading alone
+                # must not resend confirmed history, even to a new address.
+                if confirmed and (confirmed['digest'] == digest or confirmed['digest'] == _content_hash(
+                        {**payload, 'coverage': {**payload['coverage'], 'incomplete': True}})):
                     skipped += 1
                     continue
                 ack = (sender or send_snapshot)(config['collector_url'], config['token'], payload)

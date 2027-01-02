@@ -1,6 +1,6 @@
 {
   "name": "@himate/knowledge-cli",
-  "version": "0.26.47",
+  "version": "0.26.48",
   "description": "HiMate Knowledge CLI launcher",
   "license": "MIT",
   "bin": {

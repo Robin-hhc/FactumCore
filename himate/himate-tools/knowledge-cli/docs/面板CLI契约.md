@@ -19,22 +19,22 @@ CLI 在实际执行端自动统计成功的检索和读卡。`search`、`read`�
 | 动作 | 请求 | 成功结果 |
 | --- | --- | --- |
 | `usage summary` | `{days?,limit?,include_card_counts?}` | `phase: "listed"`。只读本地统计 |
-| `usage sync` | `{days?,limit?,include_card_counts?,events:[event],incomplete?}` | `phase: "synced"`。原子补记缓存读取、最终引用或用户反馈，返回统计及 `acknowledged_event_ids` |
+| `usage sync` | `{days?,limit?,include_card_counts?,events:[event]}` | `phase: "synced"`。原子补记缓存读取、最终引用或用户反馈，返回统计及 `acknowledged_event_ids` |
 | `usage settings` | `{action:status\|save\|enable\|test\|upload}` | 可信宿主管理执行端统一配置。保存时传 `mode`，自定义地址需同时填写 `collector_url` 和 `token`。响应包含当前配置和运行状态，凭据只返回是否已配置。 |
 
 `days` 可选 1、7、30，默认 7，按北京时间自然日计算，包含今日。`limit` 为 1 至 100，默认 5。`include_card_counts` 为布尔值，默认 `false`。统计结果 `data` 包含下列字段。
 
 - `schema_version: "1.0"`、`state: "ready" | "not_recorded"`、`timezone: "+08:00"` 和包含端点的 `window: {start_date,end_date}`。
 - `totals: {searches,empty_searches,reads,citations}`，以及 `rankings: {reads,citations}`。每条卡为 `{card_id,title,reads,citations}`。榜单按对应次数倒序、同分按卡ID稳定排序，零次项不进入该榜。
-- `daily` 按日期升序覆盖完整窗口，每个 `+08:00` 自然日一项 `{date:"YYYY-MM-DD",searches,empty_searches,reads,citations}`，长度恰为 1、7 或 30。知识根未开始记录，或日期早于 `recorded_since` 转换到 `+08:00` 后的开始日时，四项为 `null`，表示未采集。开始日及之后无行补 `0`，但 `coverage.citations: "unobserved"` 时，引用列仍整列为 `null`，不能画成已确认的零线。每列有值项均为非负整数，过滤 `null` 后分别求和等于窗口 `totals` 的对应列。未观测引用的空和为 0，保留原总数契约，不代表已确认没有引用。已有 `coverage.incomplete` 仍标识已知采集缺口，不额外推断每天完整性。
+- `daily` 按日期升序覆盖完整窗口，每个 `+08:00` 自然日一项 `{date:"YYYY-MM-DD",searches,empty_searches,reads,citations}`，长度恰为 1、7 或 30。知识根未开始记录，或日期早于 `recorded_since` 转换到 `+08:00` 后的开始日时，四项为 `null`，表示未采集。开始日及之后无行补 `0`，但 `coverage.citations: "unobserved"` 时，引用列仍整列为 `null`，不能画成已确认的零线。每列有值项均为非负整数，过滤 `null` 后分别求和等于窗口 `totals` 的对应列。未观测引用的空和为 0，保留原总数契约，不代表已确认没有引用。
 - 显式选择时返回完整窗口 `card_counts`，不截断为排行榜前几项。`sources` 提供 `{store_id,root_key,kind,revision,recorded_since}`，支持后续识别同一来源的累计快照。`recorded_since` 为该根真实操作和已接收补报事件的最早发生时间。后到的历史补报可将它前移。
-- `coverage.citations` 为 `unobserved`，直到实际接收到该知识根的引用补报后为 `observed`。这是该根曾观测到引用的全局标记，不随统计窗口变化，也不证明历史或逐日完整性。已观测引用即使在窗口外，窗口内的引用量仍可为 0。`coverage.incomplete` 标记已知采集缺口，不能把缺失统计解释成零使用。
+- `coverage.citations` 为 `unobserved`，直到实际接收到该知识根的引用补报后为 `observed`。这是该根曾观测到引用的全局标记，不随统计窗口变化，也不证明历史或逐日完整性。已观测引用即使在窗口外，窗口内的引用量仍可为 0。为兼容旧客户端，`coverage.incomplete` 固定返回 `false`。它不保证每次操作都已入账。
 
 每个补报事件只接受 `{event_id,type,card_id,title?,occurred_at}`。`event_id` 为1至160个 ASCII 字母、数字或 `_.:-`。`type` 为 `cache_read` 或 `citation`。`card_id` 为非空且无控制字符的字符串，最长256。标题最长512。`occurred_at` 为 UTC Unix毫秒整数，日计数归入实际发生日。一次最多500项，整批参数及事件先验证，再在同一事务内去重和累加。同一知识根中相同ID和内容重传不增加计数，相同ID不同内容报 `USAGE_EVENT_CONFLICT` 并回滚整批。只有提交成功才返回 ACK。响应丢失可原样重试。
 
 宿主将实际缓存命中补为 `cache_read`，将完成回答的实际知识卡引用补为 `citation`。按消息和卡去重后使用稳定事件ID。真实执行的 CLI 读卡已自动记录，不再补一条缓存读取。宿主内部预取、人工预览等后台读操作使用 `--usage-origin background` 排除工具使用计数。实际 Agent 工具调用沿用默认 `tool`。这按操作性质区分，不按使用哪种 harness 排除。
 
-概览按当前知识根读取 `artifacts/usage.sqlite`，与检索索引 `artifacts/knowledge.sqlite` 分开。多个项目访问同一路径时共享计数，不同库中同名卡的计数和事件去重相互独立。旧版历史按根[首次访问时迁移](USAGE-COLLECTION.md)。Windows 绑定 Samba 时，通过既有 SSH 链路在 Linux 执行并读写统计，不从 Windows 打开 Samba 上的统计库。统计未启用过时 `summary` 不创建目录或索引。存储不可用时显式报 `USAGE_UNAVAILABLE`，不返回伪零。直接检索和读卡记账的 SQLite 锁等待超时设置为 150 毫秒。自动计数写入失败仅向 stderr 给出 `USAGE_RECORD_FAILED`，不影响知识查询结果。可保存时会留下保守的缺口标记。
+概览按当前知识根读取 `artifacts/usage.sqlite`，与检索索引 `artifacts/knowledge.sqlite` 分开。多个项目访问同一路径时共享计数，不同库中同名卡的计数和事件去重相互独立。旧版历史按根[首次访问时迁移](USAGE-COLLECTION.md)。Windows 绑定 Samba 时，通过既有 SSH 链路在 Linux 执行并读写统计，不从 Windows 打开 Samba 上的统计库。统计未启用过时 `summary` 不创建目录或索引。存储不可用时显式报 `USAGE_UNAVAILABLE`，不返回伪零。直接检索和读卡记账的 SQLite 锁等待超时设置为 150 毫秒。自动计数写入失败仅向 stderr 给出 `USAGE_RECORD_FAILED`，不影响知识查询结果。
 
 `usage sync` 可接收可信宿主提交的 `type=feedback` 事件。字段为 `event_id`、`card_id`、`title`、`occurred_at`（毫秒）、`verdict`、`reason` 和 `note`。使用统一上报设置的宿主应带上 `usage settings` 在当前根返回的 `report_scope`，该标识只区分知识根和上报环境。同一环境内换址时，延迟送达的反馈仍可同步，上传时使用当前地址和凭据。`issue` 要求原因 `wrong`、`outdated`、`missing_condition`、`evidence` 或 `other`，可带 120 字以内的说明。`accurate` 的原因和说明都传空串。用户每次主动提交使用独立 ID，重试保持原 ID 和内容。详见[知识卡反馈](USAGE-COLLECTION.md#知识卡反馈)。
 
@@ -44,15 +44,15 @@ CLI 在实际执行端自动统计成功的检索和读卡。`search`、`read`�
 
 ### 显式团队上报（CLI 0.26.22）
 
-`sync` 可选 `incomplete` 必须是布尔值。`true` 将宿主已知漏采单调保存在同一 CLI 来源，事件为空也可补报。持久成功才返回 `acknowledged_incomplete: true`。`false` 不清除历史缺口。宿主只在收到该确认后停止当前执行目标的空队列缺口重报，重启或目标变化可幂等续办。
+旧版 `sync` 接受的布尔字段 `incomplete` 仅用于兼容。传入 `true` 时仍返回 `acknowledged_incomplete: true`，让旧宿主结束重试。空批次不会创建统计来源、日期或计数，与实际事件同批时仍逐项校验并确认事件。新宿主只提交实际事件。
 
-如果尚未留存任何成功操作，首次缺口通知会创建零计数、`revision: 0` 且 `incomplete: true` 的来源/当日快照，使中心能展示“未完整采集”。这不增加检索、读取或引用次数。此时 `recorded_since` 为最早已收到的缺口通知时间，后续真实操作或历史事件仍可将它前移。
+升级后忽略旧版漏记标记和空占位日。只有占位记录的库返回 `not_recorded`，实际计数、事件回执与引用观测状态继续保留。
 
 `usage configure/export/upload/upload-status` 使用同一实际知识根。`usage run/schedule` 为账户级命令，不接受知识根。普通包默认关闭上报。含团队策略的版本通过 `setup` 配置执行端每日任务。接收服务与看板由独立的 `knowledge-collector` 提供。旧 `usage collector` 仅返回 `USAGE_COLLECTOR_MOVED` 迁移指引。完整请求、部署和离线/幂等语义见[每日统计上报](USAGE-COLLECTION.md)。
 
 导出请求为 `{knowledge_base_id,knowledge_base_name?,environment?}`，返回所有已记录日期的完整累计快照。不会仅返回前几张卡。配置请求支持 `{collector_url,token,knowledge_base_id,knowledge_base_name?,environment?,enabled?,schedule?,time?}`。首次必须给地址、token 和稳定库 ID，之后可只传变更字段。`upload` 和 `upload-status` 接受空请求。上传失败返回非零退出及 `failed` 回执，已确认日期保留，未确认日期下次补传。`run` 遵守每库每日尝试一次，手动 upload 可立即补传。
 
-接收端对每来源/日期的累计值做版本覆盖，不直接累加上传次数。引用覆盖和采集缺口一同上传，上传不包含查询/回答/卡片正文、源码或本地绝对知识根。用户端及接收端状态均与 `artifacts/knowledge.sqlite` 分开。
+接收端对每来源/日期的累计值做版本覆盖，不直接累加上传次数。快照中保留引用观测状态，上传不包含查询/回答/卡片正文、源码或本地绝对知识根。用户端及接收端状态均与 `artifacts/knowledge.sqlite` 分开。
 
 ## 知识仓 Git 上库
 

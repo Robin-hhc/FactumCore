@@ -63,7 +63,7 @@ def call(root, action, **request):
 
 
 @pytest.mark.parametrize("first", ["summary", "export", "sync"])
-def test_first_access_preserves_source_receipts_history_and_gap_only_for_selected_root(knowledge, legacy, first):
+def test_first_access_preserves_source_receipts_history_but_not_gap_for_selected_root(knowledge, legacy, first):
     old, event, source = legacy
     before = old.read_bytes()
     options = {"export": {"knowledge_base_id": "wifi"}, "summary": {}, "sync": {"events": [event]}}
@@ -74,7 +74,7 @@ def test_first_access_preserves_source_receipts_history_and_gap_only_for_selecte
         assert result["sources"] == [{**source, "kind": "cli"}]
     local = knowledge / "artifacts/usage.sqlite"
     assert local.is_file() and not local.samefile(old)
-    assert local.with_name("usage-gap-" + source["root_key"]).is_file()
+    assert not local.with_name("usage-gap-" + source["root_key"]).is_file()
     with closing(sqlite3.connect(local.as_uri() + "?mode=ro", uri=True)) as db:
         for table in ("usage_roots", "usage_days", "usage_cards", "usage_receipts"):
             assert db.execute(f"SELECT DISTINCT root_key FROM {table}").fetchall() == [(source["root_key"],)]
@@ -82,13 +82,13 @@ def test_first_access_preserves_source_receipts_history_and_gap_only_for_selecte
     old.write_bytes(b"unavailable after successful migration")
     snapshots = call(knowledge, "export", **options["export"])["snapshots"]
     assert len(snapshots) == 2 and snapshots[0]["totals"]["empty_searches"] == 1
-    assert all(row["source"] == source and row["coverage"]["incomplete"] for row in snapshots)
+    assert all(row["source"] == source and not row["coverage"]["incomplete"] for row in snapshots)
     assert snapshots[1]["cards"] == [{"card_id": "alpha", "title": "Alpha", "reads": 1, "citations": 1}]
     receipt = call(knowledge, "sync", events=[event])
     assert receipt["acknowledged_event_ids"] == ["old"]
     assert receipt["sources"] == [{**source, "kind": "cli"}]
     assert receipt["totals"] == {"searches": 1, "empty_searches": 0, "reads": 1, "citations": 1}
-    assert receipt["coverage"] == {"citations": "observed", "incomplete": True}
+    assert receipt["coverage"] == {"citations": "observed", "incomplete": False}
 
 
 def test_parallel_first_sync_migrates_once_and_preserves_new_events(knowledge, legacy):

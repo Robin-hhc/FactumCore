@@ -61,7 +61,7 @@ const definitions = [
     'Refresh the derived published view. For a writable, fixed knowledge root, initialize_only:true asks the CLI to publish only a missing index with existing cards.'],
   ['doctor', 'knowledge_doctor', {}, 'Check the actual CLI, locked rules, dependencies and knowledge-root configuration.'],
   ['usage-summary', 'knowledge_usage_summary', usageFields, 'Read usage counts for this knowledge root. Tool reads and completed-answer citations are counted separately.'],
-  ['usage-sync', 'knowledge_usage_sync', { ...usageFields, events: z.array(z.union([event, feedback])).max(500).optional(), incomplete: z.boolean().optional() }, 'Trusted host only: synchronize stable cache-read, citation and explicit feedback events. Retry with the same event_id and occurred_at. incomplete=true durably reports a known host collection gap and requires CLI 0.26.22+.'],
+  ['usage-sync', 'knowledge_usage_sync', { ...usageFields, events: z.array(z.union([event, feedback])).max(500).optional(), incomplete: z.boolean().optional() }, 'Trusted host only: synchronize stable cache-read, citation and explicit feedback events. Retry with the same event_id and occurred_at.'],
   ['usage-settings', 'knowledge_usage_settings', { action: z.enum(['status', 'save', 'enable', 'test', 'upload', 'repair']),
     check_schedule: z.boolean().optional(),
     mode: z.enum(['default','disabled','custom']).optional(), collector_url: text(2048).optional(), token: text(512).optional() },
@@ -287,15 +287,7 @@ export function createKnowledgeServer(config, runner, packageVersion, { timeouts
       state = usage.status();
       if (state.pending_events && state.pending_events >= before) return pending();
     }
-    if (state.pending_events) return pending();
-    if (state.dropped_events || state.state === 'incomplete') {
-      let result;
-      try { result = await runner.run(['usage', 'sync'], { events: [], incomplete: true }, signal, timeouts.read_ms); }
-      catch { return pending(); }
-      if (isFailure(result) || result.data.acknowledged_incomplete !== true
-          || !Array.isArray(result.data.acknowledged_event_ids) || result.data.acknowledged_event_ids.length) return pending();
-    }
-    return usage.status().pending_events ? pending() : null;
+    return state.pending_events ? pending() : null;
   }
 
   const budgets = { ...timeouts, operations_ms: Object.fromEntries(Object.keys(operations).map(operation => [operation, mainTimeout(operation)])), request_budget_version: requestBudgets.REQUEST_BUDGET_VERSION, requests_ms };
@@ -348,8 +340,7 @@ export function createKnowledgeServer(config, runner, packageVersion, { timeouts
       && Number(health.data.runtime_version.split('.')[2]) < 30) {
       result = failure('KNOWLEDGE_CLI_UPDATE_REQUIRED', 'Skipping optional intake sampling requires CLI 0.26.30 or newer.', 'blocked');
     }
-    else if ((reportingOperations.has(operation) || operation === 'usage-sync' && args.incomplete === true)
-      && !supportsUsageReporting(health.data.runtime_version)) {
+    else if (reportingOperations.has(operation) && !supportsUsageReporting(health.data.runtime_version)) {
       result = failure('KNOWLEDGE_CLI_UPDATE_REQUIRED', 'Usage reporting requires CLI 0.26.22 or newer in the supported 0.26 release line.', 'blocked');
     }
     else if ((operation === 'usage-settings' || (operation === 'usage-sync' && args.events?.some(e => e.type === 'feedback')))
@@ -374,11 +365,21 @@ export function createKnowledgeServer(config, runner, packageVersion, { timeouts
       result = await search(args, signal, initializeSearch && supportsSearchInitialization(health.data.runtime_version));
     } else if (operation === 'usage-summary' || operation === 'usage-sync') {
       await usage.flush(signal, timeouts.read_ms);
-      const request = { ...args };
-      if (request.incomplete !== true) delete request.incomplete;
-      else request.events ??= [];
-      result = await runner.run(['usage', operation === 'usage-sync' && Object.hasOwn(request, 'events') ? 'sync' : 'summary'], request, signal, timeouts.read_ms);
-      if (!isFailure(result)) result.data = { ...result.data, coverage: { ...result.data.coverage, incomplete: result.data.coverage?.incomplete || usage.status().state !== 'complete' }, pending_sync: usage.status() };
+      // Acknowledge legacy hosts locally. Never forward their flag, even to
+      // an older CLI that would otherwise persist it for the entire root.
+      const { incomplete, ...request } = args;
+      const sync = operation === 'usage-sync' && Object.hasOwn(request, 'events');
+      result = await runner.run(['usage', sync ? 'sync' : 'summary'], request, signal, timeouts.read_ms);
+      if (!isFailure(result)) {
+        result.data = { ...result.data, pending_sync: usage.status() };
+        if (result.data.coverage?.incomplete === true) {
+          result.data.coverage = { ...result.data.coverage, incomplete: false };
+        }
+        if (incomplete) {
+          result.data.acknowledged_incomplete = true;
+          if (!sync) result.data.acknowledged_event_ids = [];
+        }
+      }
     } else if (extraDefinitions.some(([known]) => known === operation)) {
       if (operation === 'usage-export' || operation === 'usage-upload') result = await prepareUsageReporting(signal);
       const request = { ...args };

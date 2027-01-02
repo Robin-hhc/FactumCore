@@ -73,35 +73,6 @@ def _store_path(root):
     return path
 
 
-def _gap(path, key):
-    return path.with_name("usage-gap-" + key)
-
-
-def _touch_gap(marker):
-    marker.parent.mkdir(parents=True, exist_ok=True)
-    try:
-        marker.touch(exist_ok=False)
-    except FileExistsError:
-        pass
-
-
-def mark_incomplete(root, tool_root):
-    """A read-only checkout can block both a counter and its local gap flag."""
-    key = root_key(root)
-    try:
-        _touch_gap(_gap(_store_path(root), key))
-    except (OSError, NodeError):
-        _touch_gap(account_file(tool_root, "usage-gap-" + key))
-
-
-def _has_gap(path, tool_root, key):
-    try:
-        return _gap(path, key).exists() or account_file(tool_root, "usage-gap-" + key).exists()
-    except (OSError, NodeError):
-        # An inaccessible fallback must not hide a readable local summary.
-        return True
-
-
 def _read_version(db):
     version = db.execute("SELECT value FROM usage_meta WHERE key='schema_version'").fetchone()
     if version is None or version[0] != SCHEMA_VERSION:
@@ -140,13 +111,8 @@ def _legacy(path, key):
         yield source, row
 
 
-def _import_history(db, path, tool_root, key):
+def _import_history(db, tool_root, key):
     old = account_file(tool_root, "usage.sqlite")
-    if _gap(old, key).exists():
-        try:
-            _gap(path, key).touch(exist_ok=False)
-        except FileExistsError:
-            pass
     if not old.exists():
         return
     with _legacy(old, key) as (source, row):
@@ -181,7 +147,7 @@ def _writer(path, tool_root, key, *, timeout=WRITE_TIMEOUT):
                 _read_version(db)
             else:
                 _initialize(db)
-                _import_history(db, path, tool_root, key)
+                _import_history(db, tool_root, key)
             yield db
             db.execute("COMMIT")
         except Exception:
@@ -203,8 +169,8 @@ def readable_store(root, tool_root):
                     with _writer(path, tool_root, key, timeout=DIRECT_WRITE_TIMEOUT):
                         pass
             if not path.exists() or not path.stat().st_size:
-                return None, key, _has_gap(path, tool_root, key)
-        return path, key, _has_gap(path, tool_root, key)
+                return None, key
+        return path, key
     except (sqlite3.Error, OSError) as error:
         raise NodeError("USAGE_UNAVAILABLE", "Usage history could not be opened or migrated") from error
 
@@ -231,7 +197,8 @@ def _increment(db, key, operation, data, timestamp):
             reads=reads+excluded.reads,citations=citations+excluded.citations""",
                    (key, day, identity, title, read, citation))
     db.execute("""UPDATE usage_roots SET revision=revision+1,
-        recorded_since=MIN(recorded_since,?) WHERE root_key=?""", (timestamp.isoformat(), key))
+        recorded_since=CASE WHEN revision=0 THEN ? ELSE MIN(recorded_since,?) END
+        WHERE root_key=?""", (timestamp.isoformat(), timestamp.isoformat(), key))
 
 
 def _register(root, tool_root, key):
@@ -290,14 +257,16 @@ def _events(value):
 def sync(root, tool_root, request, *, now=None):
     options = {key: value for key, value in request.items() if key not in {"events", "incomplete"}}
     _options(options)
-    incomplete = request.get("incomplete", False)
-    if type(incomplete) is not bool:
+    # Accept old hosts' flag and ACK only for wire compatibility. An empty
+    # batch must not register a checkout or create a zero-activity day.
+    legacy_flag = request.get("incomplete", False)
+    if type(legacy_flag) is not bool:
         raise NodeError("INVALID_USAGE_REQUEST", "incomplete must be boolean")
     events = _events(request.get("events"))
     key = root_key(root)
     try:
-        bucket = _register(root, tool_root, key) if events or incomplete else key
         if events:
+            bucket = _register(root, tool_root, key)
             with _writer(_store_path(root), tool_root, key, timeout=SYNC_TIMEOUT) as db:
                 for identity, (event, digest, timestamp) in events.items():
                     saved = db.execute("SELECT digest FROM usage_receipts WHERE root_key=? AND event_id=?",
@@ -314,25 +283,11 @@ def sync(root, tool_root, request, *, now=None):
                     else:
                         operation = "read" if event["type"] == "cache_read" else "citation"
                         _increment(db, bucket, operation, event, timestamp)
-        if incomplete:
-            # A host can lose an event before it reaches this CLI store. Keep
-            # that known gap even after its surviving event queue is empty.
-            mark_incomplete(root, tool_root)
-            # A cache-only host may have lost its first events. Register a
-            # zero-count, explicitly incomplete source so it is reportable;
-            # this does not manufacture a successful operation or revision.
-            timestamp = (now or datetime.now(timezone.utc)).astimezone(timezone.utc)
-            with _writer(_store_path(root), tool_root, key, timeout=SYNC_TIMEOUT) as db:
-                created = db.execute('INSERT OR IGNORE INTO usage_roots VALUES(?,?,0)',
-                                     (bucket, timestamp.isoformat())).rowcount
-                if created:
-                    day = timestamp.astimezone(DAY_ZONE).date().isoformat()
-                    db.execute('INSERT OR IGNORE INTO usage_days VALUES(?,?,0,0,0,0)', (bucket, day))
         result = summary(root, tool_root, options, now=now, timeout=SYNC_TIMEOUT)
     except (sqlite3.Error, OSError) as error:
         raise NodeError("USAGE_UNAVAILABLE", "Knowledge-root usage events could not be saved") from error
     result["acknowledged_event_ids"] = list(events)
-    if incomplete:
+    if legacy_flag:
         result["acknowledged_incomplete"] = True
     return result
 
@@ -370,8 +325,7 @@ def summary(root, tool_root, request, *, now=None, timeout=WRITE_TIMEOUT):
     }
     if include:
         result["card_counts"] = []
-    path, key, incomplete = readable_store(root, tool_root)
-    result["coverage"]["incomplete"] = incomplete
+    path, key = readable_store(root, tool_root)
     if path is None:
         return result
     try:
@@ -381,7 +335,7 @@ def summary(root, tool_root, request, *, now=None, timeout=WRITE_TIMEOUT):
             # root_key is fixed-length lowercase hex. Include all the root's
             # destination partitions in its local view, even offline intervals.
             pattern = key + "*"
-            source = db.execute("SELECT SUM(revision),MIN(recorded_since) FROM usage_roots WHERE root_key GLOB ?", (pattern,)).fetchone()
+            source = db.execute("SELECT SUM(revision),MIN(recorded_since) FROM usage_roots WHERE root_key GLOB ? AND revision>0", (pattern,)).fetchone()
             if source[0] is None:
                 return result
             store = db.execute("SELECT value FROM usage_meta WHERE key='store_id'").fetchone()
